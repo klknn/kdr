@@ -431,23 +431,51 @@ public:
   // Section 1: Top Utility Bar (Rounded Pills + Vector Icons + Round-Robin)
   // ===========================================================================
 
+  /// Shared automotive-cockpit frosted glass surface used identically by both the
+  /// Top Dock and the Floating Band HUD for 100% unified visual materiality.
+  private void drawCockpitGlassSurface(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float x, float y, float w, float h, float rad = 14.0f) {
+    applyFrostedGlassBlur(cropped, dirty, scale, x, y, w, h);
+    drawGlassPanel(c, x, y, w, h, RGBA(20, 26, 42, 92), RGBA(210, 228, 255, 68), rad);
+    // Subtle curved-glass upper specular sheen
+    pathRoundedRect(c, x + 2.0f, y + 2.0f, w - 4.0f, h * 0.44f, rad - 2.0f);
+    c.fillStyle = RGBA(220, 236, 255, 13);
+    c.fill();
+    // Crisp top specular highlight hairline
+    fillBox(c, x + rad, y + 1.0f, w - rad * 2.0f, 1.0f, RGBA(255, 255, 255, 92));
+  }
+
+  /// Borderless hover-lift glass button: completely seamless at rest, lifts smoothly on hover!
+  private void drawHoverBtn(ref Canvas c, float x, float y, float w, float h, float rad = 10.0f) {
+    if (inRect(_hoverX, _hoverY, x, y, w, h)) {
+      drawGlassPanel(c, x, y, w, h, RGBA(255, 255, 255, 26), RGBA(220, 236, 255, 64), rad);
+      fillBox(c, x + rad * 0.7f, y + 1.0f, w - rad * 1.4f, 1.0f, RGBA(255, 255, 255, 70));
+    }
+  }
+
+  /// Subtle recessed borderless well for readout/value fields (no hard border lines).
+  private void drawSoftWell(ref Canvas c, float x, float y, float w, float h, float rad = 10.0f) {
+    const bool hov = inRect(_hoverX, _hoverY, x, y, w, h);
+    pathRoundedRect(c, x, y, w, h, rad);
+    c.fillStyle = hov ? RGBA(255, 255, 255, 22) : RGBA(8, 12, 22, 54);
+    c.fill();
+    if (hov) {
+      drawGlassPanel(c, x, y, w, h, RGBA(255, 255, 255, 12), RGBA(220, 236, 255, 58), rad);
+    }
+  }
+
   private void drawTopBar(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Unified 2-row Automotive-Cockpit Frosted Glass Top Dock hovering over the full-bleed analyzer!
+    // Unified 2-row Automotive-Cockpit Frosted Glass Top Dock (identical glass material to Floating HUD!)
     const float barX = 8.0f;
     const float barY = 6.0f;
     const float barW = 1032.0f;
     const float barH = 62.0f;
 
-    applyFrostedGlassBlur(cropped, dirty, scale, barX, barY, barW, barH);
-    drawGlassPanel(c, barX, barY, barW, barH, RGBA(18, 24, 38, 108), RGBA(200, 220, 255, 58), 16.0f);
-    fillBox(c, barX + 16, barY + 1, barW - 32, 1.0f, RGBA(255, 255, 255, 62));
+    drawCockpitGlassSurface(c, cropped, dirty, scale, barX, barY, barW, barH, 16.0f);
 
-    const RGBA ghostBtn    = RGBA(255, 255, 255, 10);
-    const RGBA ghostActive = RGBA(255, 255, 255, 20);
-    const RGBA ghostHover  = RGBA(255, 255, 255, 28);
-    const RGBA ghostWell   = RGBA(10, 14, 22, 72);
-    const RGBA ghostRim    = RGBA(200, 220, 255, 34);
-    const RGBA ledOff      = RGBA(130, 145, 175, 80);
+    const RGBA ledOff = RGBA(130, 145, 175, 78);
+    const RGBA sepCol = RGBA(200, 220, 255, 22);
 
     // === ROW 1 (y=10..34, cy=22): Branding, Presets, Undo/Redo, A/B, Sketch, 3D, Character, Range, Power ===
     // Branding (x=18..106) using signature FORCED SQUARE display logo font
@@ -460,73 +488,77 @@ public:
                        lx, ly, HorizontalAlignment.left, VerticalAlignment.center);
     }
 
-    // Preset Selector (x=114..382, unified monochrome glass)
-    drawGlassPanel(c, 114, 10, 24, 24, inRect(_hoverX, _hoverY, 114, 10, 24, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    // Preset Selector (x=114..382, borderless hover-lift arrows + soft recessed preset title)
+    drawHoverBtn(c, 114, 10, 24, 24, 10.0f);
     drawTxtFit(cropped, dirty, scale, "<", 126, 22, 16, 12.0f, colTextMuted, HorizontalAlignment.center);
 
-    drawGlassPanel(c, 140, 10, 212, 24, inRect(_hoverX, _hoverY, 140, 10, 212, 24) ? ghostHover : ghostWell, ghostRim, 12.0f);
+    drawSoftWell(c, 140, 10, 212, 24, 10.0f);
     const int pIdx = (_client !is null) ? _client.currentPresetIdx : 0;
     const string pName = (pIdx >= 0 && pIdx < NUM_EQ_PRESETS) ? eqPresetNames[pIdx] : "Init Flat";
     drawTxtFit(cropped, dirty, scale, pName, 246, 22, 194, 12.0f, colTextBright, HorizontalAlignment.center);
 
-    drawGlassPanel(c, 354, 10, 24, 24, inRect(_hoverX, _hoverY, 354, 10, 24, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    drawHoverBtn(c, 354, 10, 24, 24, 10.0f);
     drawTxtFit(cropped, dirty, scale, ">", 366, 22, 16, 12.0f, colTextMuted, HorizontalAlignment.center);
+
+    drawVLine(c, 383, 15, 29, sepCol);
 
     // Undo / Redo Vector Icon Buttons (x=388..448)
     const bool canU = (_client !is null) && _client.canUndo();
     const bool canR = (_client !is null) && _client.canRedo();
-    drawGlassPanel(c, 388, 10, 28, 24, inRect(_hoverX, _hoverY, 388, 10, 28, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    drawHoverBtn(c, 388, 10, 28, 24, 10.0f);
     drawUndoRedoIcon(c, 402, 22, false, canU ? colTextBright : colTextDim);
 
-    drawGlassPanel(c, 420, 10, 28, 24, inRect(_hoverX, _hoverY, 420, 10, 28, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    drawHoverBtn(c, 420, 10, 28, 24, 10.0f);
     drawUndoRedoIcon(c, 434, 22, true, canR ? colTextBright : colTextDim);
 
-    // A/B & Copy Vector Icon (x=456..522) — unified monochrome glass
+    drawVLine(c, 452, 15, 29, sepCol);
+
+    // A/B & Copy Vector Icon (x=456..522)
     const bool isB = (_client !is null) && _client.isSlotB;
-    drawGlassPanel(c, 456, 10, 32, 24, inRect(_hoverX, _hoverY, 456, 10, 32, 24) ? ghostHover : (isB ? ghostActive : ghostBtn), ghostRim, 12.0f);
+    drawHoverBtn(c, 456, 10, 32, 24, 10.0f);
     drawTxtFit(cropped, dirty, scale, isB ? "B" : "A", 472, 22, 20, 11.5f, colTextBright, HorizontalAlignment.center);
 
-    drawGlassPanel(c, 492, 10, 28, 24, inRect(_hoverX, _hoverY, 492, 10, 28, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    drawHoverBtn(c, 492, 10, 28, 24, 10.0f);
     drawCopyIcon(c, 506, 22, colTextMuted);
 
-    // EQ Sketch & 3D Depth Stage Glass Capsules (x=530..714) — subtle LED dot instead of glowing fill!
-    drawGlassPanel(c, 530, 10, 92, 24,
-                   inRect(_hoverX, _hoverY, 530, 10, 92, 24) ? ghostHover : (_sketchMode ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawVLine(c, 525, 15, 29, sepCol);
+
+    // EQ Sketch & 3D Depth Stage (x=530..714) — completely borderless at rest, lifts on hover!
+    drawHoverBtn(c, 530, 10, 92, 24, 10.0f);
     drawSketchIcon(c, 548, 22, _sketchMode ? colCyan : colTextMuted);
     drawTxtFit(cropped, dirty, scale, "SKETCH", 589, 22, 54, 10.5f, _sketchMode ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    drawGlassPanel(c, 628, 10, 82, 24,
-                   inRect(_hoverX, _hoverY, 628, 10, 82, 24) ? ghostHover : (_view3D ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 628, 10, 82, 24, 10.0f);
     drawCube3DIcon(c, 646, 22, _view3D ? colViolet : colTextMuted);
     drawTxtFit(cropped, dirty, scale, "3D", 680, 22, 44, 10.5f, _view3D ? colTextBright : colTextMuted, HorizontalAlignment.center);
     if (_view3D) fillCircle(c, 699, 22, 2.5f, colViolet);
 
-    // Character Mode Round-Robin Glass Pill (x=718..830) — unified glass + tiny LED dot
+    drawVLine(c, 714, 15, 29, sepCol);
+
+    // Character Mode Round-Robin (x=718..830) — borderless + tiny LED dot
     const int charMode = getIntParam(GlobalParam.characterMode, 0);
     static immutable string[3] charLabels = ["CLEAN", "SUBTLE", "WARM"];
     const RGBA charLed = (charMode == 2) ? colOrange : ((charMode == 1) ? colGold : ledOff);
-    drawGlassPanel(c, 718, 10, 112, 24,
-                   inRect(_hoverX, _hoverY, 718, 10, 112, 24) ? ghostHover : (charMode > 0 ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 718, 10, 112, 24, 10.0f);
     fillCircle(c, 734, 22, 2.6f, charLed);
     drawTxtFit(cropped, dirty, scale, charLabels[(charMode >= 0 && charMode < 3) ? charMode : 0],
                782, 22, 68, 10.5f, (charMode > 0) ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    // Display Range Round-Robin Glass Pill (x=838..944) — unified monochrome glass
+    drawVLine(c, 834, 15, 29, sepCol);
+
+    // Display Range Round-Robin (x=838..944) — borderless
     const int rngIdx = getIntParam(GlobalParam.displayRange, DisplayRange.r12);
     static immutable string[4] rngLabels = ["3 dB", "6 dB", "12 dB", "30 dB"];
-    drawGlassPanel(c, 838, 10, 106, 24, inRect(_hoverX, _hoverY, 838, 10, 106, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    drawHoverBtn(c, 838, 10, 106, 24, 10.0f);
     drawMagnifierIcon(c, 858, 22, colTextMuted);
     drawTxtFit(cropped, dirty, scale, rngLabels[(rngIdx >= 0 && rngIdx < 4) ? rngIdx : 2],
                902, 22, 62, 10.5f, colTextBright, HorizontalAlignment.center);
 
-    // Power / Bypass Glass Capsule (x=952..1030) — unified glass + subtle power icon tint
+    drawVLine(c, 948, 15, 29, sepCol);
+
+    // Power / Bypass (x=952..1030) — borderless + subtle power icon tint
     const bool byp = getBoolParam(GlobalParam.bypass, false);
-    drawGlassPanel(c, 952, 10, 78, 24,
-                   inRect(_hoverX, _hoverY, 952, 10, 78, 24) ? ghostHover : ghostBtn,
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 952, 10, 78, 24, 10.0f);
     drawPowerIcon(c, 972, 22, byp ? colRedAlert : colMint, 0.88f);
     drawTxtFit(cropped, dirty, scale, byp ? "OFF" : "ON", 1004, 22, 36, 10.5f,
                byp ? colTextDim : colTextBright, HorizontalAlignment.center);
@@ -536,93 +568,86 @@ public:
     const float ph2 = 24.0f;
     const float cy2 = 52.0f;
 
-    // Analyzer Mode (x=16..122) — unified glass + tiny LED dot
+    // Analyzer Mode (x=16..122) — borderless + tiny LED dot
     const int anaIdx = getIntParam(GlobalParam.analyzerMode, AnalyzerMode.prePost);
     const string anaStr = (anaIdx >= 0 && anaIdx < 4) ? analyzerModeNames[anaIdx] : "Pre+Post";
-    drawGlassPanel(c, 16, py2, 106, ph2,
-                   inRect(_hoverX, _hoverY, 16, py2, 106, ph2) ? ghostHover : (anaIdx != 0 ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 16, py2, 106, ph2, 10.0f);
     fillCircle(c, 30, cy2, 2.6f, (anaIdx != 0) ? colCyan : ledOff);
     drawTxtFit(cropped, dirty, scale, anaStr, 74, cy2, 76, 10.5f, (anaIdx != 0) ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
     // Freeze Snowflake Icon (x=128..158)
     const bool frz = getBoolParam(GlobalParam.analyzerFreeze, false);
-    drawGlassPanel(c, 128, py2, 30, ph2,
-                   inRect(_hoverX, _hoverY, 128, py2, 30, ph2) ? ghostHover : (frz ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 128, py2, 30, ph2, 10.0f);
     drawSnowflakeIcon(c, 143, cy2, frz ? colCyan : colTextMuted);
 
     // Analyzer Tilt (x=164..266)
     const int tiltIdx = getIntParam(GlobalParam.analyzerTilt, AnalyzerTilt.t45);
     const string tiltStr = (tiltIdx >= 0 && tiltIdx < 4) ? analyzerTiltNames[tiltIdx] : "4.5 dB/oct";
-    drawGlassPanel(c, 164, py2, 102, ph2, inRect(_hoverX, _hoverY, 164, py2, 102, ph2) ? ghostHover : ghostBtn, ghostRim, 12.0f);
+    drawHoverBtn(c, 164, py2, 102, ph2, 10.0f);
     drawTxtFit(cropped, dirty, scale, tiltStr, 215, cy2, 80, 10.5f, colTextMuted, HorizontalAlignment.center);
 
-    // Process Mode (x=272..412): Zero Latency / Natural Phase / Linear Phase — unified glass + tiny LED dot
+    drawVLine(c, 269, 45, 59, sepCol);
+
+    // Process Mode (x=272..412): Zero Latency / Natural Phase / Linear Phase — borderless + tiny LED dot
     const int procIdx = getIntParam(GlobalParam.processMode, 0);
     const string procStr = (procIdx == 2) ? "LINEAR PHASE" : ((procIdx == 1) ? "NATURAL PHASE" : "ZERO LATENCY");
     const RGBA procLed = (procIdx == 2) ? colCyan : ((procIdx == 1) ? colGold : ledOff);
-    drawGlassPanel(c, 272, py2, 140, ph2,
-                   inRect(_hoverX, _hoverY, 272, py2, 140, ph2) ? ghostHover : (procIdx > 0 ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 272, py2, 140, ph2, 10.0f);
     fillCircle(c, 286, cy2, 2.6f, procLed);
     drawTxtFit(cropped, dirty, scale, procStr, 348, cy2, 108, 10.5f, colTextBright, HorizontalAlignment.center);
 
-    // Piano Keyboard Icon (x=418..454) — unified glass, icon brightens when active
+    drawVLine(c, 415, 45, 59, sepCol);
+
+    // Piano Keyboard Icon (x=418..454)
     const bool showP = getBoolParam(GlobalParam.showPiano, true);
-    drawGlassPanel(c, 418, py2, 36, ph2,
-                   inRect(_hoverX, _hoverY, 418, py2, 36, ph2) ? ghostHover : (showP ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 418, py2, 36, ph2, 10.0f);
     drawPianoIcon(c, 436, cy2, showP ? colTextBright : colTextDim);
 
-    // Auto Gain (x=460..556) — unified glass + tiny LED dot
+    // Auto Gain (x=460..556) — borderless + tiny LED dot
     const bool autoG = getBoolParam(GlobalParam.autoGain, false);
-    drawGlassPanel(c, 460, py2, 96, ph2,
-                   inRect(_hoverX, _hoverY, 460, py2, 96, ph2) ? ghostHover : (autoG ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 460, py2, 96, ph2, 10.0f);
     fillCircle(c, 474, cy2, 2.6f, autoG ? colMint : ledOff);
     drawTxtFit(cropped, dirty, scale, "AUTO GAIN", 514, cy2, 68, 10.5f, autoG ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    // Gain Scale with Magnifier Icon (x=562..660)
+    drawVLine(c, 559, 45, 59, sepCol);
+
+    // Gain Scale with Magnifier Icon (x=562..660) — soft recessed value readout
     const float gScale = getFloatParam(GlobalParam.gainScale, 100.0f);
     char[24] scBuf;
     const int sn = snprintf(scBuf.ptr, scBuf.length, "%.0f%%", cast(double) gScale);
-    drawGlassPanel(c, 562, py2, 98, ph2, ghostWell, ghostRim, 12.0f);
+    drawSoftWell(c, 562, py2, 98, ph2, 10.0f);
     drawMagnifierIcon(c, 582, cy2, fabs(gScale - 100.0f) > 1.0f ? colGold : colTextMuted);
     if (sn > 0) drawTxtFit(cropped, dirty, scale, scBuf[0 .. sn], 624, cy2, 52, 10.5f, colTextBright, HorizontalAlignment.center);
 
     // Phase Invert (Ø) Icon (x=666..696)
     const bool phInv = getBoolParam(GlobalParam.phaseInvert, false);
-    drawGlassPanel(c, 666, py2, 30, ph2,
-                   inRect(_hoverX, _hoverY, 666, py2, 30, ph2) ? ghostHover : (phInv ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawHoverBtn(c, 666, py2, 30, ph2, 10.0f);
     drawPhaseIcon(c, 681, cy2, phInv ? colOrange : colTextMuted);
 
-    // Output Gain with Speaker Icon (x=702..832)
+    // Output Gain with Speaker Icon (x=702..832) — soft recessed value readout
     const float outDb = getFloatParam(GlobalParam.outputGain, 0.0f);
     char[24] oBuf;
     const auto oStr = formatDb(outDb, oBuf);
-    drawGlassPanel(c, 702, py2, 130, ph2, ghostWell, ghostRim, 12.0f);
+    drawSoftWell(c, 702, py2, 130, ph2, 10.0f);
     drawSpeakerIcon(c, 724, cy2, fabs(outDb) > 0.1f ? colGold : colTextMuted);
     drawTxtFit(cropped, dirty, scale, oStr, 782, cy2, 80, 10.5f, colTextBright, HorizontalAlignment.center);
 
-    // Frequency-Phase Viewer Overlay Toggle (x=838..914) — unified glass + tiny LED dot
-    drawGlassPanel(c, 838, py2, 76, ph2,
-                   inRect(_hoverX, _hoverY, 838, py2, 76, ph2) ? ghostHover : (_showPhase ? ghostActive : ghostBtn),
-                   ghostRim, 12.0f);
+    drawVLine(c, 835, 45, 59, sepCol);
+
+    // Frequency-Phase Viewer Overlay Toggle (x=838..914) — borderless + tiny LED dot
+    drawHoverBtn(c, 838, py2, 76, ph2, 10.0f);
     fillCircle(c, 852, cy2, 2.6f, _showPhase ? colViolet : ledOff);
     drawTxtFit(cropped, dirty, scale, "PHASE", 882, cy2, 52, 10.5f,
                _showPhase ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    // Active Band Counter Badge (x=920..1030)
+    // Active Band Counter Badge (x=920..1030) — quiet borderless telemetry
     int usedCnt = 0;
     if (_client !is null) {
       foreach (b; 0 .. MAX_BANDS) if (_client.cachedBands[b].used) usedCnt++;
     }
     char[24] cntBuf;
     const int cn = snprintf(cntBuf.ptr, cntBuf.length, "BANDS %d/%d", usedCnt, MAX_BANDS);
-    drawGlassPanel(c, 920, py2, 110, ph2, ghostWell, ghostRim, 12.0f);
-    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 975, cy2, 94, 10.5f, colTextMuted, HorizontalAlignment.center);
+    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 975, cy2, 94, 10.5f, colTextDim, HorizontalAlignment.center);
   }
 
   // ===========================================================================
@@ -1863,58 +1888,45 @@ public:
     const float hw = cast(float) hudWidth();
     const float hh = cast(float) HUD_H;
 
-    // 1. Real-time Frosted Glass Backdrop Blur (macOS Vibrancy / Glassmorphism effect!)
-    applyFrostedGlassBlur(cropped, dirty, scale, hx, hy, hw, hh);
+    // 1. Unified Cockpit Frosted Glass Surface (identical materiality to the Top Dock!)
+    drawCockpitGlassSurface(c, cropped, dirty, scale, hx, hy, hw, hh, 16.0f);
+    // Subtle band-color bottom accent hairline
+    fillBox(c, hx + 16, hy + hh - 2, hw - 32, 1.5f, RGBA(acc.r, acc.g, acc.b, 185));
 
-    // 2. Sheer Frosted Glass Surface + Soft Specular Sheen + Rim Highlight
-    drawGlassPanel(c, hx, hy, hw, hh,
-                   RGBA(24, 32, 52, 86), RGBA(215, 232, 255, 92));
-    // Upper-half soft glass sheen (inset cleanly inside the 14px rounded corners)
-    pathRoundedRect(c, hx + 2, hy + 2, hw - 4, hh * 0.44f, 12.0f);
-    c.fillStyle = RGBA(220, 236, 255, 16);
-    c.fill();
-    // Top bright specular highlight edge + subtle band-color accent bottom rim
-    fillBox(c, hx + 14, hy + 1, hw - 28, 1.0f, RGBA(255, 255, 255, 120));
-    fillBox(c, hx + 14, hy + hh - 2, hw - 28, 1.5f, RGBA(acc.r, acc.g, acc.b, 185));
-
-    const RGBA glassBtn  = RGBA(255, 255, 255, 20);
-    const RGBA glassWell = RGBA(10, 14, 24, 96);
-    const RGBA glassRim  = RGBA(210, 226, 255, 68);
-
-    // --- Left Block (hx+8 .. hx+202, width 194): Compact Header + Vector Shape + Slope/Stereo ---
-    // Row 1 (y = hy+7, h=22): Power Icon | < B# > | Headphone Solo Icon | Close Icon — unified calm glass!
-    drawGlassPanel(c, hx + 8, hy + 7, 24, 22, glassBtn, glassRim);
+    // --- Left Block (hx+8 .. hx+202, width 194): Borderless hover-lift controls ---
+    // Row 1 (y = hy+7, h=22): Power Icon | < B# > | Headphone Solo Icon | Close Icon
+    drawHoverBtn(c, hx + 8, hy + 7, 24, 22, 8.0f);
     drawPowerIcon(c, hx + 20, hy + 18, cfg.enabled ? acc : colTextDim, 0.78f);
 
-    drawGlassPanel(c, hx + 36, hy + 7, 20, 22, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 36, hy + 7, 20, 22, 8.0f);
     drawTxtFit(cropped, dirty, scale, "<", hx + 46, hy + 18, 12, 11.0f, colTextMuted, HorizontalAlignment.center);
     char[12] bLbl;
     const int bn = snprintf(bLbl.ptr, bLbl.length, "B%d", _selectedBand + 1);
-    drawGlassPanel(c, hx + 58, hy + 7, 44, 22, glassWell, glassRim);
+    drawSoftWell(c, hx + 58, hy + 7, 44, 22, 8.0f);
     if (bn > 0) drawTxtFit(cropped, dirty, scale, bLbl[0 .. bn], hx + 80, hy + 18, 30, 11.0f, acc, HorizontalAlignment.center);
-    drawGlassPanel(c, hx + 104, hy + 7, 20, 22, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 104, hy + 7, 20, 22, 8.0f);
     drawTxtFit(cropped, dirty, scale, ">", hx + 114, hy + 18, 12, 11.0f, colTextMuted, HorizontalAlignment.center);
 
-    drawGlassPanel(c, hx + 130, hy + 7, 32, 22, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 130, hy + 7, 32, 22, 8.0f);
     drawHeadphoneIcon(c, hx + 146, hy + 18, isSolo ? colOrange : colTextMuted);
 
-    drawGlassPanel(c, hx + 166, hy + 7, 34, 22, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 166, hy + 7, 34, 22, 8.0f);
     drawCloseIcon(c, hx + 183, hy + 18, inRect(_hoverX, _hoverY, hx + 166, hy + 7, 34, 22) ? colRedAlert : colTextMuted);
 
     // Row 2 (y = hy+33, h=26): < [Vector Curve Icon + Shape Name] >
-    drawGlassPanel(c, hx + 8, hy + 33, 20, 26, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 8, hy + 33, 20, 26, 8.0f);
     drawTxtFit(cropped, dirty, scale, "<", hx + 18, hy + 46, 16, 11.5f, colTextMuted, HorizontalAlignment.center);
 
-    drawGlassPanel(c, hx + 30, hy + 33, 148, 26, glassWell, glassRim);
+    drawSoftWell(c, hx + 30, hy + 33, 148, 26, 9.0f);
     drawFilterShapeIcon(c, hx + 37, hy + 37, 36, 18, cfg.shape, acc);
     drawTxtFit(cropped, dirty, scale, filterShapeNames[cast(int) cfg.shape], hx + 79, hy + 46, 94, 11.5f,
                colTextBright, HorizontalAlignment.left);
 
-    drawGlassPanel(c, hx + 180, hy + 33, 20, 26, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 180, hy + 33, 20, 26, 8.0f);
     drawTxtFit(cropped, dirty, scale, ">", hx + 190, hy + 46, 16, 11.5f, colTextMuted, HorizontalAlignment.center);
 
-    // Row 3 (y = hy+63, h=22): Compact Slope / All-Pass Stages & Stereo Round-Robin Pills
-    drawGlassPanel(c, hx + 8, hy + 63, 94, 22, glassWell, glassRim);
+    // Row 3 (y = hy+63, h=22): Borderless Slope / All-Pass Stages & Stereo Round-Robin
+    drawHoverBtn(c, hx + 8, hy + 63, 94, 22, 8.0f);
     const string slopeLabel = (cfg.shape == FilterShape.allPass)
       ? allPassStageNames[cast(int) cfg.slope]
       : filterSlopeNames[cast(int) cfg.slope];
@@ -1922,12 +1934,12 @@ public:
                colTextBright, HorizontalAlignment.center);
 
     const RGBA stCol = bandColor(cfg.stereo, false, 255);
-    drawGlassPanel(c, hx + 106, hy + 63, 94, 22, glassWell, glassRim);
+    drawHoverBtn(c, hx + 106, hy + 63, 94, 22, 8.0f);
     fillCircle(c, hx + 118, hy + 74, 2.5f, stCol);
     drawTxtFit(cropped, dirty, scale, stereoPlacementNames[cast(int) cfg.stereo], hx + 157, hy + 74, 72, 10.5f,
                colTextBright, HorizontalAlignment.center);
 
-    drawVLine(c, hx + 207, hy + 10, hy + hh - 10, RGBA(210, 226, 255, 58));
+    drawVLine(c, hx + 207, hy + 14, hy + hh - 14, RGBA(200, 220, 255, 24));
 
     // --- Center Block (hx+214 .. hx+476): 4 Sleek Precision Dials (FREQ, GAIN, Q, DEPTH) ---
     char[24] fBuf, gBuf, qBuf, dpBuf;
@@ -1960,16 +1972,16 @@ public:
                    fabs(cfg.depthPct) > 0.5f ? colViolet : colTextMuted,
                    "DEPTH", dpN > 0 ? dpBuf[0 .. dpN] : "0%", 0.0f);
 
-    drawVLine(c, hx + 478, hy + 10, hy + hh - 10, RGBA(110, 128, 168, 95));
+    drawVLine(c, hx + 478, hy + 14, hy + hh - 14, RGBA(200, 220, 255, 24));
 
-    // --- Compact Right Action Column (hx+484 .. hx+552): [DYN >] Drawer Toggle + [SPEC] Toggle ---
-    const RGBA ledDim = RGBA(130, 145, 175, 80);
-    drawGlassPanel(c, hx + 485, hy + 12, 66, 30, glassBtn, glassRim);
+    // --- Compact Right Action Column (hx+484 .. hx+552): Borderless [DYN >] & [SPEC] ---
+    const RGBA ledDim = RGBA(130, 145, 175, 78);
+    drawHoverBtn(c, hx + 485, hy + 12, 66, 30, 10.0f);
     fillCircle(c, hx + 496, hy + 27, 2.5f, (_dynDrawerOpen || dynActive) ? colOrange : ledDim);
     drawTxtFit(cropped, dirty, scale, _dynDrawerOpen ? "DYN <" : "DYN >", hx + 523, hy + 27, 46, 11.0f,
                (_dynDrawerOpen || dynActive) ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    drawGlassPanel(c, hx + 485, hy + 48, 66, 30, glassBtn, glassRim);
+    drawHoverBtn(c, hx + 485, hy + 48, 66, 30, 10.0f);
     fillCircle(c, hx + 496, hy + 63, 2.5f, cfg.spectralMode ? colCyan : ledDim);
     drawTxtFit(cropped, dirty, scale, "SPEC", hx + 523, hy + 63, 46, 11.0f,
                cfg.spectralMode ? colTextBright : colTextMuted, HorizontalAlignment.center);
@@ -1977,29 +1989,27 @@ public:
     // --- Expandable Dynamic & Spectral Drawer (only visible when _dynDrawerOpen == true!) ---
     if (!_dynDrawerOpen) return;
 
-    drawVLine(c, hx + 558, hy + 10, hy + hh - 10, RGBA(110, 128, 168, 95));
+    drawVLine(c, hx + 558, hy + 14, hy + hh - 14, RGBA(200, 220, 255, 24));
 
     const bool dynSupported = shapeSupportsDynamics(cfg.shape);
     const RGBA dynCol = cfg.spectralMode ? colCyan : colGold;
 
-    // Top mini toggles inside drawer: AUTO THR | SPEC TILT 3dB + live GR bar
-    drawGlassPanel(c, hx + 566, hy + 6, 78, 18,
-                   cfg.dynAutoThresh ? RGBA(255, 208, 64, 52) : glassBtn,
-                   cfg.dynAutoThresh ? colGold : colBorderDim);
-    drawTxtFit(cropped, dirty, scale, "AUTO THR", hx + 605, hy + 15, 72, 10.0f,
-               cfg.dynAutoThresh ? colGold : colTextMuted, HorizontalAlignment.center);
+    // Top mini toggles inside drawer: borderless hover-lift + tiny LED dots!
+    drawHoverBtn(c, hx + 566, hy + 6, 78, 18, 8.0f);
+    fillCircle(c, hx + 575, hy + 15, 2.3f, cfg.dynAutoThresh ? colGold : ledDim);
+    drawTxtFit(cropped, dirty, scale, "AUTO THR", hx + 610, hy + 15, 62, 10.0f,
+               cfg.dynAutoThresh ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
     const bool sTilt = getBoolParam(GlobalParam.spectralTilt, true);
-    drawGlassPanel(c, hx + 648, hy + 6, 84, 18,
-                   (cfg.spectralMode && sTilt) ? RGBA(56, 216, 255, 52) : glassBtn,
-                   (cfg.spectralMode && sTilt) ? colCyan : colBorderDim);
-    drawTxtFit(cropped, dirty, scale, "TILT 3dB", hx + 690, hy + 15, 78, 10.0f,
-               (cfg.spectralMode && sTilt) ? colCyan : colTextDim, HorizontalAlignment.center);
+    drawHoverBtn(c, hx + 648, hy + 6, 84, 18, 8.0f);
+    fillCircle(c, hx + 657, hy + 15, 2.3f, (cfg.spectralMode && sTilt) ? colCyan : ledDim);
+    drawTxtFit(cropped, dirty, scale, "TILT 3dB", hx + 694, hy + 15, 66, 10.0f,
+               (cfg.spectralMode && sTilt) ? colTextBright : colTextDim, HorizontalAlignment.center);
 
     // Live Sidechain + GR bar inside drawer header (hx+738..hx+872)
     if (dynSupported && fabs(cfg.dynRangeDb) > 0.05f && _client !is null) {
       const float grDb = _client.engine.bands[_selectedBand].currentDynGainDb;
-      fillBox(c, hx + 738, hy + 12, 132, 6, glassWell);
+      fillBox(c, hx + 738, hy + 12, 132, 6, RGBA(8, 12, 22, 72));
       const float ratio = fabs(grDb) / (fabs(cfg.dynRangeDb) + 0.001f);
       const float grNorm = (ratio > 1.0f) ? 1.0f : ratio;
       if (grNorm > 0.01f) {
