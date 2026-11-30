@@ -95,10 +95,11 @@ enum RGBA colTextMuted  = RGBA(154, 152, 184, 255);
 enum RGBA colTextDim    = RGBA(98, 98, 128, 255);
 enum RGBA colLedOff     = RGBA(108, 108, 138, 145);
 
-// Unified signature luminous purple family (zero rainbow clutter!)
-enum RGBA colPurple     = RGBA(182, 136, 255, 255); // Primary curve & dial accent
+// Unified signature luminous purple family + rose-red Dynamic Modulation accent!
+enum RGBA colPurple     = RGBA(182, 136, 255, 255); // Primary static curve & dial accent
 enum RGBA colPurpleSoft = RGBA(146, 112, 236, 255); // Secondary ghost & subtle glow
 enum RGBA colPinkGlow   = RGBA(236, 124, 232, 255); // Subtle hot highlight
+enum RGBA colModRed     = RGBA(255,  88, 126, 255); // Dynamic EQ-style modulation range & Unison accent!
 
 // Alias legacy names to the unified purple palette so every detail tab shares the exact same cohesive look
 enum RGBA colCyan       = colPurple;
@@ -527,6 +528,17 @@ package:
 
     drawFramelessFilterCurve(c, cropped, dirty, scale, xFlt + 14, waveY, wFlt - 28, waveH);
 
+    // Draw rose-red modulation range arc on CUTOFF dial when Filter Env / LFO->FLT is active!
+    const float cutDialMod = evalFilterModSpan(cast(float) getNormParam(Params.filterEnvAmount) * 2.0f - 1.0f);
+    if (fabs(cutDialMod) > 0.015f) {
+      const float baseN = cast(float) getNormParam(Params.filterCutoff);
+      float endN = baseN + cutDialMod;
+      if (endN < 0.0f) endN = 0.0f; if (endN > 1.0f) endN = 1.0f;
+      const float a0 = 0.75f * PI_F + baseN * 1.50f * PI_F;
+      const float a1 = 0.75f * PI_F + endN  * 1.50f * PI_F;
+      drawArc(c, xFlt + 36, topDialY, dR + 3.2f, (a0 < a1) ? a0 : a1, (a0 < a1) ? a1 : a0,
+              RGBA(colModRed.r, colModRed.g, colModRed.b, 210), 1.8f);
+    }
     const float cutHz = 24.0f * pow(800.0f, cast(float) getNormParam(Params.filterCutoff));
     drawDial(c, cropped, dirty, scale, xFlt + 36,  topDialY, dR, getNormParam(Params.filterCutoff), false, colPurple,
              "CUTOFF", fmtFreq(cutHz, buf));
@@ -921,7 +933,7 @@ package:
   /// Frameless luminous purple oscillator wave with subtle architectural grid + distance-fade gradient!
   private void drawFramelessOscWave(
       ref Canvas c, float x, float y, float w, float h,
-      int wf, int uni, float det, float fm, float pw, bool syncOn, bool ringOn, float cycles) const {
+      int wf, int uni, float det, float fm, float pw, bool syncOn, bool ringOn, float cycles) {
     const float topY = y + 8.0f, botY = y + h - 8.0f;
     const float midY = y + h * 0.5f, ampY = h * 0.38f;
 
@@ -937,11 +949,12 @@ package:
     enum int N = 88;
     float[N] px, py;
 
+    // ---- Unison & Live Modulated OSC Waveforms ----
     if (voices > 1) {
       foreach (v; 0 .. voices) {
         const float rel = (cast(float) v / cast(float)(voices - 1)) * 2.0f - 1.0f;
         if (fabs(rel) < 0.01f) continue;
-        const float phOff = rel * (0.04f + det * 0.22f) + cast(float)(_animTime * 0.1 * rel);
+        const float phOff = rel * (0.04f + det * 0.22f) + cast(float)(_animTime * 0.14 * rel);
         foreach (i; 0 .. N) {
           const float t = cast(float) i / cast(float)(N - 1);
           float ph = t * cycles + phOff;
@@ -949,8 +962,33 @@ package:
           px[i] = x + t * w;
           py[i] = midY - sampleWaveform(wf, ph, pw) * ampY * 0.88f;
         }
-        foreach (i; 1 .. N) drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 0.9f, RGBA(colPurpleSoft.r, colPurpleSoft.g, colPurpleSoft.b, 64));
+        // Distinct rose-red color for detuned Unison side voices so Unison spread pops cleanly!
+        const float edgeW = fabs(rel);
+        const RGBA uCol = RGBA(
+          cast(ubyte)(182.0f + edgeW * (255.0f - 182.0f)),
+          cast(ubyte)(136.0f + edgeW * ( 88.0f - 136.0f)),
+          cast(ubyte)(255.0f + edgeW * (126.0f - 255.0f)),
+          cast(ubyte)(115.0f - edgeW * 35.0f));
+        foreach (i; 1 .. N) drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.1f, uCol);
       }
+    }
+
+    // Check if LFO modulates PW/FM/Pitch so we can animate a live rose-red modulated ghost!
+    const float lfoModOsc = evalLiveLfoModForOsc();
+    if (fabs(lfoModOsc) > 0.01f) {
+      const float pwMod = (pw + lfoModOsc * 0.18f < 0.08f) ? 0.08f : ((pw + lfoModOsc * 0.18f > 0.92f) ? 0.92f : (pw + lfoModOsc * 0.18f));
+      const float fmMod = (fm + lfoModOsc * 0.22f < 0.0f) ? 0.0f : (fm + lfoModOsc * 0.22f);
+      foreach (i; 0 .. N) {
+        const float t = cast(float) i / cast(float)(N - 1);
+        float ph = t * cycles + lfoModOsc * 0.10f;
+        if (syncOn) ph = (t * cycles - cast(int)(t * cycles)) * (1.45f + lfoModOsc * 0.25f);
+        if (fmMod > 0.005f) ph += sin(t * 4.0f * PI_F) * fmMod * 0.5f;
+        float v = sampleWaveform(wf, ph, pwMod);
+        if (ringOn) v *= sin(t * 4.0f * PI_F);
+        px[i] = x + t * w;
+        py[i] = midY - v * ampY;
+      }
+      foreach (i; 1 .. N) drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.25f, RGBA(colModRed.r, colModRed.g, colModRed.b, 125));
     }
 
     foreach (i; 0 .. N) {
@@ -989,10 +1027,15 @@ package:
     const int fk = getIntParam(Params.filterKind, FilterKind.LP24);
     const float cutN = cast(float) getNormParam(Params.filterCutoff);
     const float qN   = cast(float) getNormParam(Params.filterQ);
+    const float envAmt = cast(float) getNormParam(Params.filterEnvAmount) * 2.0f - 1.0f;
     const float cutF = 24.0f * pow(800.0f, cutN);
 
+    // Dynamic EQ-style modulation excursion (Filter Env + LFO -> FLT!)
+    const float fltModSpan = evalFilterModSpan(envAmt);
+    const float fltModLive = evalFilterModLive(envAmt);
+
     enum int N = 96;
-    float[N] px, py, phY;
+    float[N] px, py, phY, modY;
     foreach (i; 0 .. N) {
       const float t = cast(float) i / cast(float)(N - 1);
       const float f = 20.0f * pow(1000.0f, t);
@@ -1004,6 +1047,14 @@ package:
       if (yy > y + h - 14.0f) yy = y + h - 14.0f;
       py[i] = yy;
       phY[i] = zeroY - (deg / 180.0f) * (h * 0.36f);
+
+      float mCutN = cutN + fltModLive;
+      if (mCutN < 0.0f) mCutN = 0.0f; if (mCutN > 1.0f) mCutN = 1.0f;
+      const float mCutF = 24.0f * pow(800.0f, mCutN);
+      float myy = zeroY - (evalFilterMagDb(fk, f, mCutF, qN) / 24.0f) * (h * 0.42f);
+      if (myy < y + 6.0f) myy = y + 6.0f;
+      if (myy > y + h - 14.0f) myy = y + h - 14.0f;
+      modY[i] = myy;
     }
 
     // Subtle KDR/EQ-inspired Phase Response trace floating gently behind the magnitude curve!
@@ -1014,6 +1065,22 @@ package:
     }
 
     drawGradientCurveFill(c, px[], py[], y + h - 14.0f, colPurple, 60.0f);
+
+    // KDR/EQ Dynamic-EQ-style rose-red modulation ribbon between static curve & animated modulated curve!
+    if (fabs(fltModSpan) > 0.015f) {
+      c.beginPath();
+      foreach (i; 0 .. N) {
+        if (i == 0) c.moveTo(px[i], py[i]); else c.lineTo(px[i], py[i]);
+      }
+      for (int i = N - 1; i >= 0; --i) c.lineTo(px[i], modY[i]);
+      c.closePath();
+      c.fillStyle = RGBA(colModRed.r, colModRed.g, colModRed.b, 56);
+      c.fill();
+      foreach (i; 1 .. N) {
+        drawThickLine(c, px[i - 1], modY[i - 1], px[i], modY[i], 1.5f, RGBA(colModRed.r, colModRed.g, colModRed.b, 215));
+      }
+    }
+
     foreach (i; 1 .. N) {
       drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 4.6f, RGBA(colPurple.r, colPurple.g, colPurple.b, 32));
       drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.7f, colPurple);
@@ -1022,9 +1089,60 @@ package:
     float ny = zeroY - (evalFilterMagDb(fk, cutF, cutF, qN) / 24.0f) * (h * 0.42f);
     if (ny < y + 8.0f) ny = y + 8.0f;
     if (ny > y + h - 16.0f) ny = y + h - 16.0f;
+
+    // Animated rose-red modulation orb & sweep guide line on Filter!
+    if (fabs(fltModSpan) > 0.015f) {
+      float mCutN = cutN + fltModLive;
+      if (mCutN < 0.0f) mCutN = 0.0f; if (mCutN > 1.0f) mCutN = 1.0f;
+      const float mCutF = 24.0f * pow(800.0f, mCutN);
+      const float mnx = x + (log(mCutF / 20.0f) / log(1000.0f)) * w;
+      drawThickLine(c, nx, ny, mnx, ny, 2.0f, RGBA(colModRed.r, colModRed.g, colModRed.b, 180));
+      fillCircle(c, mnx, ny, 6.0f, RGBA(colModRed.r, colModRed.g, colModRed.b, 55));
+      fillCircle(c, mnx, ny, 3.0f, colModRed);
+    }
+
     fillCircle(c, nx, ny, 9.0f, RGBA(colPurple.r, colPurple.g, colPurple.b, 42));
     fillCircle(c, nx, ny, 4.5f, colPurple);
     strokeCircle(c, nx, ny, 5.5f, colTextBright, 1.1f);
+  }
+
+  /// Helper: returns total signed filter cutoff modulation span (Env + LFO->FLT) in normalized units.
+  private float evalFilterModSpan(float envAmtSigned) {
+    float span = envAmtSigned * 0.32f;
+    if (getIntParam(Params.lfo1Dest, 0) == 2) span += cast(float) getNormParam(Params.lfo1Amount) * 0.25f;
+    if (getIntParam(Params.lfo2Dest, 0) == 2) span += cast(float) getNormParam(Params.lfo2Amount) * 0.25f;
+    return span;
+  }
+
+  /// Helper: returns live animated filter cutoff modulation offset in normalized units.
+  private float evalFilterModLive(float envAmtSigned) {
+    double cyc = _animTime * 0.42;
+    cyc -= cast(int) cyc;
+    const float envShape = (cyc < 0.15) ? cast(float)(cyc / 0.15) : exp(-cast(float)(cyc - 0.15) * 2.8f);
+    float live = envAmtSigned * 0.32f * envShape;
+    if (getIntParam(Params.lfo1Dest, 0) == 2) {
+      const float amt = cast(float) getNormParam(Params.lfo1Amount);
+      const float spd = 0.25f + 2.5f * cast(float) getNormParam(Params.lfo1Speed);
+      live += amt * 0.22f * sampleWaveform(getIntParam(Params.lfo1Wave, 0), cast(float)(_animTime * spd * 0.45), 0.5f);
+    }
+    if (getIntParam(Params.lfo2Dest, 0) == 2) {
+      const float amt = cast(float) getNormParam(Params.lfo2Amount);
+      const float spd = 0.25f + 2.5f * cast(float) getNormParam(Params.lfo2Speed);
+      live += amt * 0.22f * sampleWaveform(getIntParam(Params.lfo2Wave, 0), cast(float)(_animTime * spd * 0.45), 0.5f);
+    }
+    return live;
+  }
+
+  /// Helper: returns live animated oscillator LFO modulation value if LFO1/2 targets OSC/PW/FM.
+  private float evalLiveLfoModForOsc() {
+    float v = 0.0f;
+    const int d1 = getIntParam(Params.lfo1Dest, 0);
+    if (d1 == 0 || d1 == 1 || d1 == 4 || d1 == 5) {
+      const float amt = cast(float) getNormParam(Params.lfo1Amount);
+      const float spd = 0.25f + 2.5f * cast(float) getNormParam(Params.lfo1Speed);
+      v += amt * sampleWaveform(getIntParam(Params.lfo1Wave, 0), cast(float)(_animTime * spd * 0.45), 0.5f);
+    }
+    return v;
   }
 
   /// Frameless 3-Envelope purple ADSR with KDR/EQ-style micro-grid, time/level labels & animated mod orb!
@@ -2050,6 +2168,16 @@ package:
 
         drawVLine(c, HUD_X + 178.0f, HUD_Y + 14.0f, HUD_Y + HUD_H - 14.0f, RGBA(200, 220, 255, 22));
 
+        const float hudCutMod = evalFilterModSpan(cast(float) getNormParam(Params.filterEnvAmount) * 2.0f - 1.0f);
+        if (fabs(hudCutMod) > 0.015f) {
+          const float baseN = cast(float) getNormParam(Params.filterCutoff);
+          float endN = baseN + hudCutMod;
+          if (endN < 0.0f) endN = 0.0f; if (endN > 1.0f) endN = 1.0f;
+          const float a0 = 0.75f * PI_F + baseN * 1.50f * PI_F;
+          const float a1 = 0.75f * PI_F + endN  * 1.50f * PI_F;
+          drawArc(c, HUD_X + 230, dialCy, dialR + 3.2f, (a0 < a1) ? a0 : a1, (a0 < a1) ? a1 : a0,
+                  RGBA(colModRed.r, colModRed.g, colModRed.b, 210), 1.8f);
+        }
         const float cutHz = 24.0f * pow(800.0f, cast(float) getNormParam(Params.filterCutoff));
         drawDial(c, cropped, dirty, scale, HUD_X + 230, dialCy, dialR, getNormParam(Params.filterCutoff), false, colGold,
                  "CUTOFF", fmtFreq(cutHz, buf));
