@@ -539,11 +539,14 @@ public:
     drawGlassPanel(c, 164, py2, 102, ph2, ghostBtn, ghostRim, 12.0f);
     drawTxtFit(cropped, dirty, scale, tiltStr, 215, cy2, 80, 10.5f, colTextMuted, HorizontalAlignment.center);
 
-    // Process Mode (x=272..412)
+    // Process Mode (x=272..412): Zero Latency / Natural Phase / Linear Phase
     const int procIdx = getIntParam(GlobalParam.processMode, 0);
-    const string procStr = (procIdx == 1) ? "NATURAL PHASE" : "ZERO LATENCY";
-    drawGlassPanel(c, 272, py2, 140, ph2, procIdx == 1 ? RGBA(255, 208, 64, 34) : ghostBtn, procIdx == 1 ? colGold : ghostRim, 12.0f);
-    drawTxtFit(cropped, dirty, scale, procStr, 342, cy2, 114, 10.5f, procIdx == 1 ? colGold : colTextBright, HorizontalAlignment.center);
+    const string procStr = (procIdx == 2) ? "LINEAR PHASE" : ((procIdx == 1) ? "NATURAL PHASE" : "ZERO LATENCY");
+    const RGBA procFill = (procIdx == 2) ? RGBA(56, 216, 255, 42) : ((procIdx == 1) ? RGBA(255, 208, 64, 34) : ghostBtn);
+    const RGBA procRim  = (procIdx == 2) ? colCyan : ((procIdx == 1) ? colGold : ghostRim);
+    const RGBA procTxt  = (procIdx == 2) ? colCyan : ((procIdx == 1) ? colGold : colTextBright);
+    drawGlassPanel(c, 272, py2, 140, ph2, procFill, procRim, 12.0f);
+    drawTxtFit(cropped, dirty, scale, procStr, 342, cy2, 114, 10.5f, procTxt, HorizontalAlignment.center);
 
     // Piano Keyboard Icon (x=418..454)
     const bool showP = getBoolParam(GlobalParam.showPiano, true);
@@ -576,15 +579,22 @@ public:
     drawSpeakerIcon(c, 724, cy2, fabs(outDb) > 0.1f ? colGold : colTextMuted);
     drawTxtFit(cropped, dirty, scale, oStr, 782, cy2, 80, 10.5f, colTextBright, HorizontalAlignment.center);
 
-    // Active Band Counter Badge (x=840..1030)
+    // Frequency-Phase Viewer Overlay Toggle (x=838..914)
+    drawGlassPanel(c, 838, py2, 76, ph2,
+                   _showPhase ? RGBA(148, 120, 255, 58) : (inRect(_hoverX, _hoverY, 838, py2, 76, ph2) ? ghostHover : ghostBtn),
+                   _showPhase ? colViolet : ghostRim, 12.0f);
+    drawTxtFit(cropped, dirty, scale, "PHASE", 876, cy2, 58, 10.5f,
+               _showPhase ? colViolet : colTextMuted, HorizontalAlignment.center);
+
+    // Active Band Counter Badge (x=920..1030)
     int usedCnt = 0;
     if (_client !is null) {
       foreach (b; 0 .. MAX_BANDS) if (_client.cachedBands[b].used) usedCnt++;
     }
     char[24] cntBuf;
-    const int cn = snprintf(cntBuf.ptr, cntBuf.length, "BANDS %d / %d", usedCnt, MAX_BANDS);
-    drawGlassPanel(c, 840, py2, 190, ph2, RGBA(10, 14, 22, 72), ghostRim, 12.0f);
-    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 935, cy2, 150, 10.5f, colTextMuted, HorizontalAlignment.center);
+    const int cn = snprintf(cntBuf.ptr, cntBuf.length, "BANDS %d/%d", usedCnt, MAX_BANDS);
+    drawGlassPanel(c, 920, py2, 110, ph2, RGBA(10, 14, 22, 72), ghostRim, 12.0f);
+    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 975, cy2, 94, 10.5f, colTextMuted, HorizontalAlignment.center);
   }
 
   // ===========================================================================
@@ -718,6 +728,11 @@ public:
           drawColorfulCombinedCurve(c, StereoPlacement.stereo, false, 2.6f, 255);
         }
       }
+    }
+
+    // 7b. Frequency-Phase Response Overlay Viewer (Zero/Natural Phase distortion vs Linear Phase 0 deg!)
+    if (_showPhase && _client !is null) {
+      drawPhaseOverlay(c, cropped, dirty, scale);
     }
 
     // 8. Interactive Band Nodes + Dynamic Range Halos
@@ -1132,6 +1147,87 @@ public:
       c.closePath();
       c.fillStyle = liveStrokeCol;
       c.fill();
+    }
+  }
+
+  /// Wrap phase in radians into [-180, +180] degrees.
+  private static float wrapPhaseDeg(double rad) pure @nogc nothrow @safe {
+    double deg = rad * (180.0 / PI);
+    // Modular wrap into (-180, +180]
+    deg = deg - 360.0 * cast(long)((deg + (deg >= 0.0 ? 180.0 : -180.0)) / 360.0);
+    if (deg > 180.0) deg -= 360.0;
+    if (deg < -180.0) deg += 360.0;
+    return cast(float) deg;
+  }
+
+  /// Map wrapped phase [-180..+180 deg] to graph Y coordinate.
+  private float phaseDegToGraphY(float deg) const pure {
+    const float usableH = cast(float)(GRAPH_H - GRAPH_PAD_TOP - GRAPH_PAD_BOT);
+    const float midY = cast(float)(GRAPH_Y + GRAPH_PAD_TOP) + usableH * 0.5f;
+    return midY - (deg / 180.0f) * (usableH * 0.5f);
+  }
+
+  /// Draw the Frequency-Phase response overlay on top of the EQ graph.
+  /// Shows exact minimum-phase / All-Pass phase rotation in Zero/Natural Phase mode,
+  /// and in Linear Phase mode plots the 0-deg flat line alongside a ghost of the
+  /// minimum-phase curve so the phase distortion reduction is immediately visible!
+  private void drawPhaseOverlay(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    enum int N = 320;
+    const bool isLin = (_client.cachedGlobal.processMode == ProcessMode.linearPhase);
+
+    // 1. Left-edge phase scale labels (+180°, +90°, 0°, -90°, -180°) — clear of right-edge dB labels!
+    static immutable float[5] degTicks = [180.0f, 90.0f, 0.0f, -90.0f, -180.0f];
+    static immutable string[5] degLabels = ["+180", "+90", "0 deg", "-90", "-180"];
+    foreach (ti, d; degTicks) {
+      const float gy = phaseDegToGraphY(d);
+      drawTxt(cropped, dirty, scale, degLabels[ti], GRAPH_X + 24.0f, gy, 9.0f,
+              RGBA(186, 152, 255, 200), HorizontalAlignment.center);
+    }
+
+    // Helper lambda-like loop for wrapped phase curve drawing (breaks at +-180 wrap seams!)
+    void plotPhaseCurve(bool forceMinPhase, RGBA glowCol, RGBA strokeCol, float lineW) {
+      float prevX = 0.0f;
+      float prevDeg = 0.0f;
+      float prevY = 0.0f;
+      foreach (i; 0 .. N) {
+        const float t = cast(float) i / cast(float)(N - 1);
+        const float gx = cast(float) GRAPH_X + t * cast(float) GRAPH_W;
+        const float f = graphXToFreq(gx);
+        const double rad = _client.engine.evaluateCombinedPhaseRad(
+          f, _client.cachedBands, _client.cachedGlobal, true, StereoPlacement.stereo, forceMinPhase);
+        const float deg = wrapPhaseDeg(rad);
+        const float gy = phaseDegToGraphY(deg);
+
+        if (i > 0 && fabs(deg - prevDeg) < 170.0f) {
+          if (glowCol.a > 0) {
+            drawThickLine(c, prevX, prevY, gx, gy, lineW + 3.0f, glowCol);
+          }
+          drawThickLine(c, prevX, prevY, gx, gy, lineW, strokeCol);
+        }
+        prevX = gx;
+        prevDeg = deg;
+        prevY = gy;
+      }
+    }
+
+    if (isLin) {
+      // Ghost minimum-phase curve so user can directly see how much phase distortion Linear Phase eliminates!
+      plotPhaseCurve(true, RGBA(0, 0, 0, 0), RGBA(255, 118, 168, 110), 1.5f);
+      // Actual Linear Phase response (flat 0 deg or +-180 deg if inverted)
+      plotPhaseCurve(false, RGBA(56, 216, 255, 64), colCyan, 2.4f);
+      drawTxtFit(cropped, dirty, scale,
+                 "PHASE VIEW  |  LINEAR PHASE (0 DEG)  vs  MIN-PHASE GHOST",
+                 GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + GRAPH_PAD_TOP + 10.0f,
+                 460, 10.5f, colCyan, HorizontalAlignment.center);
+    } else {
+      // Exact minimum-phase / All-Pass phase distortion curve
+      plotPhaseCurve(false, RGBA(148, 120, 255, 62), RGBA(196, 146, 255, 245), 2.2f);
+      const string mLbl = (_client.cachedGlobal.processMode == ProcessMode.naturalPhase)
+        ? "PHASE VIEW  |  NATURAL PHASE (WRAPPED +-180 DEG)"
+        : "PHASE VIEW  |  ZERO LATENCY (WRAPPED +-180 DEG)";
+      drawTxtFit(cropped, dirty, scale, mLbl,
+                 GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + GRAPH_PAD_TOP + 10.0f,
+                 420, 10.5f, colViolet, HorizontalAlignment.center);
     }
   }
 
@@ -1693,9 +1789,12 @@ public:
     drawGlassPanel(c, hx + 180, hy + 33, 20, 26, glassBtn, glassRim);
     drawTxtFit(cropped, dirty, scale, ">", hx + 190, hy + 46, 16, 11.5f, colTextBright, HorizontalAlignment.center);
 
-    // Row 3 (y = hy+63, h=22): Compact Slope & Stereo Round-Robin Pills (click to cycle!)
+    // Row 3 (y = hy+63, h=22): Compact Slope / All-Pass Stages & Stereo Round-Robin Pills
     drawGlassPanel(c, hx + 8, hy + 63, 94, 22, glassWell, glassRim);
-    drawTxtFit(cropped, dirty, scale, filterSlopeNames[cast(int) cfg.slope], hx + 55, hy + 74, 86, 10.5f,
+    const string slopeLabel = (cfg.shape == FilterShape.allPass)
+      ? allPassStageNames[cast(int) cfg.slope]
+      : filterSlopeNames[cast(int) cfg.slope];
+    drawTxtFit(cropped, dirty, scale, slopeLabel, hx + 55, hy + 74, 86, 10.5f,
                colTextBright, HorizontalAlignment.center);
 
     const RGBA stCol = bandColor(cfg.stereo, false, 255);
@@ -1884,7 +1983,7 @@ public:
       }
       if (inRect(x, y, 272, py2, 140, 24)) {
         const int cur = getIntParam(GlobalParam.processMode, 0);
-        setIntParam(GlobalParam.processMode, (cur + 1) % 2);
+        setIntParam(GlobalParam.processMode, (cur + 1) % 3);
         return Click.handled;
       }
       if (inRect(x, y, 418, py2, 36, 24)) {
@@ -1914,6 +2013,10 @@ public:
         _dragStartNorm = getNormParam(GlobalParam.outputGain);
         _dragStartY = y;
         return Click.startDrag;
+      }
+      if (inRect(x, y, 838, py2, 76, 24)) {
+        _showPhase = !_showPhase;
+        return Click.handled;
       }
       return Click.handled;
     }
@@ -2322,6 +2425,12 @@ public:
         }
         case FilterShape.flatTilt: {
           v = (t - 0.5f) * 1.4f;
+          break;
+        }
+        case FilterShape.allPass: {
+          // Disperser / All-Pass phase rotation S-curve icon
+          const float d = (t - 0.5f) * 8.0f;
+          v = -0.85f * (2.0f / (1.0f + exp(-d)) - 1.0f);
           break;
         }
       }
@@ -3021,6 +3130,7 @@ private:
   bool _sketchMode = false;
   bool _isSketching = false;
   bool _view3D = false;
+  bool _showPhase = false;
   bool _dynDrawerOpen = false;
   SketchPoint[MAX_SKETCH_PTS] _sketchPts;
   int _sketchCount = 0;
@@ -3164,6 +3274,44 @@ unittest {
   }
   gui.testClick(668, 22);
   assert(!gui.is3DView());
+
+  // 5c. Switch to All-Pass Disperser preset (#9) & toggle Frequency-Phase Viewer (x=876, y=52)!
+  client.applyFactoryPreset(9);
+  assert(client.cachedBands[0].shape == FilterShape.allPass);
+  gui.testClick(876, 52);
+  assert(gui._showPhase);
+  gui.testDraw();
+  // Verify All-Pass has 0 dB magnitude at 120 Hz but strong phase rotation in Zero Latency mode!
+  const double apMag = client.engine.evaluateBandResponseDb(0, 120.0, client.cachedBands[0], client.cachedGlobal, false);
+  const double apPh  = client.engine.evaluateCombinedPhaseRad(120.0, client.cachedBands, client.cachedGlobal, false);
+  assert(fabs(apMag) < 1e-3, "All-Pass Disperser must preserve 0 dB flat magnitude");
+  assert(fabs(apPh) > 1.0, "All-Pass Disperser must rotate phase in Zero Latency mode");
+  if (auto dumpDir = getenv("KDR_EQ_DUMP_PREVIEW")) {
+    char[256] pathPh;
+    snprintf(pathPh.ptr, pathPh.length, "%s/eq_phase.ppm", dumpDir);
+    if (auto f = fopen(pathPh.ptr, "wb")) {
+      auto fb = gui.testFramebuffer();
+      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
+      foreach (y; 0 .. fb.h) {
+        auto row = fb.scanline(y);
+        foreach (x; 0 .. fb.w) {
+          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
+          fwrite(rgb.ptr, 1, 3, f);
+        }
+      }
+      fclose(f);
+    }
+  }
+  // Cycle Process Mode twice -> Linear Phase (2): phase distortion becomes 0.0 rad!
+  gui.testClick(342, 52);
+  gui.testClick(342, 52);
+  client.syncConfigsFromParams();
+  assert(client.cachedGlobal.processMode == ProcessMode.linearPhase);
+  const double linPh = client.engine.evaluateCombinedPhaseRad(120.0, client.cachedBands, client.cachedGlobal, false);
+  assert(fabs(linPh) < 1e-6, "Linear Phase mode must report 0.0 rad residual phase distortion");
+  gui.testDraw();
+  gui.testClick(876, 52);
+  assert(!gui._showPhase);
 
   // 6. Test HiDPI scaling (0.75x and 1.5x)
   gui.testResize(810, 465);

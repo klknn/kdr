@@ -531,6 +531,127 @@ struct SpectralDynamicsProcessor {
 }
 
 // =============================================================================
+// 1024-pt 4x Overlap-Add Zero-Phase Linear-Phase EQ Processor
+// =============================================================================
+
+struct LinearPhaseProcessor {
+  float[SPEC_FFT_SIZE] inRingL = 0.0f;
+  float[SPEC_FFT_SIZE] inRingR = 0.0f;
+  float[SPEC_FFT_SIZE] outAccumL = 0.0f;
+  float[SPEC_FFT_SIZE] outAccumR = 0.0f;
+  float[SPEC_FFT_SIZE] window = 0.0f;
+
+  // Target per-bin real magnitude gains (zero phase distortion!)
+  float[SPEC_FFT_HALF + 1] binGainL = 1.0f;
+  float[SPEC_FFT_HALF + 1] binGainR = 1.0f;
+
+  int writePos = 0;
+  int outReadPos = 0;
+  int hopCounter = 0;
+  float sampleRate = 48000.0f;
+
+  // Working buffers
+  float[SPEC_FFT_SIZE] fftReL = 0.0f;
+  float[SPEC_FFT_SIZE] fftImL = 0.0f;
+  float[SPEC_FFT_SIZE] fftReR = 0.0f;
+  float[SPEC_FFT_SIZE] fftImR = 0.0f;
+
+  @nogc nothrow pure @safe:
+
+  void init(float sr) {
+    sampleRate = (sr > 0.0f) ? sr : 48000.0f;
+    foreach (i; 0 .. SPEC_FFT_SIZE) {
+      const float hann = 0.5f * (1.0f - cos(2.0f * cast(float) PI * cast(float) i / cast(float) SPEC_FFT_SIZE));
+      window[i] = sqrt(hann);
+    }
+    reset();
+  }
+
+  void reset() {
+    inRingL[] = 0.0f;
+    inRingR[] = 0.0f;
+    outAccumL[] = 0.0f;
+    outAccumR[] = 0.0f;
+    binGainL[] = 1.0f;
+    binGainR[] = 1.0f;
+    writePos = 0;
+    outReadPos = 0;
+    hopCounter = 0;
+  }
+
+  void processSample(ref float sL, ref float sR) {
+    inRingL[writePos] = sL;
+    inRingR[writePos] = sR;
+    writePos = (writePos + 1) & (SPEC_FFT_SIZE - 1);
+
+    const float yL = outAccumL[outReadPos];
+    const float yR = outAccumR[outReadPos];
+    outAccumL[outReadPos] = 0.0f;
+    outAccumR[outReadPos] = 0.0f;
+    outReadPos = (outReadPos + 1) & (SPEC_FFT_SIZE - 1);
+
+    hopCounter++;
+    if (hopCounter >= SPEC_HOP_SIZE) {
+      hopCounter = 0;
+      processFrame();
+    }
+
+    sL = yL;
+    sR = yR;
+  }
+
+  private void processFrame() {
+    foreach (i; 0 .. SPEC_FFT_SIZE) {
+      const int idx = (writePos + i) & (SPEC_FFT_SIZE - 1);
+      const float w = window[i];
+      fftReL[i] = inRingL[idx] * w;
+      fftImL[i] = 0.0f;
+      fftReR[i] = inRingR[idx] * w;
+      fftImR[i] = 0.0f;
+    }
+
+    fftInPlace!SPEC_FFT_SIZE(fftReL, fftImL, false);
+    fftInPlace!SPEC_FFT_SIZE(fftReR, fftImR, false);
+
+    // Multiply by purely real magnitude gains -> strictly zero phase distortion (Linear Phase)!
+    fftReL[0] *= binGainL[0];
+    fftImL[0] *= binGainL[0];
+    fftReR[0] *= binGainR[0];
+    fftImR[0] *= binGainR[0];
+
+    foreach (k; 1 .. SPEC_FFT_HALF) {
+      const float gL = binGainL[k];
+      const float gR = binGainR[k];
+      fftReL[k] *= gL;
+      fftImL[k] *= gL;
+      fftReR[k] *= gR;
+      fftImR[k] *= gR;
+
+      const int mk = SPEC_FFT_SIZE - k;
+      fftReL[mk] *= gL;
+      fftImL[mk] *= gL;
+      fftReR[mk] *= gR;
+      fftImR[mk] *= gR;
+    }
+
+    fftReL[SPEC_FFT_HALF] *= binGainL[SPEC_FFT_HALF];
+    fftImL[SPEC_FFT_HALF] *= binGainL[SPEC_FFT_HALF];
+    fftReR[SPEC_FFT_HALF] *= binGainR[SPEC_FFT_HALF];
+    fftImR[SPEC_FFT_HALF] *= binGainR[SPEC_FFT_HALF];
+
+    fftInPlace!SPEC_FFT_SIZE(fftReL, fftImL, true);
+    fftInPlace!SPEC_FFT_SIZE(fftReR, fftImR, true);
+
+    foreach (i; 0 .. SPEC_FFT_SIZE) {
+      const int idx = (outReadPos + i) & (SPEC_FFT_SIZE - 1);
+      const float w = window[i] * 0.5f;
+      outAccumL[idx] += fftReL[i] * w;
+      outAccumR[idx] += fftReR[i] * w;
+    }
+  }
+}
+
+// =============================================================================
 // Unit Tests
 // =============================================================================
 

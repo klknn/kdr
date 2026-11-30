@@ -38,7 +38,7 @@ enum float MAX_Q = 40.0f;
 // Enums & Labels
 // =============================================================================
 
-/// 9 Pro-Q 4 filter shapes.
+/// 10 filter shapes (9 Pro-Q 4 shapes + Multi-Stage All-Pass / Disperser).
 enum FilterShape : int {
   bell = 0,
   lowShelf = 1,
@@ -49,9 +49,10 @@ enum FilterShape : int {
   bandPass = 6,
   tiltShelf = 7,
   flatTilt = 8,
+  allPass = 9,
 }
 
-enum int NUM_FILTER_SHAPES = 9;
+enum int NUM_FILTER_SHAPES = 10;
 
 static immutable string[] filterShapeNames = [
   "Bell",
@@ -63,10 +64,11 @@ static immutable string[] filterShapeNames = [
   "Band Pass",
   "Tilt Shelf",
   "Flat Tilt",
+  "All-Pass",
 ];
 
 static immutable string[NUM_FILTER_SHAPES] filterShapeShortNames = [
-  "BELL", "L-SHF", "H-SHF", "L-CUT", "H-CUT", "NOTCH", "BPASS", "TILT", "FLAT",
+  "BELL", "L-SHF", "H-SHF", "L-CUT", "H-CUT", "NOTCH", "BPASS", "TILT", "FLAT", "ALLP",
 ];
 
 /// 8 filter slopes (6 dB/oct up to 96 dB/oct Brickwall).
@@ -100,6 +102,15 @@ static immutable string[NUM_FILTER_SLOPES] filterSlopeShortNames = [
 
 static immutable int[NUM_FILTER_SLOPES] filterSlopeDbPerOct = [
   6, 12, 18, 24, 36, 48, 72, 96,
+];
+
+/// All-Pass Disperser stage count labels mapped from FilterSlope (1x..16x 2nd-order APF).
+static immutable string[NUM_FILTER_SLOPES] allPassStageNames = [
+  "1x AP", "2x AP", "3x AP", "4x AP", "6x AP", "8x AP", "12x AP", "16x AP",
+];
+
+static immutable int[NUM_FILTER_SLOPES] allPassStageCounts = [
+  1, 2, 3, 4, 6, 8, 12, 16,
 ];
 
 /// Per-band stereo placement (Pro-Q signature feature).
@@ -142,11 +153,13 @@ static immutable string[] characterModeNames = [
 enum ProcessMode : int {
   zeroLatency = 0,
   naturalPhase = 1,
+  linearPhase = 2,
 }
 
 static immutable string[] processModeNames = [
   "Zero Latency",
   "Natural Phase",
+  "Linear Phase",
 ];
 
 /// Spectrum analyzer display mode.
@@ -475,6 +488,7 @@ bool shapeUsesGain(FilterShape shape) {
     case FilterShape.highCut:
     case FilterShape.notch:
     case FilterShape.bandPass:
+    case FilterShape.allPass:
       return false;
   }
 }
@@ -493,6 +507,7 @@ bool shapeSupportsDynamics(FilterShape shape) {
     case FilterShape.notch:
     case FilterShape.bandPass:
     case FilterShape.flatTilt:
+    case FilterShape.allPass:
       return false;
   }
 }

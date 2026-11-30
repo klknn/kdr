@@ -11,11 +11,11 @@
  */
 module kdr.eq.biquad;
 
-import std.math : PI, sin, cos, tan, sinh, sqrt, pow, log10, exp, fabs, isNaN, isFinite;
+import std.math : PI, sin, cos, tan, sinh, sqrt, pow, log10, exp, fabs, atan2, isNaN, isFinite;
 
-import kdr.eq.params : FilterShape, FilterSlope, ProcessMode;
+import kdr.eq.params : FilterShape, FilterSlope, ProcessMode, allPassStageCounts;
 
-enum int MAX_STAGES = 8; // Up to 96 dB/oct (8 x 12 dB/oct biquads)
+enum int MAX_STAGES = 16; // Up to 96 dB/oct (8 biquads) or 16x cascaded 2nd-order All-Pass Disperser
 
 // =============================================================================
 // Double-Precision Biquad Stage (Transposed Direct Form II)
@@ -54,6 +54,24 @@ struct BiquadCoeffs {
     const double denMag2 = denR * denR + denI * denI;
     if (denMag2 <= 1e-30) return 1.0;
     return numMag2 / denMag2;
+  }
+
+  /// Evaluate exact phase angle arg(H(e^{jw})) in radians (-pi .. +pi).
+  double phaseRadAt(double w) const {
+    const double cw = cos(w);
+    const double sw = sin(w);
+    const double c2w = 2.0 * cw * cw - 1.0;
+    const double s2w = 2.0 * sw * cw;
+
+    const double numR = b0 + b1 * cw + b2 * c2w;
+    const double numI = -(b1 * sw + b2 * s2w);
+    const double denR = 1.0 + a1 * cw + a2 * c2w;
+    const double denI = -(a1 * sw + a2 * s2w);
+
+    // arg(N / D) = arg(N * conj(D))
+    const double re = numR * denR + numI * denI;
+    const double im = numI * denR - numR * denI;
+    return atan2(im, re);
   }
 }
 
@@ -325,6 +343,26 @@ BiquadCoeffs designBandPass(double freq, double q, double sampleRate) {
   return c;
 }
 
+/// 2nd-order All-Pass filter (flat 0 dB magnitude, 360-degree phase rotation at `freq`).
+/// Cascading multiple stages creates a Disperser-style transient phase dispersion effect!
+BiquadCoeffs designAllPass2(double freq, double q, double sampleRate) {
+  BiquadCoeffs c;
+  const double f = clampFreq(freq, sampleRate);
+  if (q < 0.05) q = 0.05;
+  const double w0 = 2.0 * PI * f / sampleRate;
+  const double cw = cos(w0);
+  const double sw = sin(w0);
+  const double alpha = sw / (2.0 * q);
+  const double a0 = 1.0 + alpha;
+  const double invA0 = 1.0 / a0;
+  c.b0 = (1.0 - alpha) * invA0;
+  c.b1 = (-2.0 * cw) * invA0;
+  c.b2 = (1.0 + alpha) * invA0;
+  c.a1 = (-2.0 * cw) * invA0;
+  c.a2 = (1.0 - alpha) * invA0;
+  return c;
+}
+
 // =============================================================================
 // Multi-Stage Filter (Up to 8 Cascaded Biquads = 96 dB/oct Brickwall)
 // =============================================================================
@@ -500,6 +538,19 @@ struct MultiStageFilter {
         }
         break;
       }
+
+      case FilterShape.allPass: {
+        // Multi-stage 2nd-order All-Pass Disperser (1x..16x cascaded APF stages!)
+        const int sIdx = cast(int) slope;
+        const int stages = (sIdx >= 0 && sIdx < cast(int) allPassStageCounts.length)
+          ? allPassStageCounts[sIdx] : 4;
+        numStages = (stages > MAX_STAGES) ? MAX_STAGES : stages;
+        const BiquadCoeffs ap = designAllPass2(freq, q, sampleRate);
+        foreach (i; 0 .. numStages) {
+          coeffs[i] = ap;
+        }
+        break;
+      }
     }
   }
 
@@ -529,6 +580,17 @@ struct MultiStageFilter {
     }
     if (mag2 <= 1e-12) return -120.0;
     return 10.0 * log10(mag2);
+  }
+
+  /// Evaluate exact combined unwrapped phase response in radians at `freqHz`.
+  double phaseRadAt(double freqHz, double sampleRate) const {
+    if (numStages <= 0 || sampleRate <= 0.0) return 0.0;
+    const double w = 2.0 * PI * freqHz / sampleRate;
+    double totalPhase = 0.0;
+    foreach (i; 0 .. numStages) {
+      totalPhase += coeffs[i].phaseRadAt(w);
+    }
+    return totalPhase;
   }
 }
 

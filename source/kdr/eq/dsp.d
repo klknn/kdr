@@ -21,7 +21,7 @@ import kdr.eq.params;
 import kdr.eq.biquad : MultiStageFilter, DynamicDetector, BiquadCoeffs, BiquadState,
   designBandPass, designFirstOrderHP;
 import kdr.eq.fft : RealtimeSpectrumAnalyzer, SpectralDynamicsProcessor,
-  SpectralBandSpec, SPECTRUM_POINTS;
+  LinearPhaseProcessor, SpectralBandSpec, SPECTRUM_POINTS, SPEC_FFT_SIZE, SPEC_FFT_HALF;
 import kdr.eq.spatial : SpatialBandProcessor;
 
 // =============================================================================
@@ -106,6 +106,7 @@ struct EqEngine {
   BandRuntime[MAX_BANDS] bands;
   RealtimeSpectrumAnalyzer analyzer;
   SpectralDynamicsProcessor spectral;
+  LinearPhaseProcessor linearPhase;
 
   // Audition / Solo bandpass filter
   BiquadCoeffs soloCoeffs;
@@ -137,6 +138,7 @@ struct EqEngine {
     sampleRate = (sr > 0.0) ? sr : 48000.0;
     analyzer.init(cast(float) sampleRate);
     spectral.init(cast(float) sampleRate);
+    linearPhase.init(cast(float) sampleRate);
     dcCoeffs = designFirstOrderHP(12.0, sampleRate);
     reset();
   }
@@ -147,6 +149,7 @@ struct EqEngine {
     }
     analyzer.reset();
     spectral.reset();
+    linearPhase.reset();
     soloStateL.reset();
     soloStateR.reset();
     dcStateL.reset();
@@ -253,6 +256,34 @@ struct EqEngine {
       soloCoeffs = designBandPass(scfg.freq, soloQ, sampleRate);
     }
 
+    // Precompute real-valued per-bin magnitude response for Linear Phase mode (zero phase distortion!)
+    const bool isLinearPhase = (globalCfg.processMode == ProcessMode.linearPhase);
+    if (isLinearPhase && !globalCfg.bypass && !soloActive) {
+      const double binHz = sampleRate / cast(double) SPEC_FFT_SIZE;
+      foreach (k; 0 .. SPEC_FFT_HALF + 1) {
+        const double f = (k == 0) ? 10.0 : (cast(double) k * binHz);
+        double dbL = 0.0;
+        double dbR = 0.0;
+        foreach (b; 0 .. MAX_BANDS) {
+          const auto cfg = bandCfgs[b];
+          if (!cfg.used || !cfg.enabled) continue;
+          const double d = bands[b].filter.magnitudeDbAt(f, sampleRate);
+          if (cfg.stereo == StereoPlacement.left) {
+            dbL += d;
+          } else if (cfg.stereo == StereoPlacement.right) {
+            dbR += d;
+          } else {
+            dbL += d;
+            dbR += d;
+          }
+        }
+        if (dbL < -60.0) dbL = -60.0; if (dbL > 36.0) dbL = 36.0;
+        if (dbR < -60.0) dbR = -60.0; if (dbR > 36.0) dbR = 36.0;
+        linearPhase.binGainL[k] = cast(float) pow(10.0, dbL / 20.0);
+        linearPhase.binGainR[k] = cast(float) pow(10.0, dbR / 20.0);
+      }
+    }
+
     // Estimate Auto-Gain compensation (average static response across perceptual mid frequencies)
     double targetAutoGain = 1.0;
     if (globalCfg.autoGain && !globalCfg.bypass) {
@@ -326,32 +357,34 @@ struct EqEngine {
               }
             }
 
-            final switch (cfg.stereo) {
-              case StereoPlacement.stereo:
-                sL = bands[b].filter.processL(sL);
-                sR = bands[b].filter.processR(sR);
-                break;
-              case StereoPlacement.left:
-                sL = bands[b].filter.processL(sL);
-                break;
-              case StereoPlacement.right:
-                sR = bands[b].filter.processR(sR);
-                break;
-              case StereoPlacement.mid: {
-                double m = (sL + sR) * 0.5;
-                const double s = (sL - sR) * 0.5;
-                m = bands[b].filter.processL(m);
-                sL = m + s;
-                sR = m - s;
-                break;
-              }
-              case StereoPlacement.side: {
-                const double m = (sL + sR) * 0.5;
-                double s = (sL - sR) * 0.5;
-                s = bands[b].filter.processR(s);
-                sL = m + s;
-                sR = m - s;
-                break;
+            if (!isLinearPhase) {
+              final switch (cfg.stereo) {
+                case StereoPlacement.stereo:
+                  sL = bands[b].filter.processL(sL);
+                  sR = bands[b].filter.processR(sR);
+                  break;
+                case StereoPlacement.left:
+                  sL = bands[b].filter.processL(sL);
+                  break;
+                case StereoPlacement.right:
+                  sR = bands[b].filter.processR(sR);
+                  break;
+                case StereoPlacement.mid: {
+                  double m = (sL + sR) * 0.5;
+                  const double s = (sL - sR) * 0.5;
+                  m = bands[b].filter.processL(m);
+                  sL = m + s;
+                  sR = m - s;
+                  break;
+                }
+                case StereoPlacement.side: {
+                  const double m = (sL + sR) * 0.5;
+                  double s = (sL - sR) * 0.5;
+                  s = bands[b].filter.processR(s);
+                  sL = m + s;
+                  sR = m - s;
+                  break;
+                }
               }
             }
 
@@ -359,6 +392,15 @@ struct EqEngine {
             if (fabs(cfg.depthPct) >= 0.25f) {
               bands[b].spatial.processSample(sL, sR, cfg.freq, cfg.depthPct, sampleRate);
             }
+          }
+
+          // Linear Phase zero-phase magnitude pass (1024-pt 4x OLA STFT, 0 deg phase distortion!)
+          if (isLinearPhase) {
+            float fL = cast(float) sL;
+            float fR = cast(float) sR;
+            linearPhase.processSample(fL, fR);
+            sL = fL;
+            sR = fR;
           }
 
           // Pro-Q 4 Spectral Dynamics pass (zero-latency bypass if numActiveSpectral == 0)
@@ -471,6 +513,69 @@ struct EqEngine {
       totalDb += evaluateBandResponseDb(b, freqHz, cfg, globalCfg, includeDynamic);
     }
     return totalDb;
+  }
+
+  /// Evaluate a single band's exact unwrapped phase response in radians at `freqHz`.
+  double evaluateBandPhaseRad(
+      int bandIdx,
+      double freqHz,
+      ref const EqBandConfig cfg,
+      ref const EqGlobalConfig globalCfg,
+      bool includeDynamic) const {
+    if (!cfg.used || !cfg.enabled) return 0.0;
+    const float gainScale = globalCfg.gainScalePct * 0.01f;
+    const float staticGain = shapeUsesGain(cfg.shape) ? (cfg.gainDb * gainScale) : 0.0f;
+    const float dynGain = (includeDynamic && !cfg.spectralMode && shapeSupportsDynamics(cfg.shape))
+      ? bands[bandIdx].currentDynGainDb : 0.0f;
+
+    MultiStageFilter tmp;
+    tmp.configure(cfg.shape, cfg.slope, cfg.freq, staticGain + dynGain, cfg.q,
+      sampleRate, globalCfg.processMode);
+    return tmp.phaseRadAt(freqHz, sampleRate);
+  }
+
+  /// Evaluate combined EQ phase response in radians at `freqHz`.
+  /// In Linear Phase mode (unless `forceMinimumPhase` is true for comparison),
+  /// residual phase distortion is strictly 0.0 rad (or PI when Phase Invert is active).
+  double evaluateCombinedPhaseRad(
+      double freqHz,
+      ref const EqBandConfig[MAX_BANDS] bandCfgs,
+      ref const EqGlobalConfig globalCfg,
+      bool includeDynamic,
+      StereoPlacement channelFilter = StereoPlacement.stereo,
+      bool forceMinimumPhase = false) const {
+    const double invOffset = globalCfg.phaseInvert ? PI : 0.0;
+    if (globalCfg.processMode == ProcessMode.linearPhase && !forceMinimumPhase) {
+      return invOffset;
+    }
+
+    double totalRad = invOffset;
+    foreach (b; 0 .. MAX_BANDS) {
+      const auto cfg = bandCfgs[b];
+      if (!cfg.used || !cfg.enabled) continue;
+
+      bool match = false;
+      final switch (channelFilter) {
+        case StereoPlacement.stereo:
+          match = (cfg.stereo == StereoPlacement.stereo);
+          break;
+        case StereoPlacement.left:
+          match = (cfg.stereo == StereoPlacement.stereo || cfg.stereo == StereoPlacement.left);
+          break;
+        case StereoPlacement.right:
+          match = (cfg.stereo == StereoPlacement.stereo || cfg.stereo == StereoPlacement.right);
+          break;
+        case StereoPlacement.mid:
+          match = (cfg.stereo == StereoPlacement.stereo || cfg.stereo == StereoPlacement.mid);
+          break;
+        case StereoPlacement.side:
+          match = (cfg.stereo == StereoPlacement.stereo || cfg.stereo == StereoPlacement.side);
+          break;
+      }
+      if (!match) continue;
+      totalRad += evaluateBandPhaseRad(b, freqHz, cfg, globalCfg, includeDynamic);
+    }
+    return totalRad;
   }
 }
 

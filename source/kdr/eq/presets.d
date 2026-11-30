@@ -10,7 +10,7 @@ module kdr.eq.presets;
 import kdr.eq.params;
 import kdr.eq.dsp : EqBandConfig, EqGlobalConfig;
 
-enum int NUM_EQ_PRESETS = 9;
+enum int NUM_EQ_PRESETS = 10;
 
 static immutable string[NUM_EQ_PRESETS] eqPresetNames = [
   "Init Flat",
@@ -22,6 +22,7 @@ static immutable string[NUM_EQ_PRESETS] eqPresetNames = [
   "Warm Analog Tilt",
   "Spectral Harshness Tamer",
   "3D Depth Spatial Stage",
+  "All-Pass Disperser",
 ];
 
 /// Populate `globalCfg` and `bands` for the given factory preset index (0..NUM_EQ_PRESETS-1).
@@ -169,6 +170,18 @@ void loadFactoryPreset(int presetIdx, ref EqGlobalConfig g, ref EqBandConfig[MAX
       bands[3].used = true; bands[3].freq = 11500.0f; bands[3].gainDb = 2.0f; bands[3].q = 0.8f;
       bands[3].shape = FilterShape.highShelf;
       bands[3].depthPct = 75.0f;
+      break;
+
+    case 9: // All-Pass Disperser (Multi-stage All-Pass phase dispersion showcase!)
+      // B1: 8x cascaded 2nd-order All-Pass at 120 Hz -> punchy dispersed sub/kick transient
+      bands[0].used = true; bands[0].freq = 120.0f; bands[0].gainDb = 0.0f; bands[0].q = 1.4f;
+      bands[0].shape = FilterShape.allPass; bands[0].slope = FilterSlope.s48; // 8x AP
+      // B2: 12x cascaded 2nd-order All-Pass at 520 Hz -> signature Disperser laser-sweep phase rotation
+      bands[1].used = true; bands[1].freq = 520.0f; bands[1].gainDb = 0.0f; bands[1].q = 1.8f;
+      bands[1].shape = FilterShape.allPass; bands[1].slope = FilterSlope.s72; // 12x AP
+      // B3: Subtle high-shelf air so user can compare magnitude + phase together
+      bands[2].used = true; bands[2].freq = 6500.0f; bands[2].gainDb = 2.0f; bands[2].q = 0.8f;
+      bands[2].shape = FilterShape.highShelf;
       break;
 
     default:
