@@ -52,15 +52,15 @@ enum int BASE_WIDTH  = 1080;
 enum int BASE_HEIGHT = 620;
 
 // Regions (Full-Bleed Automotive Cockpit Glass Canvas: Graph fills 0..620!)
-enum int TOP_BAR_H       = 42;
+enum int TOP_BAR_H       = 72;
 enum int GRAPH_X         = 0;
 enum int GRAPH_Y         = 0;
 enum int GRAPH_W         = 1044;
 enum int GRAPH_H         = BASE_HEIGHT;
-enum int GRAPH_PAD_TOP   = 54;
-enum int GRAPH_PAD_BOT   = 74;
-enum int PIANO_Y         = 552;
-enum int PIANO_H         = 20;
+enum int GRAPH_PAD_TOP   = 84;
+enum int GRAPH_PAD_BOT   = 44;
+enum int PIANO_Y         = 584;
+enum int PIANO_H         = 36;
 enum int METER_X         = 1048;
 enum int METER_Y         = 10;
 enum int METER_W         = 28;
@@ -68,9 +68,7 @@ enum int METER_H         = BASE_HEIGHT - 20;
 enum int HUD_COMPACT_W   = 560;
 enum int HUD_EXPANDED_W  = 880;
 enum int HUD_H           = 92;
-enum int STRIP_Y         = 450;
-enum int BOT_BAR_Y       = 576;
-enum int BOT_BAR_H       = 36;
+enum int STRIP_Y         = 480;
 
 enum float PI_F = 3.14159265f;
 
@@ -420,7 +418,6 @@ public:
       drawOutputMeter(canvas, cropped, rect, scale);
       drawTopBar(canvas, cropped, rect, scale);
       drawBandControlStrip(canvas, cropped, rect, scale);
-      drawBottomBar(canvas, cropped, rect, scale);
     }
   }
 
@@ -429,11 +426,11 @@ public:
   // ===========================================================================
 
   private void drawTopBar(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Automotive-cockpit style Frosted Glass Floating Top Bar hovering over the full-bleed analyzer!
+    // Unified 2-row Automotive-Cockpit Frosted Glass Top Dock hovering over the full-bleed analyzer!
     const float barX = 8.0f;
     const float barY = 6.0f;
     const float barW = 1032.0f;
-    const float barH = 32.0f;
+    const float barH = 62.0f;
 
     applyFrostedGlassBlur(cropped, dirty, scale, barX, barY, barW, barH);
     drawGlassPanel(c, barX, barY, barW, barH, RGBA(18, 24, 38, 108), RGBA(200, 220, 255, 58), 16.0f);
@@ -443,6 +440,7 @@ public:
     const RGBA ghostHover = RGBA(255, 255, 255, 28);
     const RGBA ghostRim = RGBA(200, 220, 255, 34);
 
+    // === ROW 1 (y=10..34, cy=22): Branding, Presets, Undo/Redo, A/B, Sketch, 3D, Character, Range, Power ===
     // Branding (x=18..104)
     fillCircle(c, 24, 22, 5.0f, colGold);
     drawTxt(cropped, dirty, scale, "kdr-eq", 36, 22, 16.0f, colTextBright, HorizontalAlignment.left);
@@ -518,6 +516,75 @@ public:
     drawPowerIcon(c, 972, 22, byp ? colRedAlert : colMint, 0.9f);
     drawTxtFit(cropped, dirty, scale, byp ? "OFF" : "ON", 1004, 22, 36, 10.5f,
                byp ? colRedAlert : colMint, HorizontalAlignment.center);
+
+    // === ROW 2 (y=40..64, cy=52): Analyzer, Freeze, Tilt, Process Mode, Piano, Auto-Gain, Scale, Phase, Output, Bands ===
+    const float py2 = 40.0f;
+    const float ph2 = 24.0f;
+    const float cy2 = 52.0f;
+
+    // Analyzer Mode (x=16..122)
+    const int anaIdx = getIntParam(GlobalParam.analyzerMode, AnalyzerMode.prePost);
+    const string anaStr = (anaIdx >= 0 && anaIdx < 4) ? analyzerModeNames[anaIdx] : "Pre+Post";
+    drawGlassPanel(c, 16, py2, 106, ph2, (anaIdx != 0) ? RGBA(56, 216, 255, 34) : ghostBtn, (anaIdx != 0) ? colCyan : ghostRim, 12.0f);
+    drawTxtFit(cropped, dirty, scale, anaStr, 69, cy2, 82, 10.5f, (anaIdx != 0) ? colCyan : colTextMuted, HorizontalAlignment.center);
+
+    // Freeze Snowflake Icon (x=128..158)
+    const bool frz = getBoolParam(GlobalParam.analyzerFreeze, false);
+    drawGlassPanel(c, 128, py2, 30, ph2, frz ? RGBA(56, 216, 255, 48) : ghostBtn, frz ? colCyan : ghostRim, 12.0f);
+    drawSnowflakeIcon(c, 143, cy2, frz ? colCyan : colTextMuted);
+
+    // Analyzer Tilt (x=164..266)
+    const int tiltIdx = getIntParam(GlobalParam.analyzerTilt, AnalyzerTilt.t45);
+    const string tiltStr = (tiltIdx >= 0 && tiltIdx < 4) ? analyzerTiltNames[tiltIdx] : "4.5 dB/oct";
+    drawGlassPanel(c, 164, py2, 102, ph2, ghostBtn, ghostRim, 12.0f);
+    drawTxtFit(cropped, dirty, scale, tiltStr, 215, cy2, 80, 10.5f, colTextMuted, HorizontalAlignment.center);
+
+    // Process Mode (x=272..412)
+    const int procIdx = getIntParam(GlobalParam.processMode, 0);
+    const string procStr = (procIdx == 1) ? "NATURAL PHASE" : "ZERO LATENCY";
+    drawGlassPanel(c, 272, py2, 140, ph2, procIdx == 1 ? RGBA(255, 208, 64, 34) : ghostBtn, procIdx == 1 ? colGold : ghostRim, 12.0f);
+    drawTxtFit(cropped, dirty, scale, procStr, 342, cy2, 114, 10.5f, procIdx == 1 ? colGold : colTextBright, HorizontalAlignment.center);
+
+    // Piano Keyboard Icon (x=418..454)
+    const bool showP = getBoolParam(GlobalParam.showPiano, true);
+    drawGlassPanel(c, 418, py2, 36, ph2, showP ? RGBA(255, 208, 64, 36) : ghostBtn, showP ? colGold : ghostRim, 12.0f);
+    drawPianoIcon(c, 436, cy2, showP ? colGold : colTextMuted);
+
+    // Auto Gain (x=460..556)
+    const bool autoG = getBoolParam(GlobalParam.autoGain, false);
+    drawGlassPanel(c, 460, py2, 96, ph2, autoG ? RGBA(64, 224, 176, 40) : ghostBtn, autoG ? colMint : ghostRim, 12.0f);
+    drawTxtFit(cropped, dirty, scale, "AUTO GAIN", 508, cy2, 74, 10.5f, autoG ? colMint : colTextMuted, HorizontalAlignment.center);
+
+    // Gain Scale with Magnifier Icon (x=562..660)
+    const float gScale = getFloatParam(GlobalParam.gainScale, 100.0f);
+    char[24] scBuf;
+    const int sn = snprintf(scBuf.ptr, scBuf.length, "%.0f%%", cast(double) gScale);
+    drawGlassPanel(c, 562, py2, 98, ph2, RGBA(10, 14, 22, 72), fabs(gScale - 100.0f) > 1.0f ? colGold : ghostRim, 12.0f);
+    drawMagnifierIcon(c, 582, cy2, fabs(gScale - 100.0f) > 1.0f ? colGold : colTextMuted);
+    if (sn > 0) drawTxtFit(cropped, dirty, scale, scBuf[0 .. sn], 624, cy2, 52, 10.5f, colTextBright, HorizontalAlignment.center);
+
+    // Phase Invert (Ø) Icon (x=666..696)
+    const bool phInv = getBoolParam(GlobalParam.phaseInvert, false);
+    drawGlassPanel(c, 666, py2, 30, ph2, phInv ? RGBA(255, 148, 56, 48) : ghostBtn, phInv ? colOrange : ghostRim, 12.0f);
+    drawPhaseIcon(c, 681, cy2, phInv ? colOrange : colTextMuted);
+
+    // Output Gain with Speaker Icon (x=702..832)
+    const float outDb = getFloatParam(GlobalParam.outputGain, 0.0f);
+    char[24] oBuf;
+    const auto oStr = formatDb(outDb, oBuf);
+    drawGlassPanel(c, 702, py2, 130, ph2, RGBA(10, 14, 22, 72), fabs(outDb) > 0.1f ? colGold : ghostRim, 12.0f);
+    drawSpeakerIcon(c, 724, cy2, fabs(outDb) > 0.1f ? colGold : colTextMuted);
+    drawTxtFit(cropped, dirty, scale, oStr, 782, cy2, 80, 10.5f, colTextBright, HorizontalAlignment.center);
+
+    // Active Band Counter Badge (x=840..1030)
+    int usedCnt = 0;
+    if (_client !is null) {
+      foreach (b; 0 .. MAX_BANDS) if (_client.cachedBands[b].used) usedCnt++;
+    }
+    char[24] cntBuf;
+    const int cn = snprintf(cntBuf.ptr, cntBuf.length, "BANDS %d / %d", usedCnt, MAX_BANDS);
+    drawGlassPanel(c, 840, py2, 190, ph2, RGBA(10, 14, 22, 72), ghostRim, 12.0f);
+    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 935, cy2, 150, 10.5f, colTextMuted, HorizontalAlignment.center);
   }
 
   // ===========================================================================
@@ -1119,9 +1186,9 @@ public:
     const float frontW = cast(float) GRAPH_W * 0.92f;
     const float px = cx + (nx - 0.5f) * frontW * perspScale;
 
-    // Horizon rises from front (0.64 H) to back wall (0.34 H)
-    const float baseY = cast(float) GRAPH_Y + cast(float) GRAPH_H * (0.64f - 0.30f * zClamped);
-    const float gainAmp = cast(float) GRAPH_H * 0.34f * perspScale;
+    // Horizon rises from front (0.64 H) to back wall (0.37 H), cleanly below the 2-row top dock
+    const float baseY = cast(float) GRAPH_Y + cast(float) GRAPH_H * (0.64f - 0.27f * zClamped);
+    const float gainAmp = cast(float) GRAPH_H * 0.30f * perspScale;
     const float py = baseY - ny * gainAmp;
     return vec2f(px, py);
   }
@@ -1322,9 +1389,9 @@ public:
       }
     }
 
-    // 4. 3D Mode HUD Hint (sits cleanly beneath the floating glass top bar)
+    // 4. 3D Mode HUD Hint (sits cleanly beneath the 2-row floating glass top dock, above 3D back-wall labels)
     drawTxtFit(cropped, dirty, scale, "3D DEPTH STAGE  |  DRAG: FREQ & GAIN   SCROLL / SHIFT+DRAG: DEPTH (CLOSE <-> FAR)",
-               GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + 48.0f, GRAPH_W - 20, 11.0f, colViolet, HorizontalAlignment.center);
+               GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + 80.0f, GRAPH_W - 20, 11.0f, colViolet, HorizontalAlignment.center);
   }
 
   /// Draws a real-time FFT spectrum curve projected onto depth plane `nz` in the 3D Depth Stage.
@@ -1376,9 +1443,6 @@ public:
   private void drawPianoRoll(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     if (!getBoolParam(GlobalParam.showPiano, true)) return;
 
-    // Translucent glass piano strip floating cleanly above the bottom cockpit bar
-    fillBox(c, GRAPH_X + 8, PIANO_Y, GRAPH_W - 16, PIANO_H, RGBA(10, 14, 22, 130));
-
     // Selected band's nearest MIDI note
     int activeMidi = -1;
     if (_client !is null && _selectedBand >= 0 && _selectedBand < MAX_BANDS &&
@@ -1386,9 +1450,22 @@ public:
       activeMidi = cast(int) round(freqToMidi(_client.cachedBands[_selectedBand].freq));
     }
 
+    // Smooth vertical fade-in backdrop (almost fully transparent at top -> dark base at bottom)
+    enum int BG_SLICES = 8;
+    const float bgSliceH = cast(float) PIANO_H / cast(float) BG_SLICES;
+    foreach (s; 0 .. BG_SLICES) {
+      const float t = (cast(float) s + 0.5f) / cast(float) BG_SLICES;
+      const ubyte a = cast(ubyte)(t * t * 140.0f);
+      c.fillStyle = RGBA(8, 10, 16, a);
+      c.fillRect(GRAPH_X, PIANO_Y + s * bgSliceH, GRAPH_W, bgSliceH + 0.5f);
+    }
+
     // Draw MIDI notes 15 (D#0 ~ 19.4 Hz) .. 135 (D#10 ~ 19.9 kHz) covering full 20Hz..20kHz edge-to-edge!
     static immutable bool[12] isBlack = [false, true, false, true, false, false, true, false, true, false, true, false];
-    // Pass 1: White keys first, full height
+
+    // Pass 1: White keys with vertical alpha gradient (almost transparent at top -> crisp luminous white at bottom)
+    enum int WK_SLICES = 10;
+    const float wkSliceH = cast(float) PIANO_H / cast(float) WK_SLICES;
     foreach (midi; 15 .. 136) {
       const int pc = midi % 12;
       if (isBlack[pc]) continue;
@@ -1400,10 +1477,21 @@ public:
       const float kw = x1 - x0;
       if (kw < 1.0f) continue;
       const bool isSelNote = (midi == activeMidi);
-      const RGBA col = isSelNote ? colGold : RGBA(48, 56, 74, 155);
-      fillBox(c, x0 + 0.5f, PIANO_Y, kw - 1.0f, PIANO_H, col);
+      foreach (s; 0 .. WK_SLICES) {
+        const float t = (cast(float) s + 0.5f) / cast(float) WK_SLICES;
+        const float fade = t * t; // Transparent top, solid bottom
+        const RGBA col = isSelNote
+          ? RGBA(255, 208, 64, cast(ubyte)(16.0f + fade * 235.0f))
+          : RGBA(214, 224, 242, cast(ubyte)(4.0f + fade * 196.0f));
+        c.fillStyle = col;
+        c.fillRect(x0 + 0.5f, PIANO_Y + s * wkSliceH, kw - 1.0f, wkSliceH + 0.5f);
+      }
     }
-    // Pass 2: Black keys cleanly overlaid on upper 55%
+
+    // Pass 2: Black keys cleanly overlaid on upper 56% with matching top-transparent -> bottom-solid gradient
+    enum int BK_SLICES = 8;
+    const float bkH = PIANO_H * 0.56f;
+    const float bkSliceH = bkH / cast(float) BK_SLICES;
     foreach (midi; 15 .. 136) {
       const int pc = midi % 12;
       if (!isBlack[pc]) continue;
@@ -1415,10 +1503,18 @@ public:
       const float kw = x1 - x0;
       if (kw < 1.0f) continue;
       const bool isSelNote = (midi == activeMidi);
-      const RGBA col = isSelNote ? colGold : RGBA(14, 17, 25, 225);
-      fillBox(c, x0, PIANO_Y, kw, PIANO_H * 0.52f, col);
+      foreach (s; 0 .. BK_SLICES) {
+        const float t = (cast(float) s + 0.5f) / cast(float) BK_SLICES;
+        const float fade = t * 0.85f + 0.15f * t * t;
+        const RGBA col = isSelNote
+          ? RGBA(255, 208, 64, cast(ubyte)(20.0f + fade * 230.0f))
+          : RGBA(10, 13, 20, cast(ubyte)(14.0f + fade * 238.0f));
+        c.fillStyle = col;
+        c.fillRect(x0, PIANO_Y + s * bkSliceH, kw, bkSliceH + 0.5f);
+      }
     }
-    // Pass 3: Crisp C1..C9 octave labels along bottom half (never obscured by black keys!)
+
+    // Pass 3: Crisp high-contrast C1..C10 octave labels along bottom strip (baseline-aligned!)
     foreach (midi; 24 .. 133) {
       if ((midi % 12) != 0) continue;
       const float fc = midiToFreq(cast(float) midi);
@@ -1428,8 +1524,12 @@ public:
       const int oct = (midi / 12) - 1;
       const int n = snprintf(cBuf.ptr, cBuf.length, "C%d", oct);
       if (n > 0) {
-        drawTxtFit(cropped, dirty, scale, cBuf[0 .. n], xc, PIANO_Y + PIANO_H - 5.5f, 24, 10.0f,
-                   (midi == activeMidi) ? colBgRoot : colTextMuted, HorizontalAlignment.center);
+        const float badgeW = (oct >= 10) ? 26.0f : 20.0f;
+        pathRoundedRect(c, xc - badgeW * 0.5f, PIANO_Y + PIANO_H - 14.5f, badgeW, 12.5f, 3.0f);
+        c.fillStyle = (midi == activeMidi) ? RGBA(255, 208, 64, 245) : RGBA(226, 234, 248, 225);
+        c.fill();
+        drawTxt(cropped, dirty, scale, cBuf[0 .. n], xc, PIANO_Y + PIANO_H - 4.5f, 12.0f,
+                RGBA(12, 16, 26, 255), HorizontalAlignment.center, VerticalAlignment.baseline);
       }
     }
   }
@@ -1711,92 +1811,6 @@ public:
   }
 
   // ===========================================================================
-  // Section 4: Automotive Cockpit Frosted-Glass Floating Bottom Bar
-  // ===========================================================================
-
-  private void drawBottomBar(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    const float barX = 8.0f;
-    const float barY = cast(float) BOT_BAR_Y;
-    const float barW = 1032.0f;
-    const float barH = cast(float) BOT_BAR_H;
-
-    // Frosted Glass Floating Dock over the full-bleed analyzer!
-    applyFrostedGlassBlur(cropped, dirty, scale, barX, barY, barW, barH);
-    drawGlassPanel(c, barX, barY, barW, barH, RGBA(18, 24, 38, 108), RGBA(200, 220, 255, 58), 16.0f);
-    fillBox(c, barX + 16, barY + 1, barW - 32, 1.0f, RGBA(255, 255, 255, 58));
-
-    const RGBA ghostBtn = RGBA(255, 255, 255, 10);
-    const RGBA ghostRim = RGBA(200, 220, 255, 34);
-    const float cy = barY + barH * 0.5f;
-    const float py = barY + 6.0f;
-    const float ph = 24.0f;
-
-    // Analyzer Mode (x=16..124)
-    const int anaIdx = getIntParam(GlobalParam.analyzerMode, AnalyzerMode.prePost);
-    const string anaStr = (anaIdx >= 0 && anaIdx < 4) ? analyzerModeNames[anaIdx] : "Pre+Post";
-    drawGlassPanel(c, 16, py, 106, ph, (anaIdx != 0) ? RGBA(56, 216, 255, 34) : ghostBtn, (anaIdx != 0) ? colCyan : ghostRim, 12.0f);
-    drawTxtFit(cropped, dirty, scale, anaStr, 69, cy, 82, 10.5f, (anaIdx != 0) ? colCyan : colTextMuted, HorizontalAlignment.center);
-
-    // Freeze Snowflake Icon (x=128..158)
-    const bool frz = getBoolParam(GlobalParam.analyzerFreeze, false);
-    drawGlassPanel(c, 128, py, 30, ph, frz ? RGBA(56, 216, 255, 48) : ghostBtn, frz ? colCyan : ghostRim, 12.0f);
-    drawSnowflakeIcon(c, 143, cy, frz ? colCyan : colTextMuted);
-
-    // Analyzer Tilt (x=164..268)
-    const int tiltIdx = getIntParam(GlobalParam.analyzerTilt, AnalyzerTilt.t45);
-    const string tiltStr = (tiltIdx >= 0 && tiltIdx < 4) ? analyzerTiltNames[tiltIdx] : "4.5 dB/oct";
-    drawGlassPanel(c, 164, py, 102, ph, ghostBtn, ghostRim, 12.0f);
-    drawTxtFit(cropped, dirty, scale, tiltStr, 215, cy, 80, 10.5f, colTextMuted, HorizontalAlignment.center);
-
-    // Process Mode (x=272..414)
-    const int procIdx = getIntParam(GlobalParam.processMode, 0);
-    const string procStr = (procIdx == 1) ? "NATURAL PHASE" : "ZERO LATENCY";
-    drawGlassPanel(c, 272, py, 140, ph, procIdx == 1 ? RGBA(255, 208, 64, 34) : ghostBtn, procIdx == 1 ? colGold : ghostRim, 12.0f);
-    drawTxtFit(cropped, dirty, scale, procStr, 342, cy, 114, 10.5f, procIdx == 1 ? colGold : colTextBright, HorizontalAlignment.center);
-
-    // Piano Keyboard Icon (x=418..454)
-    const bool showP = getBoolParam(GlobalParam.showPiano, true);
-    drawGlassPanel(c, 418, py, 36, ph, showP ? RGBA(255, 208, 64, 36) : ghostBtn, showP ? colGold : ghostRim, 12.0f);
-    drawPianoIcon(c, 436, cy, showP ? colGold : colTextMuted);
-
-    // Auto Gain (x=460..558)
-    const bool autoG = getBoolParam(GlobalParam.autoGain, false);
-    drawGlassPanel(c, 460, py, 96, ph, autoG ? RGBA(64, 224, 176, 40) : ghostBtn, autoG ? colMint : ghostRim, 12.0f);
-    drawTxtFit(cropped, dirty, scale, "AUTO GAIN", 508, cy, 74, 10.5f, autoG ? colMint : colTextMuted, HorizontalAlignment.center);
-
-    // Gain Scale with Magnifier Icon (x=562..662)
-    const float gScale = getFloatParam(GlobalParam.gainScale, 100.0f);
-    char[24] scBuf;
-    const int sn = snprintf(scBuf.ptr, scBuf.length, "%.0f%%", cast(double) gScale);
-    drawGlassPanel(c, 562, py, 98, ph, RGBA(10, 14, 22, 72), fabs(gScale - 100.0f) > 1.0f ? colGold : ghostRim, 12.0f);
-    drawMagnifierIcon(c, 582, cy, fabs(gScale - 100.0f) > 1.0f ? colGold : colTextMuted);
-    if (sn > 0) drawTxtFit(cropped, dirty, scale, scBuf[0 .. sn], 624, cy, 52, 10.5f, colTextBright, HorizontalAlignment.center);
-
-    // Phase Invert (Ø) Icon (x=666..696)
-    const bool phInv = getBoolParam(GlobalParam.phaseInvert, false);
-    drawGlassPanel(c, 666, py, 30, ph, phInv ? RGBA(255, 148, 56, 48) : ghostBtn, phInv ? colOrange : ghostRim, 12.0f);
-    drawPhaseIcon(c, 681, cy, phInv ? colOrange : colTextMuted);
-
-    // Output Gain with Speaker Icon (x=702..834)
-    const float outDb = getFloatParam(GlobalParam.outputGain, 0.0f);
-    char[24] oBuf;
-    const auto oStr = formatDb(outDb, oBuf);
-    drawGlassPanel(c, 702, py, 130, ph, RGBA(10, 14, 22, 72), fabs(outDb) > 0.1f ? colGold : ghostRim, 12.0f);
-    drawSpeakerIcon(c, 724, cy, fabs(outDb) > 0.1f ? colGold : colTextMuted);
-    drawTxtFit(cropped, dirty, scale, oStr, 782, cy, 80, 10.5f, colTextBright, HorizontalAlignment.center);
-
-    // Active Band Counter Badge (x=840..1030)
-    int usedCnt = 0;
-    if (_client !is null) {
-      foreach (b; 0 .. MAX_BANDS) if (_client.cachedBands[b].used) usedCnt++;
-    }
-    char[24] cntBuf;
-    const int cn = snprintf(cntBuf.ptr, cntBuf.length, "BANDS %d / %d", usedCnt, MAX_BANDS);
-    drawGlassPanel(c, 840, py, 190, ph, RGBA(10, 14, 22, 72), ghostRim, 12.0f);
-    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 935, cy, 150, 10.5f, colTextMuted, HorizontalAlignment.center);
-  }
-
-  // ===========================================================================
   // Mouse Interaction Handlers
   // ===========================================================================
 
@@ -1805,82 +1819,83 @@ public:
     _hoverY = y;
     _dragMode = DragMode.none;
 
-    // 1. Floating Frosted-Glass Top Bar clicks
+    // 1. Unified 2-Row Floating Frosted-Glass Top Dock clicks
     if (y < TOP_BAR_H) {
-      if (_client !is null) {
-        if (inRect(x, y, 114, 10, 24, 24)) {
-          _client.applyFactoryPreset(_client.currentPresetIdx - 1);
-          selectFirstUsedBand();
+      // Row 1 (y = 10..34)
+      if (y < 37.0f) {
+        if (_client !is null) {
+          if (inRect(x, y, 114, 10, 24, 24)) {
+            _client.applyFactoryPreset(_client.currentPresetIdx - 1);
+            selectFirstUsedBand();
+            return Click.handled;
+          }
+          if (inRect(x, y, 354, 10, 24, 24) || inRect(x, y, 140, 10, 212, 24)) {
+            _client.applyFactoryPreset(_client.currentPresetIdx + 1);
+            selectFirstUsedBand();
+            return Click.handled;
+          }
+          if (inRect(x, y, 388, 10, 28, 24)) { _client.undo(); return Click.handled; }
+          if (inRect(x, y, 420, 10, 28, 24)) { _client.redo(); return Click.handled; }
+          if (inRect(x, y, 456, 10, 32, 24)) { _client.toggleAB(); return Click.handled; }
+          if (inRect(x, y, 492, 10, 28, 24)) { _client.copyAB(); return Click.handled; }
+        }
+        if (inRect(x, y, 530, 10, 92, 24)) {
+          _sketchMode = !_sketchMode;
+          if (_sketchMode) _view3D = false;
           return Click.handled;
         }
-        if (inRect(x, y, 354, 10, 24, 24) || inRect(x, y, 140, 10, 212, 24)) {
-          _client.applyFactoryPreset(_client.currentPresetIdx + 1);
-          selectFirstUsedBand();
+        if (inRect(x, y, 628, 10, 82, 24)) {
+          _view3D = !_view3D;
+          if (_view3D) _sketchMode = false;
           return Click.handled;
         }
-        if (inRect(x, y, 388, 10, 28, 24)) { _client.undo(); return Click.handled; }
-        if (inRect(x, y, 420, 10, 28, 24)) { _client.redo(); return Click.handled; }
-        if (inRect(x, y, 456, 10, 32, 24)) { _client.toggleAB(); return Click.handled; }
-        if (inRect(x, y, 492, 10, 28, 24)) { _client.copyAB(); return Click.handled; }
-      }
-      if (inRect(x, y, 530, 10, 92, 24)) {
-        _sketchMode = !_sketchMode;
-        if (_sketchMode) _view3D = false;
+        if (inRect(x, y, 718, 10, 112, 24)) {
+          const int cur = getIntParam(GlobalParam.characterMode, 0);
+          setIntParam(GlobalParam.characterMode, (cur + 1) % 3);
+          return Click.handled;
+        }
+        if (inRect(x, y, 838, 10, 106, 24)) {
+          const int cur = getIntParam(GlobalParam.displayRange, DisplayRange.r12);
+          setIntParam(GlobalParam.displayRange, (cur + 1) % 4);
+          return Click.handled;
+        }
+        if (inRect(x, y, 952, 10, 78, 24)) {
+          setBoolParam(GlobalParam.bypass, !getBoolParam(GlobalParam.bypass, false));
+          return Click.handled;
+        }
         return Click.handled;
       }
-      if (inRect(x, y, 628, 10, 82, 24)) {
-        _view3D = !_view3D;
-        if (_view3D) _sketchMode = false;
-        return Click.handled;
-      }
-      if (inRect(x, y, 718, 10, 112, 24)) {
-        const int cur = getIntParam(GlobalParam.characterMode, 0);
-        setIntParam(GlobalParam.characterMode, (cur + 1) % 3);
-        return Click.handled;
-      }
-      if (inRect(x, y, 838, 10, 106, 24)) {
-        const int cur = getIntParam(GlobalParam.displayRange, DisplayRange.r12);
-        setIntParam(GlobalParam.displayRange, (cur + 1) % 4);
-        return Click.handled;
-      }
-      if (inRect(x, y, 952, 10, 78, 24)) {
-        setBoolParam(GlobalParam.bypass, !getBoolParam(GlobalParam.bypass, false));
-        return Click.handled;
-      }
-      return Click.unhandled;
-    }
 
-    // 1b. Floating Frosted-Glass Bottom Bar clicks (takes priority over full-bleed graph!)
-    if (y >= BOT_BAR_Y) {
-      const float py = cast(float) BOT_BAR_Y + 6.0f;
-      if (inRect(x, y, 16, py, 106, 24)) {
+      // Row 2 (y = 40..64)
+      const float py2 = 40.0f;
+      if (inRect(x, y, 16, py2, 106, 24)) {
         const int cur = getIntParam(GlobalParam.analyzerMode, AnalyzerMode.prePost);
         setIntParam(GlobalParam.analyzerMode, (cur + 1) % 4);
         return Click.handled;
       }
-      if (inRect(x, y, 128, py, 30, 24)) {
+      if (inRect(x, y, 128, py2, 30, 24)) {
         setBoolParam(GlobalParam.analyzerFreeze, !getBoolParam(GlobalParam.analyzerFreeze, false));
         return Click.handled;
       }
-      if (inRect(x, y, 164, py, 102, 24)) {
+      if (inRect(x, y, 164, py2, 102, 24)) {
         const int cur = getIntParam(GlobalParam.analyzerTilt, AnalyzerTilt.t45);
         setIntParam(GlobalParam.analyzerTilt, (cur + 1) % 4);
         return Click.handled;
       }
-      if (inRect(x, y, 272, py, 140, 24)) {
+      if (inRect(x, y, 272, py2, 140, 24)) {
         const int cur = getIntParam(GlobalParam.processMode, 0);
         setIntParam(GlobalParam.processMode, (cur + 1) % 2);
         return Click.handled;
       }
-      if (inRect(x, y, 418, py, 36, 24)) {
+      if (inRect(x, y, 418, py2, 36, 24)) {
         setBoolParam(GlobalParam.showPiano, !getBoolParam(GlobalParam.showPiano, true));
         return Click.handled;
       }
-      if (inRect(x, y, 460, py, 96, 24)) {
+      if (inRect(x, y, 460, py2, 96, 24)) {
         setBoolParam(GlobalParam.autoGain, !getBoolParam(GlobalParam.autoGain, false));
         return Click.handled;
       }
-      if (inRect(x, y, 562, py, 98, 24)) {
+      if (inRect(x, y, 562, py2, 98, 24)) {
         if (isDoubleClick) { setFloatParam(GlobalParam.gainScale, 100.0f); return Click.handled; }
         _dragMode = DragMode.dialParam;
         _dragParamIdx = GlobalParam.gainScale;
@@ -1888,11 +1903,11 @@ public:
         _dragStartY = y;
         return Click.startDrag;
       }
-      if (inRect(x, y, 666, py, 30, 24)) {
+      if (inRect(x, y, 666, py2, 30, 24)) {
         setBoolParam(GlobalParam.phaseInvert, !getBoolParam(GlobalParam.phaseInvert, false));
         return Click.handled;
       }
-      if (inRect(x, y, 702, py, 130, 24)) {
+      if (inRect(x, y, 702, py2, 130, 24)) {
         if (isDoubleClick) { setFloatParam(GlobalParam.outputGain, 0.0f); return Click.handled; }
         _dragMode = DragMode.dialParam;
         _dragParamIdx = GlobalParam.outputGain;
@@ -1908,7 +1923,18 @@ public:
       return handleBandStripClick(x, y, isDoubleClick);
     }
 
-    // 3. Main EQ Graph interactions
+    // 3. Interactive Bottom Piano Roll click -> snap selected band freq to musical note!
+    if (getBoolParam(GlobalParam.showPiano, true) && inRect(x, y, GRAPH_X, PIANO_Y, GRAPH_W, PIANO_H)) {
+      if (hasSelectedBandActive()) {
+        const float rawF = graphXToFreq(x);
+        const float snappedMidi = round(freqToMidi(rawF));
+        const float snappedFreq = midiToFreq(snappedMidi);
+        setFloatParam(bandParamIdx(_selectedBand, BandParam.freq), snappedFreq);
+      }
+      return Click.handled;
+    }
+
+    // 4. Main EQ Graph interactions
     if (inRect(x, y, GRAPH_X, GRAPH_Y, GRAPH_W, GRAPH_H)) {
       if (_sketchMode && button == MouseButton.left) {
         _isSketching = true;
@@ -1955,74 +1981,6 @@ public:
         _selectedBand = -1;
       }
       return Click.handled;
-    }
-
-    // 4. Interactive Piano Roll click -> snap selected band freq to musical note!
-    if (getBoolParam(GlobalParam.showPiano, true) && inRect(x, y, GRAPH_X, PIANO_Y, GRAPH_W, PIANO_H)) {
-      if (hasSelectedBandActive()) {
-        const float rawF = graphXToFreq(x);
-        const float snappedMidi = round(freqToMidi(rawF));
-        const float snappedFreq = midiToFreq(snappedMidi);
-        setFloatParam(bandParamIdx(_selectedBand, BandParam.freq), snappedFreq);
-      }
-      return Click.handled;
-    }
-
-    // 5. Bottom Status Bar interactions
-    if (y >= BOT_BAR_Y) {
-      if (inRect(x, y, 12, BOT_BAR_Y + 7, 112, 26)) {
-        const int cur = getIntParam(GlobalParam.analyzerMode, AnalyzerMode.prePost);
-        setIntParam(GlobalParam.analyzerMode, (cur + 1) % 4);
-        return Click.handled;
-      }
-      if (inRect(x, y, 130, BOT_BAR_Y + 7, 32, 26)) {
-        setBoolParam(GlobalParam.analyzerFreeze, !getBoolParam(GlobalParam.analyzerFreeze, false));
-        return Click.handled;
-      }
-      if (inRect(x, y, 168, BOT_BAR_Y + 7, 108, 26)) {
-        const int cur = getIntParam(GlobalParam.analyzerTilt, AnalyzerTilt.t45);
-        setIntParam(GlobalParam.analyzerTilt, (cur + 1) % 4);
-        return Click.handled;
-      }
-      if (inRect(x, y, 284, BOT_BAR_Y + 7, 146, 26)) {
-        const int cur = getIntParam(GlobalParam.processMode, 0);
-        setIntParam(GlobalParam.processMode, (cur + 1) % 2);
-        return Click.handled;
-      }
-      if (inRect(x, y, 438, BOT_BAR_Y + 7, 38, 26)) {
-        setBoolParam(GlobalParam.showPiano, !getBoolParam(GlobalParam.showPiano, true));
-        return Click.handled;
-      }
-      if (inRect(x, y, 484, BOT_BAR_Y + 7, 100, 26)) {
-        setBoolParam(GlobalParam.autoGain, !getBoolParam(GlobalParam.autoGain, false));
-        return Click.handled;
-      }
-      if (inRect(x, y, 592, BOT_BAR_Y + 7, 102, 26)) {
-        if (isDoubleClick) {
-          setFloatParam(GlobalParam.gainScale, 100.0f);
-          return Click.handled;
-        }
-        _dragMode = DragMode.dialParam;
-        _dragParamIdx = GlobalParam.gainScale;
-        _dragStartNorm = getNormParam(GlobalParam.gainScale);
-        _dragStartY = y;
-        return Click.startDrag;
-      }
-      if (inRect(x, y, 702, BOT_BAR_Y + 7, 32, 26)) {
-        setBoolParam(GlobalParam.phaseInvert, !getBoolParam(GlobalParam.phaseInvert, false));
-        return Click.handled;
-      }
-      if (inRect(x, y, 742, BOT_BAR_Y + 7, 132, 26)) {
-        if (isDoubleClick) {
-          setFloatParam(GlobalParam.outputGain, 0.0f);
-          return Click.handled;
-        }
-        _dragMode = DragMode.dialParam;
-        _dragParamIdx = GlobalParam.outputGain;
-        _dragStartNorm = getNormParam(GlobalParam.outputGain);
-        _dragStartY = y;
-        return Click.startDrag;
-      }
     }
 
     return Click.unhandled;
