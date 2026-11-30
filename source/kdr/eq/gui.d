@@ -424,6 +424,7 @@ public:
       drawOutputMeter(canvas, cropped, rect, scale);
       drawTopBar(canvas, cropped, rect, scale);
       drawBandControlStrip(canvas, cropped, rect, scale);
+      drawPopupMenu(canvas, cropped, rect, scale);
     }
   }
 
@@ -2068,6 +2069,11 @@ public:
     _hoverY = y;
     _dragMode = DragMode.none;
 
+    // 0. Floating Frosted-Glass Dropdown / Drop-up Menu takes absolute priority when open!
+    if (_openMenu != PopupMenu.none) {
+      return handlePopupMenuClick(x, y);
+    }
+
     // 1. Unified 2-Row Floating Frosted-Glass Top Dock clicks
     if (y < TOP_BAR_H) {
       // Row 1 (y = 10..34)
@@ -2078,7 +2084,11 @@ public:
             selectFirstUsedBand();
             return Click.handled;
           }
-          if (inRect(x, y, 354, 10, 24, 24) || inRect(x, y, 140, 10, 212, 24)) {
+          if (inRect(x, y, 140, 10, 212, 24)) {
+            _openMenu = PopupMenu.preset;
+            return Click.handled;
+          }
+          if (inRect(x, y, 354, 10, 24, 24)) {
             _client.applyFactoryPreset(_client.currentPresetIdx + 1);
             selectFirstUsedBand();
             return Click.handled;
@@ -2268,27 +2278,29 @@ public:
       return Click.handled;
     }
 
-    // Row 2: Vector-Icon Filter Shape Round-Robin Selector
+    // Row 2: Vector-Icon Filter Shape Selector (< prev | click center for drop-up menu | > next)
     if (inRect(x, y, hx + 8, hy + 33, 20, 26)) {
       const int cur = getIntParam(bandParamIdx(b, BandParam.shape), 0);
       setIntParam(bandParamIdx(b, BandParam.shape), (cur + NUM_FILTER_SHAPES - 1) % NUM_FILTER_SHAPES);
       return Click.handled;
     }
-    if (inRect(x, y, hx + 30, hy + 33, 170, 26)) {
+    if (inRect(x, y, hx + 30, hy + 33, 148, 26)) {
+      _openMenu = PopupMenu.shape;
+      return Click.handled;
+    }
+    if (inRect(x, y, hx + 180, hy + 33, 20, 26)) {
       const int cur = getIntParam(bandParamIdx(b, BandParam.shape), 0);
       setIntParam(bandParamIdx(b, BandParam.shape), (cur + 1) % NUM_FILTER_SHAPES);
       return Click.handled;
     }
 
-    // Row 3: Slope & Stereo Round-Robin Pills
+    // Row 3: Slope & Stereo Drop-up Menus
     if (inRect(x, y, hx + 8, hy + 63, 94, 22)) {
-      const int cur = getIntParam(bandParamIdx(b, BandParam.slope), 1);
-      setIntParam(bandParamIdx(b, BandParam.slope), (cur + 1) % NUM_FILTER_SLOPES);
+      _openMenu = PopupMenu.slope;
       return Click.handled;
     }
     if (inRect(x, y, hx + 106, hy + 63, 94, 22)) {
-      const int cur = getIntParam(bandParamIdx(b, BandParam.stereo), 0);
-      setIntParam(bandParamIdx(b, BandParam.stereo), (cur + 1) % NUM_STEREO_PLACEMENTS);
+      _openMenu = PopupMenu.stereo;
       return Click.handled;
     }
 
@@ -3280,11 +3292,191 @@ private:
   float _dragStartX = 0.0f;
   float _dragStartY = 0.0f;
 
+  enum PopupMenu { none, preset, shape, slope, stereo }
+
+  struct PopupGeometry {
+    float x, y, w, h;
+    float rowH;
+    int count;
+    bool valid;
+  }
+
+  /// Auto-places popup menus below the anchor if space permits, or flips cleanly
+  /// upward (drop-up) when near the bottom edge of the window!
+  private PopupGeometry computePopupGeometry(PopupMenu menu) const {
+    PopupGeometry g;
+    if (menu == PopupMenu.none) return g;
+
+    float ax = 0, ay = 0, aw = 0, ah = 0;
+    float mw = 160.0f;
+    float rowH = 24.0f;
+    int count = 0;
+
+    final switch (menu) {
+      case PopupMenu.none:
+        return g;
+      case PopupMenu.preset:
+        ax = 140.0f; ay = 10.0f; aw = 212.0f; ah = 24.0f;
+        mw = 228.0f; rowH = 24.0f; count = NUM_EQ_PRESETS;
+        break;
+      case PopupMenu.shape:
+        if (!hasSelectedBandActive()) return g;
+        ax = cast(float) hudX() + 30.0f; ay = cast(float) STRIP_Y + 33.0f; aw = 148.0f; ah = 26.0f;
+        mw = 168.0f; rowH = 24.0f; count = NUM_FILTER_SHAPES;
+        break;
+      case PopupMenu.slope:
+        if (!hasSelectedBandActive()) return g;
+        ax = cast(float) hudX() + 8.0f; ay = cast(float) STRIP_Y + 63.0f; aw = 94.0f; ah = 22.0f;
+        mw = 112.0f; rowH = 22.0f; count = NUM_FILTER_SLOPES;
+        break;
+      case PopupMenu.stereo:
+        if (!hasSelectedBandActive()) return g;
+        ax = cast(float) hudX() + 106.0f; ay = cast(float) STRIP_Y + 63.0f; aw = 94.0f; ah = 22.0f;
+        mw = 112.0f; rowH = 22.0f; count = NUM_STEREO_PLACEMENTS;
+        break;
+    }
+
+    const float padY = 6.0f;
+    const float mh = cast(float) count * rowH + padY * 2.0f;
+    float mx = ax + (aw - mw) * 0.5f;
+    if (mx < 10.0f) mx = 10.0f;
+    if (mx + mw > cast(float) BASE_WIDTH - 10.0f) mx = cast(float) BASE_WIDTH - 10.0f - mw;
+
+    // Prefer dropdown below anchor; if insufficient space below, automatically flip to drop-up!
+    const float belowY = ay + ah + 6.0f;
+    const float aboveY = ay - mh - 6.0f;
+    float my;
+    if (belowY + mh <= cast(float) BASE_HEIGHT - 10.0f) {
+      my = belowY;
+    } else if (aboveY >= 10.0f) {
+      my = aboveY;
+    } else {
+      my = (cast(float) BASE_HEIGHT - mh) * 0.5f;
+    }
+
+    g.x = mx;
+    g.y = my;
+    g.w = mw;
+    g.h = mh;
+    g.rowH = rowH;
+    g.count = count;
+    g.valid = true;
+    return g;
+  }
+
+  private void drawPopupMenu(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    if (_openMenu == PopupMenu.none) return;
+    const auto g = computePopupGeometry(_openMenu);
+    if (!g.valid) {
+      _openMenu = PopupMenu.none;
+      return;
+    }
+
+    // Unified cockpit frosted-glass floating menu surface (same glass materiality as Dock & HUD!)
+    drawCockpitGlassSurface(c, cropped, dirty, scale, g.x, g.y, g.w, g.h, 14.0f);
+    // Slightly deeper smoked tint for crisp text legibility over busy waveforms
+    pathRoundedRect(c, g.x + 1.0f, g.y + 1.0f, g.w - 2.0f, g.h - 2.0f, 13.0f);
+    c.fillStyle = RGBA(10, 14, 24, 96);
+    c.fill();
+
+    const float padY = 6.0f;
+    const int b = _selectedBand;
+    const RGBA acc = (b >= 0 && b < MAX_BANDS) ? bandColorByIndex(b, 255) : colGold;
+
+    foreach (i; 0 .. g.count) {
+      const float ry = g.y + padY + cast(float) i * g.rowH;
+      const float rcy = ry + g.rowH * 0.5f;
+      drawHoverBtn(c, g.x + 5.0f, ry + 1.0f, g.w - 10.0f, g.rowH - 2.0f, 8.0f);
+
+      final switch (_openMenu) {
+        case PopupMenu.none:
+          break;
+        case PopupMenu.preset: {
+          const bool isCur = (_client !is null && _client.currentPresetIdx == i);
+          if (isCur) fillCircle(c, g.x + 15.0f, rcy, 2.6f, colGold);
+          drawTxtFit(cropped, dirty, scale, eqPresetNames[i], g.x + 25.0f, rcy, g.w - 34.0f, 11.0f,
+                     isCur ? colTextBright : colTextMuted, HorizontalAlignment.left);
+          break;
+        }
+        case PopupMenu.shape: {
+          const int curSh = getIntParam(bandParamIdx(b, BandParam.shape), 0);
+          const bool isCur = (curSh == i);
+          drawFilterShapeIcon(c, g.x + 13.0f, ry + 4.0f, 30.0f, g.rowH - 8.0f,
+                              cast(FilterShape) i, isCur ? acc : colTextMuted);
+          drawTxtFit(cropped, dirty, scale, filterShapeNames[i], g.x + 50.0f, rcy, g.w - 66.0f, 11.0f,
+                     isCur ? colTextBright : colTextMuted, HorizontalAlignment.left);
+          if (isCur) fillCircle(c, g.x + g.w - 14.0f, rcy, 2.5f, acc);
+          break;
+        }
+        case PopupMenu.slope: {
+          const int curSl = getIntParam(bandParamIdx(b, BandParam.slope), 1);
+          const bool isCur = (curSl == i);
+          const bool isAP = (hasSelectedBandActive() && _client.cachedBands[b].shape == FilterShape.allPass);
+          const string lbl = isAP ? allPassStageNames[i] : filterSlopeNames[i];
+          if (isCur) fillCircle(c, g.x + 15.0f, rcy, 2.5f, acc);
+          drawTxtFit(cropped, dirty, scale, lbl, g.x + 25.0f, rcy, g.w - 32.0f, 10.5f,
+                     isCur ? colTextBright : colTextMuted, HorizontalAlignment.left);
+          break;
+        }
+        case PopupMenu.stereo: {
+          const int curSt = getIntParam(bandParamIdx(b, BandParam.stereo), 0);
+          const bool isCur = (curSt == i);
+          const RGBA stCol = bandColor(cast(StereoPlacement) i, false, 255);
+          fillCircle(c, g.x + 15.0f, rcy, 2.6f, stCol);
+          drawTxtFit(cropped, dirty, scale, stereoPlacementNames[i], g.x + 26.0f, rcy, g.w - 34.0f, 10.5f,
+                     isCur ? colTextBright : colTextMuted, HorizontalAlignment.left);
+          break;
+        }
+      }
+    }
+  }
+
+  private Click handlePopupMenuClick(float x, float y) {
+    const auto menu = _openMenu;
+    const auto g = computePopupGeometry(menu);
+    _openMenu = PopupMenu.none;
+
+    if (!g.valid || !inRect(x, y, g.x, g.y, g.w, g.h)) {
+      return Click.handled;
+    }
+
+    const int idx = cast(int)((y - (g.y + 6.0f)) / g.rowH);
+    if (idx < 0 || idx >= g.count) return Click.handled;
+
+    final switch (menu) {
+      case PopupMenu.none:
+        break;
+      case PopupMenu.preset:
+        if (_client !is null) {
+          _client.applyFactoryPreset(idx);
+          selectFirstUsedBand();
+        }
+        break;
+      case PopupMenu.shape:
+        if (hasSelectedBandActive()) {
+          setIntParam(bandParamIdx(_selectedBand, BandParam.shape), idx);
+        }
+        break;
+      case PopupMenu.slope:
+        if (hasSelectedBandActive()) {
+          setIntParam(bandParamIdx(_selectedBand, BandParam.slope), idx);
+        }
+        break;
+      case PopupMenu.stereo:
+        if (hasSelectedBandActive()) {
+          setIntParam(bandParamIdx(_selectedBand, BandParam.stereo), idx);
+        }
+        break;
+    }
+    return Click.handled;
+  }
+
   bool _sketchMode = false;
   bool _isSketching = false;
   bool _view3D = false;
   bool _showPhase = false;
   bool _dynDrawerOpen = false;
+  PopupMenu _openMenu = PopupMenu.none;
   SketchPoint[MAX_SKETCH_PTS] _sketchPts;
   int _sketchCount = 0;
 
@@ -3465,6 +3657,45 @@ unittest {
   gui.testDraw();
   gui.testClick(876, 52);
   assert(!gui._showPhase);
+
+  // 5d. Verify Frosted-Glass Dropdown (Preset) & Auto Drop-up (Filter Shape) menus!
+  gui.testClick(246, 22);
+  assert(gui._openMenu == EqGUI.PopupMenu.preset);
+  const auto pg = gui.computePopupGeometry(EqGUI.PopupMenu.preset);
+  assert(pg.valid && pg.y > 34.0f, "Preset menu should drop DOWN below top dock");
+  gui.testDraw();
+  // Select Preset #1 ("Vocal Presence & Dyn De-Ess") from dropdown
+  gui.testClick(cast(int)(pg.x + pg.w * 0.5f), cast(int)(pg.y + 6.0f + 1.5f * pg.rowH));
+  assert(gui._openMenu == EqGUI.PopupMenu.none);
+  assert(client.currentPresetIdx == 1);
+
+  // Open Filter Shape menu on HUD -> must auto-flip UPWARD (drop-up) above the HUD!
+  gui.testClick(gui.hudX() + 100, STRIP_Y + 46);
+  assert(gui._openMenu == EqGUI.PopupMenu.shape);
+  const auto sg = gui.computePopupGeometry(EqGUI.PopupMenu.shape);
+  assert(sg.valid && sg.y + sg.h < cast(float)(STRIP_Y + 33), "Shape menu should drop UP above HUD");
+  gui.testDraw();
+  if (auto dumpDir = getenv("KDR_EQ_DUMP_PREVIEW")) {
+    char[256] pathMenu;
+    snprintf(pathMenu.ptr, pathMenu.length, "%s/eq_menu.ppm", dumpDir);
+    if (auto f = fopen(pathMenu.ptr, "wb")) {
+      auto fb = gui.testFramebuffer();
+      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
+      foreach (y; 0 .. fb.h) {
+        auto row = fb.scanline(y);
+        foreach (x; 0 .. fb.w) {
+          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
+          fwrite(rgb.ptr, 1, 3, f);
+        }
+      }
+      fclose(f);
+    }
+  }
+  // Pick All-Pass (index 9) from drop-up menu
+  gui.testClick(cast(int)(sg.x + sg.w * 0.5f), cast(int)(sg.y + 6.0f + 9.5f * sg.rowH));
+  assert(gui._openMenu == EqGUI.PopupMenu.none);
+  client.syncConfigsFromParams();
+  assert(client.cachedBands[gui.selectedBand()].shape == FilterShape.allPass);
 
   // 6. Test HiDPI scaling (0.75x and 1.5x)
   gui.testResize(810, 465);
