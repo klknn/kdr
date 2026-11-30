@@ -1,77 +1,75 @@
 # kdr Audio Plugin UI Design Skill (`v1`)
 
-Dplug（13.x / `Canvas` + `stb_truetype`）でモダンかつ高級感のあるオーディオプラグイン UI を設計・実装するための実践的なデザインガイドライン＆実装 Tips。`kdr-eq` の開発・反復改善で確立した原則を体系化しています。
+Practical design principles, visual rules, and implementation tips for building modern, high-craft audio plugin UIs in Dplug (`13.x` / `Canvas` + `stb_truetype`). Distilled from the iterative design of `kdr-eq`.
 
 ---
 
-## 1. コア哲学：車載ナビ / フルブリード・コックピット思想
+## 1. Core Philosophy: Full-Bleed Automotive Cockpit Glass
 
-- **全面フルブリード・キャンバス**: アナライザー／波形／メイングラフをウィンドウの四隅（`0..W × 0..H`）まで余白なく広げ、上部バー・下部バー・右側メーターを「別枠の箱」に閉じ込めない。
-- **余計な区切り線・外枠を描かない**: 古臭い区切り線、LED セグメント線、すべてのボタンを囲む硬い四角枠を徹底的に排除する。
-- **視線の主役は常に「音のデータ」**: カラフルな表現は EQ カーブ、スペクトラム、ダイナミック応答、位相オーロラ、レベルメーターなど **オーディオ信号そのもの** に集中させ、UI コントロールは静かなモノクロ半透明ガラスに徹する。
-
----
-
-## 2. 材質とレイヤー構造（Frosted Glass Materiality）
-
-### 統一フロストガラス材質（`drawCockpitGlassSurface`）
-トップドックとフローティング HUD で **100% 同一のガラス材質** を共有する。
-
-1. **リアルタイム 2-pass すりガラスブラー（`@nogc`）**: 描画先フレームバッファの背景領域を水平・垂直の 2 パス分離ボックスブラー（半径 `4px` / HiDPI 時 `6px`）で直接ぼかす。
-2. **スモークガラス面＋繊細なリム**: `fill = RGBA(20, 26, 42, 92)`、`rim = RGBA(210, 228, 255, 68)`、角丸 `16px`。
-3. **曲面ガラス光沢（Specular Sheen）**: 上半分（`h * 0.44`）に角丸インセットで `RGBA(220, 236, 255, 13)` を重ね、上端 `1px` に `RGBA(255, 255, 255, 92)` のハイライトエッジを敷く。
-
-### ボーダレス・ホバーリフト（`drawHoverBtn` / `drawSoftWell`）
-- **通常時（静止状態）**: ボタンの枠線・背景ボックスを完全に描かず、テキスト・ベクターアイコン・極小 LED ドットだけを 1 枚のガラス上に直接浮かべる。グループ間のみ高さ `14px` 程度の極薄縦ヘアライン（`RGBA(200, 220, 255, 22)`）で整理する。
-- **ホバー時**: カーソルが乗ったボタンだけ `RGBA(255, 255, 255, 26)` のガラス面＋繊細リム（`RGBA(220, 236, 255, 64)`）＋上端光沢でふわっと浮き上がらせる。
-- **値表示・インプット欄**: プリセット名や数値ドラッグ欄（`100%`, `0.0 dB`, `B1`, `Low Cut`）のみ、枠線なしの極薄スモークウェル（`RGBA(8, 12, 22, 54)`）でボタンと区別する。
-
-### 状態表示：発光ボタン禁止 → 極小 `◯` LED インジケーター
-- ボタン全体をシアン・黄色・緑などで塗りつぶして光らせると、画面全体がバラバラで安っぽく見える。
-- ON / モード状態の表現は **半径 `2.5–2.6px` の小さな `◯` LED ドット**（OFF: `RGBA(130, 145, 175, 78)`、ON: 機能色）と、テキスト／アイコンの輝度変化（`colTextMuted` → `colTextBright`）のみに留める。
+- **100% Full-Bleed Canvas**: Extend the primary analyzer, waveform, or EQ graph edge-to-edge across the entire window (`0..W × 0..H`). Avoid boxing top bars, bottom bars, or right-edge level meters into separate opaque frames.
+- **Eliminate Visual Clutter**: Never add unnecessary dividing lines, hard button borders, or segmented LED ticks. Every line on screen must carry musical or functional meaning.
+- **Keep Audio Data as the Visual Hero**: Reserve vivid color for signal data (EQ curves, FFT spectrum, dynamic delta ribbons, phase aurora, continuous gradient meters). Keep UI chrome in calm, neutral monochrome frosted glass.
 
 ---
 
-## 3. タイポグラフィ ＆ 整列の鉄則
+## 2. Frosted Glass Materiality & Layering
 
-### フォントの使い分け
-- **UI 本文・ラベル・数値**: モダンで小サイズ視認性に優れたサンセリフ **`Inter Medium`**（SIL OFL、`resource/Inter-Medium.ttf`）を使用。`letterSpacing = 0.25f * scale` を与えると小サイズの大文字ラベルが詰まらず洗練される。
-- **ブランドロゴのみ**: 個性的なディスプレイ書体（例：`FORCED SQUARE.ttf` で大文字＋スラッシュ表記 **`KDR/EQ`**）を使い分けることで、プロ機材らしいコントラストを生む。
+### Unified Cockpit Frosted Glass (`drawCockpitGlassSurface`)
+All floating containers (top dock, band HUD, inspector drawers) must share the **exact same glass material**:
 
-### 水平整列の罠と対策（超重要）
-- **ダイヤル半径の統一**: 並ぶダイヤル群（例：`FREQ`, `GAIN`, `Q`, `DEPTH`）は半径を必ず統一する。1 つだけ半径を変えるとラベル・数値の Y 座標がズレて強い違和感を生む。
-- **`VerticalAlignment.baseline` を徹底**: Dplug の `VerticalAlignment.center` は文字列個別のバウンディングボックス中心を合わせるため、`Q`（ディセンダあり）と `GAIN`（なし）、`85.00 Hz` と `0.71` のようにグリフ高さが異なる文字列を横に並べると必ずガタつく。横並びのラベル・数値・鍵盤オクターブ表記（`C1..C10`）は **`VerticalAlignment.baseline`** で一直線に揃える。
-- **十分なパディング ＆ テキスト溢れ防止**: すべてのラベルを `measureText` ベースの自動フィット（`drawTxtFit`）で保護し、記号化できるボタン（Undo/Redo・Copy・Freeze・Piano・Phase Invert・Gain Scale・Output・Solo・Power・Close）は crisp なベクターアイコンに置き換える。
+1. **Real-Time 2-Pass Frosted Backdrop Blur (`@nogc`)**: Apply a separable horizontal + vertical box blur (`radius = 4px`, or `6px` at HiDPI `>= 1.5x`) directly to the framebuffer behind the floating panel.
+2. **Smoked Glass Surface & Delicate Rim**: `fill = RGBA(20, 26, 42, 92)`, `rim = RGBA(210, 228, 255, 68)`, `radius = 16px`.
+3. **Curved-Glass Specular Sheen**: Overlay an inset top-half sheen (`h * 0.44`, `RGBA(220, 236, 255, 13)`) plus a crisp `1px` top specular edge (`RGBA(255, 255, 255, 92)`).
 
----
+### Borderless Hover-Lift Controls (`drawHoverBtn` / `drawSoftWell`)
+- **At Rest**: Render buttons completely borderless (no fill, no outline)—let typography, vector icons, and tiny LED dots float directly on the frosted glass. Use subtle `14px`-tall vertical hairlines (`RGBA(200, 220, 255, 22)`) only between logical groups.
+- **On Hover**: Lift only the hovered control with a soft glass highlight (`RGBA(255, 255, 255, 26)`), fine rim (`RGBA(220, 236, 255, 64)`), and top specular glint.
+- **Value Readout Wells**: Reserve subtle recessed borderless wells (`RGBA(8, 12, 22, 54)`) strictly for value displays and selectors (preset title, `100%`, `0.0 dB`, band ID, filter shape).
 
-## 4. データ可視化（カーブ・メーター・鍵盤・位相）
-
-### カラフルな EQ カーブとグラデーション塗り
-- 静的な単色線ではなく、各バンドに固有のジュエルトーン（12色パレット循環）を与え、個別バンドの縦方向 3 層ソフトグラデーション塗り＋合成カーブのバンド色ブレンド発光で視認性と美しさを両立する。
-- Dynamic EQ の動作時は、静的カーブとライブカーブの差分を半透明のリボン（Delta Ribbon）＋バウンスするノードインジケーターで直感的に見せる。
-
-### シームレス・レベルメーター（アナライザー同化）
-- LED 風のセグメント仕切り線は入れず、**64 段のわずかにオーバーラップした連続グラデーションリボン**（Blue → Cyan → Green → Yellow → Orange → Red）で描く。
-- メーターは別枠にせずフルブリード・アナライザーの右端へ直接浮かべ、バー上端にリアルタイムのピーク dB 数値（`-inf` / `-1.2` / クリップ時赤）を添える。
-
-### 画面最下端グラデーション・ピアノロール
-- 上部バーを 2 段に統合して下部バーを撤去し、鍵盤をウィンドウ最下端にぴったり着地させる。
-- 範囲は `20 Hz〜20 kHz` 端から端まで（MIDI `15..135`）途切れず敷き詰める。
-- 白鍵・黒鍵ともに **縦方向アルファグラデーション**（上端はほぼ透明でアナライザー波形が溶け込み、下端に向かってくっきり不透明）にする。
-- `C1..C10` の文字は黒鍵（上部 56%）と重ならない下段に配置し、細い高音域鍵盤でも読めるよう微小な高コントラスト背景ピル＋`VerticalAlignment.baseline` で描く。
-
-### 位相ビューアー（FL Studio EQ2 風 背景カラーグラデーション）
-- 位相グラフを EQ カーブの上に太い線で重ねると（特に All-Pass 多段回転時に）視界を邪魔する。
-- **グリッド直後・スペアナ＆EQカーブの奥（背景レイヤー）** に、位相角 $\phi(f) \in [-180^\circ, +180^\circ]$ と群遅延密度に応じた **18 段縦フェードのカラーグラデーション（オーロラ背景）** として溶け込ませる。
-  - 位相歪み `0°`（または `Linear Phase` モード）は背景が静かなダーク透明のまま保たれ、位相が回転している帯域だけが色鮮やかに浮かび上がる。
+### State Indication: Tiny `◯` LED Dots Over Glowing Buttons
+- Avoid filling or outlining entire buttons in bright colors when active—it breaks cohesion and looks dated.
+- Communicate active states using a **tiny `2.5–2.6px` radius `◯` LED indicator dot** (`RGBA(130, 145, 175, 78)` when off, accent color when on) paired with subtle text/icon brightness (`colTextMuted` → `colTextBright`).
 
 ---
 
-## 5. Dplug 実装上の実践 Tips
+## 3. Typography & Alignment Rules
 
-1. **Dplug `Canvas` は塗りつぶし専用（`fill()` / `fillRect()` / `fillCircle()`）**: `stroke()` が無いため、線・円弧・角丸枠はすべて幅を持ったクローズドパス（リボン）として自前描画する。
-2. **半透明角丸パネルの二重塗り防止**: 枠線パスと内部塗りを重ねる際、内側を透過色にする場合は内枠を正確にオフセットしたリングパスを描く（全面ベタ塗り＋上書きは角のアンチエイリアスや透過で破綻しやすい）。
-3. **サイレント時のスペアナ傾斜（Tilt）ガード**: `+4.5 dB/oct` 等のチルトを無音フロア（`-100 dB`）にそのまま加算すると高域（`E7〜20 kHz`）が右肩上がりに持ち上がる。実信号がノイズフロア超（`normMag > 1e-6f`）のときのみチルトを適用する。
-4. **オフスクリーン自動プレビュー検証**: `unittest` 内で `EqGUI` をオフスクリーン描画し、環境変数（例：`KDR_EQ_DUMP_PREVIEW`）指定時に PPM → PNG を書き出して視覚検証する仕組みを入れておくと、UI の微調整・リグレッション検出が圧倒的に高速化する。
-5. **macOS ビルドTips**: `MACOSX_DEPLOYMENT_TARGET=15.0` を指定して `dub test` / `dplug-build` を実行する。Retina 環境ではウィンドウリサイザー（`0.75x..2.0x`）とスナップ関数 `snapToScale` / `physBorder` により鮮明な描画を維持する。
+### Font Pairing
+- **UI Labels & Numeric Readouts**: Use a clean, modern sans-serif engineered for small-size legibility such as **`Inter Medium`** (SIL OFL, `resource/Inter-Medium.ttf`) with `letterSpacing = 0.25f * scale`.
+- **Brand Wordmark Only**: Pair the neutral UI font with a distinctive geometric display font exclusively for the top-left wordmark (e.g., `FORCED SQUARE.ttf` rendering **`KDR/EQ`**).
+
+### Strict Horizontal Alignment
+- **Uniform Dial Radii**: Never give one dial in a horizontal row (e.g., `FREQ`, `GAIN`, `Q`, `DEPTH`) a different radius—offset radii immediately misalign labels and values above/below.
+- **Always Use `VerticalAlignment.baseline` for Horizontal Rows**: Dplug's `VerticalAlignment.center` centers each string's individual glyph bounding box, causing visible vertical jitter between strings with descenders/tall glyphs (`Q` vs `GAIN`, `85.00 Hz` vs `0.71`, `C1..C10`). Anchor all horizontally aligned labels and readouts to `VerticalAlignment.baseline`.
+- **Generous Padding & Vector Icons**: Protect all labels with `measureText`-based auto-fitting (`drawTxtFit`), and replace verbose text buttons (Undo/Redo, Copy, Freeze, Piano, Phase Invert, Gain Scale, Output, Solo, Power, Close) with crisp vector icons.
+
+---
+
+## 4. Data Visualization Patterns
+
+### Multi-Color EQ Curves & Layered Gradients
+- Assign each band a distinct jewel-tone accent from a curated 12-color palette. Render individual bands with 3-layer vertical soft gradient fills and blend band colors along the combined EQ curve.
+- Visualize Dynamic EQ with a translucent delta ribbon between static and live curves plus a live bouncing node indicator.
+
+### Seamless Full-Bleed Level Meter
+- Avoid segmented LED gaps/lines; draw a **continuous 64-band slightly overlapping gradient ribbon** (Blue → Cyan → Green → Yellow → Orange → Red).
+- Integrate the meter directly over the right edge of the full-bleed analyzer with a live numeric peak dB readout anchored cleanly above the bars.
+
+### Bottom Fade-In Gradient Piano Roll
+- Consolidate utility controls into a unified 2-row top dock so the logarithmic Piano Roll (`20 Hz–20 kHz`, MIDI `15..135`) sits cleanly along the bottom edge of the window.
+- Render white and black keys with a **vertical alpha gradient** (nearly transparent at the top so the analyzer melts into the keys, opaque and crisp toward the bottom).
+- Place `C1..C10` octave labels in the lower half (clear of upper black keys) on tiny high-contrast backing pills aligned with `VerticalAlignment.baseline`.
+
+### Atmospheric Phase Backdrop (FL Studio EQ2 Style)
+- Instead of drawing dense, distracting phase wrap lines on top of EQ curves, render phase response **behind the FFT spectrum and EQ curves** as an 18-slice vertically vignetted color gradient backdrop driven by phase angle $\phi(f) \in [-180^\circ, +180^\circ]$ and group-delay density.
+- Zero phase distortion (`0°`, or `LINEAR` mode) remains calm and transparent, while phase-rotated regions (such as cascaded All-Pass Dispersers) glow softly in color.
+
+---
+
+## 5. Practical Dplug Implementation Tips
+
+1. **Fill-Only `Canvas` API**: Dplug 13's `Canvas` provides `fill()`, `fillRect()`, and `fillCircle()` without `stroke()`. Render curves, arcs, and rounded borders as closed filled ribbon paths.
+2. **Avoid Double-Painting Translucent Rounded Panels**: Draw rounded borders as an explicit outer-minus-inner ring path rather than overpainting a filled rounded rect, preserving true translucency and clean anti-aliased corners.
+3. **Guard Analyzer Tilt on Silence**: Only apply positive spectral tilt (e.g., `+4.5 dB/oct`) when bin magnitude exceeds the silence floor (`normMag > 1e-6f`), preventing silent noise floors from ramping upward toward 20 kHz.
+4. **Automated Offscreen Visual Regression Testing**: Hook an optional environment variable (e.g., `KDR_EQ_DUMP_PREVIEW`) in GUI `unittest` blocks to dump PPM → PNG captures directly from the Dplug framebuffer for rapid visual verification.
+5. **macOS Build Environment**: Set `MACOSX_DEPLOYMENT_TARGET=15.0` when invoking `dub test` or `dplug-build` with `ldc2`, and snap coordinates with `snapToScale` / `physBorder` for crisp HiDPI scaling (`0.75x–2.0x`).

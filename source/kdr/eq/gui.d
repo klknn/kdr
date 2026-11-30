@@ -588,13 +588,13 @@ public:
 
     drawVLine(c, 269, 45, 59, sepCol);
 
-    // Process Mode (x=272..412): Zero Latency / Natural Phase / Linear Phase — borderless + tiny LED dot
+    // Process Mode (x=272..412): FAST / ANALOG / LINEAR — borderless + tiny LED dot
     const int procIdx = getIntParam(GlobalParam.processMode, 0);
-    const string procStr = (procIdx == 2) ? "LINEAR PHASE" : ((procIdx == 1) ? "NATURAL PHASE" : "ZERO LATENCY");
+    const string procStr = (procIdx == 2) ? "LINEAR" : ((procIdx == 1) ? "ANALOG" : "FAST");
     const RGBA procLed = (procIdx == 2) ? colCyan : ((procIdx == 1) ? colGold : ledOff);
     drawHoverBtn(c, 272, py2, 140, ph2, 10.0f);
-    fillCircle(c, 286, cy2, 2.6f, procLed);
-    drawTxtFit(cropped, dirty, scale, procStr, 348, cy2, 108, 10.5f, colTextBright, HorizontalAlignment.center);
+    fillCircle(c, 294, cy2, 2.6f, procLed);
+    drawTxtFit(cropped, dirty, scale, procStr, 348, cy2, 100, 10.5f, colTextBright, HorizontalAlignment.center);
 
     drawVLine(c, 415, 45, 59, sepCol);
 
@@ -1316,7 +1316,7 @@ public:
       }
 
       drawTxtFit(cropped, dirty, scale,
-                 "PHASE  |  LINEAR PHASE (0 DEG CLEAR)  vs  MIN-PHASE GHOST",
+                 "PHASE  |  LINEAR (0 DEG CLEAR)  vs  MIN-PHASE GHOST",
                  GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + GRAPH_PAD_TOP + 10.0f,
                  430, 10.5f, colCyan, HorizontalAlignment.center);
     } else {
@@ -1364,8 +1364,8 @@ public:
 
       // 3. Compact color-keyed legend & mode pill tucked cleanly at top center
       const string mLbl = (_client.cachedGlobal.processMode == ProcessMode.naturalPhase)
-        ? "PHASE  |  NATURAL PHASE   (+90 CYAN  /  +-180 VIOLET  /  -90 CORAL)"
-        : "PHASE  |  ZERO LATENCY   (+90 CYAN  /  +-180 VIOLET  /  -90 CORAL)";
+        ? "PHASE  |  ANALOG   (+90 CYAN  /  +-180 VIOLET  /  -90 CORAL)"
+        : "PHASE  |  FAST   (+90 CYAN  /  +-180 VIOLET  /  -90 CORAL)";
       drawTxtFit(cropped, dirty, scale, mLbl,
                  GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + GRAPH_PAD_TOP + 10.0f,
                  520, 10.0f, RGBA(196, 212, 240, 185), HorizontalAlignment.center);

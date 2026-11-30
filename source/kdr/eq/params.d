@@ -157,9 +157,9 @@ enum ProcessMode : int {
 }
 
 static immutable string[] processModeNames = [
-  "Zero Latency",
-  "Natural Phase",
-  "Linear Phase",
+  "Fast",
+  "Analog",
+  "Linear",
 ];
 
 /// Spectrum analyzer display mode.
