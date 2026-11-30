@@ -51,6 +51,9 @@ private enum float PI_F = 3.14159265358979323846f;
 
 private enum int BASE_WIDTH  = 1080;
 private enum int BASE_HEIGHT = 660;
+// Compact default DAW window size (~640x480 footprint, resizable up to 1.5x / 1080x660!)
+private enum int DEFAULT_WIDTH  = 720;
+private enum int DEFAULT_HEIGHT = 440;
 
 // Symmetrical Left Phasegram + Right Spectrogram (86px each!) + Stereo Peak Meter
 private enum float PHASE_X = 8.0f;
@@ -162,8 +165,9 @@ public:
 nothrow @nogc:
 
   this(Parameter[] params, Synth2Client client = null) {
-    static immutable float[4] scales = [0.75f, 1.0f, 1.25f, 1.5f];
-    super(makeSizeConstraintsDiscrete(BASE_WIDTH, BASE_HEIGHT, scales[]), flagPBR);
+    // Default opens compactly at 720x440 (~640x480 footprint); resizable up to 1080x660 (1.5x) & 1260x770 (1.75x)
+    static immutable float[5] scales = [0.9f, 1.0f, 1.25f, 1.5f, 1.75f];
+    super(makeSizeConstraintsDiscrete(DEFAULT_WIDTH, DEFAULT_HEIGHT, scales[]), flagPBR);
 
     _client = client;
     _params = params;
@@ -3246,7 +3250,8 @@ package:
       HorizontalAlignment hAlign, VerticalAlignment vAlign = VerticalAlignment.center) {
     if (_font is null || text.length == 0) return;
     const float effPx = (sizePx < 10.5f) ? 10.5f : sizePx;
-    const float scaledPx = snapF(effPx * scale);
+    float scaledPx = snapF(effPx * scale);
+    if (scaledPx < 8.5f) scaledPx = 8.5f;
     const float px = snapF(lx * scale - cast(float) dirty.min.x);
     const float py = snapF(ly * scale - cast(float) dirty.min.y);
     cropped.fillText(_font, text, scaledPx, 0.25f * scale, col, px, py, hAlign, vAlign);
@@ -3258,13 +3263,14 @@ package:
     if (_font is null || text.length == 0) return;
     float effPx = (sizePx < 10.0f) ? 10.0f : sizePx;
     float scaledPx = snapF(effPx * scale);
+    if (scaledPx < 8.5f) scaledPx = 8.5f;
     const float lsp = 0.25f * scale;
     const float maxPhys = maxW * scale;
     if (maxPhys > 4.0f) {
       const box2i b = _font.measureText(text, scaledPx, lsp);
       if (b.width > maxPhys && b.width > 0) {
         scaledPx = snapF(scaledPx * (maxPhys / cast(float) b.width));
-        if (scaledPx < 9.0f) scaledPx = 9.0f;
+        if (scaledPx < 8.0f) scaledPx = 8.0f;
       }
     }
     const float px = snapF(lx * scale - cast(float) dirty.min.x);
@@ -3504,7 +3510,7 @@ unittest {
   const(float)*[] inPtrs;
   TimeInfo ti; ti.tempo = 128.0;
 
-  gui.testResize(BASE_WIDTH, BASE_HEIGHT);
+  gui.testResize(DEFAULT_WIDTH, DEFAULT_HEIGHT);
   // Process 54 frames with gentle resonant filter sweep so FL Harmor spectrogram blazes with real harmonics!
   foreach (frame; 0 .. 54) {
     const double sweep = 0.32 + 0.44 * (0.5 + 0.5 * sin(cast(double) frame * 0.11));
@@ -3515,7 +3521,7 @@ unittest {
   gui.setNormParam(Params.filterCutoff, 0.56);
 
   gui.testDraw();
-  assert(gui.testFramebuffer().w == BASE_WIDTH && gui.testFramebuffer().h == BASE_HEIGHT);
+  assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
   import core.stdc.stdlib : getenv;
   import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
@@ -3538,21 +3544,21 @@ unittest {
     }
   }
 
-  // 1. MAIN Serum-style Signal-Chain Overview + FL Harmor Spectrogram
+  // 1. MAIN Serum-style Signal-Chain Overview + Symmetrical Phasegram & Spectrogram (at compact 720x440!)
   dump("synth2_main.ppm");
 
-  // 2. OSC Detail Tab (Chrome-attached tab + Harmor Spectrogram!)
-  gui.testClick(255, 22);
+  // 2. OSC Detail Tab
+  gui.testClick(170, 15);
   gui.testDraw();
   dump("synth2_osc.ppm");
 
   // 3. FILTER Detail Tab
-  gui.testClick(335, 22);
+  gui.testClick(224, 15);
   gui.testDraw();
   dump("synth2_filter.ppm");
 
   // 4. ENV Detail Tab
-  gui.testClick(410, 22);
+  gui.testClick(274, 15);
   gui.testDraw();
   dump("synth2_env.ppm");
 }
