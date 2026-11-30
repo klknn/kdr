@@ -1,788 +1,3292 @@
 /**
-Synth2 graphical user interface.
-
-Copyright: klknn, 2021.
-License:   $(LINK2 http://www.boost.org/LICENSE_1_0.txt, Boost License 1.0)
-*/
+ * Visualizer-First Frosted-Glass Cockpit Vector GUI for KDR/SYNTH2 (`1080 x 660`, HiDPI scalable).
+ *
+ * Follows `docs/design_v1.md` with the exact same airy, gallery-grade minimalism as `KDR/EQ`:
+ * - 100% full-bleed obsidian stage (~75% open visualizer space, zero card clutter!)
+ * - 5 full-bleed interactive Hero Visualizer Stages (`OSC` / `FILTER` / `ENV` / `LFO` / `FX`):
+ *     * `OSC`:    Edge-to-edge 3D-layered Unison wavefield + OSC 2 ribbon + live output shimmer
+ *     * `FILTER`: Full-bleed 20Hz..20kHz log response stage with draggable Cutoff/Resonance node
+ *     * `ENV`:    Full-bleed 3-Envelope layered ADSR stage with directly draggable A/D/S/R nodes
+ *     * `LFO`:    Full-bleed dual LFO motion stage with glowing phase playhead orbs
+ *     * `FX`:     Full-bleed live stereo oscilloscope + centered Lissajous stereo goniometer
+ * - ONE sleek floating frosted-glass control HUD anchored above the keyboard (only 4-5 dials!)
+ * - Single unified frosted-glass top dock, auto dropdown/drop-up menus, continuous gradient
+ *   stereo peak meter with dB readout, and interactive bottom fade-in gradient keyboard.
+ *
+ * Copyright: klknn, 2021-2026.
+ * License:   $(LINK2 http://www.boost.org/LICENSE_1_0.txt, Boost License 1.0)
+ */
 module kdr.synth2.gui;
 
 import core.stdc.stdio : snprintf;
-import std.algorithm : max;
+import core.math : cos, sin, fabs, sqrt;
+import std.math : PI, log, log10, exp, pow, round, isFinite;
 
-import dplug.client.params : BoolParameter, FloatParameter, IntegerParameter, Parameter, IParameterListener;
-import dplug.core : mallocNew, makeVec, destroyFree, Vec;
-import dplug.graphics : Font, RGBA, L16, OwnedImage, toRef;
-import dplug.gui : UIElement;
+import dplug.client.params : BoolParameter, EnumParameter, FloatParameter,
+  IntegerParameter, Parameter, IParameterListener;
+import dplug.core : mallocNew, destroyFree;
+import dplug.graphics : Font, RGBA, ImageRef, cropImageRef, fillAll, toRef,
+  fillText, HorizontalAlignment, VerticalAlignment;
+import dplug.gui : GUIGraphics, UIElement, UIContext, Click, MouseButton,
+  MouseState, flagPBR, flagRaw, flagAnimated;
+import dplug.canvas : Canvas;
 import dplug.flatwidgets : makeSizeConstraintsDiscrete, UIWindowResizer;
-import dplug.pbrwidgets : UILabel, UIOnOffSwitch, UIKnob, UISlider, KnobStyle, HandleStyle;
 import dplug.math : box2i, rectangle;
+import dplug.window : WindowPixelFormat;
 
-import kdr.lfo : multiplierNames, mulToFloat, Multiplier;
-import kdr.params : typedParam, buildParams;
-import kdr.delay : delayNames;
-import kdr.effect : effectNames;
-import kdr.filter : filterNames;
-import kdr.simplegui : PBRSimpleGUI;
-import kdr.synth2.params : Params, menvDestNames, lfoDestNames, voiceKindNames, maxPoly;
+import std.traits : EnumMembers;
+import kdr.delay : DelayKind;
+import kdr.effect : EffectKind;
+import kdr.filter : FilterKind;
+import kdr.lfo : Multiplier;
+import kdr.waveform : Waveform;
+import kdr.synth2.params : Params, ParamBuilder, MEnvDest, LfoDest, VoiceKind;
+import kdr.synth2.client : Synth2Client;
 
-// TODO: CTFE formatted names from enum values.
-private static immutable mulNames = {
-  import std.traits : EnumMembers;
-  import std.format : format;
-  import std.conv : to;
-  string[] ret;
-  foreach (mul; mulToFloat) {
-    ret ~= format!"%d.%d"(cast(int) mul, cast(int) ((mul % 1) * 10));
+private enum float PI_F = 3.14159265358979323846f;
+
+// =============================================================================
+// Layout Constants (`1080 x 660`, 100% Full-Bleed Visualizer Stage)
+// =============================================================================
+
+private enum int BASE_WIDTH  = 1080;
+private enum int BASE_HEIGHT = 660;
+
+// Full-bleed visualizer stage bounds (left of persistent Harmor Spectrogram + Meter)
+private enum float STAGE_X = 0.0f;
+private enum float STAGE_Y = 44.0f;
+private enum float STAGE_W = 936.0f;
+private enum float STAGE_H = 550.0f;
+
+// Floating compact frosted-glass HUD for detail tabs (centered over 0..936!)
+private enum float HUD_W = 680.0f;
+private enum float HUD_H = 88.0f;
+private enum float HUD_X = (STAGE_W - HUD_W) * 0.5f; // 128.0
+private enum float HUD_Y = 492.0f;
+
+// Persistent Right-Side FL Harmor-Style Spectrogram (~6x meter width!) + Stereo Peak Meter
+private enum float SPEC_X  = 940.0f;
+private enum float SPEC_Y  = 54.0f;
+private enum float SPEC_W  = 104.0f;
+private enum float SPEC_H  = 530.0f;
+private enum int   SPEC_COLS = 52;
+private enum int   SPEC_BINS = 44;
+
+private enum float METER_X = 1054.0f;
+private enum float METER_Y = 74.0f;
+private enum float METER_H = 510.0f;
+
+// Bottom interactive fade-in gradient keyboard (full-bleed 8-octave C1..C9 strip like KDR/EQ!)
+private enum float KB_Y = 604.0f;
+private enum float KB_H = 56.0f;
+private enum float KB_OCT_W = 0.0f;
+private enum int   KB_WHITES = 57; // 8 full octaves + top C (C1..C9, MIDI 24..120)
+
+// =============================================================================
+// Palette (`docs/design_v1.md` — Deep Obsidian + Smoked Glass + Luminous Purple)
+// =============================================================================
+
+enum RGBA colBgRoot     = RGBA(10, 11, 18, 255);
+enum RGBA colTextBright = RGBA(242, 240, 255, 255);
+enum RGBA colTextMuted  = RGBA(154, 152, 184, 255);
+enum RGBA colTextDim    = RGBA(98, 98, 128, 255);
+enum RGBA colLedOff     = RGBA(108, 108, 138, 145);
+
+// Unified signature luminous purple family (zero rainbow clutter!)
+enum RGBA colPurple     = RGBA(182, 136, 255, 255); // Primary curve & dial accent
+enum RGBA colPurpleSoft = RGBA(146, 112, 236, 255); // Secondary ghost & subtle glow
+enum RGBA colPinkGlow   = RGBA(236, 124, 232, 255); // Subtle hot highlight
+
+// Alias legacy names to the unified purple palette so every detail tab shares the exact same cohesive look
+enum RGBA colCyan       = colPurple;
+enum RGBA colCoral      = colPurple;
+enum RGBA colGold       = colPurple;
+enum RGBA colEmerald    = colPurple;
+enum RGBA colViolet     = colPurpleSoft;
+enum RGBA colOrange     = colPinkGlow;
+
+// =============================================================================
+// Full-Window Vector Canvas Overlay
+// =============================================================================
+
+private class Synth2CanvasOverlay : UIElement {
+public:
+  @nogc nothrow:
+
+  this(UIContext context, Synth2GUI host) {
+    super(context, flagRaw | flagAnimated);
+    _host = host;
   }
-  return ret;
-}();
 
-nothrow @nogc pure @safe
-unittest {
-  assert(mulNames[Multiplier.none] == "1.0");
-  assert(mulNames[Multiplier.dot] == "1.5");
-  assert(mulNames[Multiplier.tri] == "0.3");
-}
-
-// https://all-free-download.com/font/download/display_free_tfb_10784.html
-// static string _fontRaw = import("TFB.ttf");
-// http://www.publicdomainfiles.com/show_file.php?id=13502494517207
-// static string _fontRaw = import("LeroyLetteringLightBeta01.ttf");
-// https://www.google.com/get/noto/#mono-mono
-// static string _fontRaw = import("NotoMono-Regular.ttf");
-// https://all-free-download.com/font/download/forced_square_14817.html
-private static string _fontRaw = import("FORCED SQUARE.ttf");
-
-/// Expands box to include all positions.
-private box2i expand(box2i[] positions...) nothrow @nogc pure @safe {
-  box2i ret = positions[0];
-  foreach (p; positions) {
-    ret = ret.expand(p);
+  override Click onMouseClick(int x, int y, int button, bool isDoubleClick, MouseState mstate) {
+    return _host.handleMouseClick(_host.toLogicalX(x), _host.toLogicalY(y), button, isDoubleClick, mstate);
   }
-  return ret;
+
+  override void onMouseMove(int x, int y, int dx, int dy, MouseState mstate) {
+    _host.handleMouseMove(_host.toLogicalX(x), _host.toLogicalY(y));
+  }
+
+  override void onMouseDrag(int x, int y, int dx, int dy, MouseState mstate) {
+    _host.handleMouseDrag(_host.toLogicalX(x), _host.toLogicalY(y),
+                          _host.toLogicalDelta(dx), _host.toLogicalDelta(dy), mstate);
+  }
+
+  override void onStopDrag() { _host.handleStopDrag(); }
+  override void onMouseExit() { _host.handleMouseExit(); }
+
+  override void onAnimate(double dt, double time) {
+    _host.handleAnimate(dt, time);
+    setDirtyWhole();
+  }
+
+  override void onDrawRaw(ImageRef!RGBA rawMap, box2i[] dirtyRects) {
+    _host.drawRawOverlay(rawMap, dirtyRects, _canvas);
+  }
+
+private:
+  Synth2GUI _host;
+  Canvas _canvas;
 }
 
-nothrow @nogc pure
-unittest {
-  auto a = rectangle(1, 10, 3, 4);
-  auto b = rectangle(100, 2, 3, 4);
-  assert(expand(a, a, b) == box2i(1, 2, 103, 14));
-}
+// =============================================================================
+// Main Synth2GUI Class
+// =============================================================================
 
-/// width getter
-@nogc nothrow
-private auto width(UIElement label) {
-  return label.position.width;
-}
+class Synth2GUI : GUIGraphics, IParameterListener {
+public:
+nothrow @nogc:
 
-/// width setter
-@nogc nothrow
-private void width(UIElement label, int width) {
-  auto p = label.position;
-  p.width(width);
-  label.position(p);
-}
+  this(Parameter[] params, Synth2Client client = null) {
+    static immutable float[4] scales = [0.75f, 1.0f, 1.25f, 1.5f];
+    super(makeSizeConstraintsDiscrete(BASE_WIDTH, BASE_HEIGHT, scales[]), flagPBR);
 
-///
-unittest {
-  auto label = new UILabel(null, null);
-  assert(label.width == 0);
-  label.width = 1;
-  assert(label.width == 1);
-}
+    _client = client;
+    _params = params;
+    version (unittest) _hasClient = false;
+    else _hasClient = (client !is null);
 
-/// GUI class.
-class Synth2GUI : PBRSimpleGUI, IParameterListener {
- public:
-  nothrow @nogc:
+    _font = mallocNew!Font(cast(ubyte[]) import("Inter-Medium.ttf"));
+    _logoFont = mallocNew!Font(cast(ubyte[]) import("FORCED SQUARE.ttf"));
 
-  ///
-  this(Parameter[] parameters) {
-    setUpdateMargin(0);
-
-    _params = parameters;
-    _font = mallocNew!Font(cast(ubyte[])(_fontRaw));
-
-    _params[Params.voicePoly].addListener(this);
-    _params[Params.chorusMulti].addListener(this);
-
-    static immutable float[7] ratios = [0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f];
-    super(makeSizeConstraintsDiscrete(screenWidth, screenHeight, ratios));
-    int y;
-
-    // header
-    y = marginH;
-    _kdr = _addLabel("Synth2", 0, marginH, fontLarge);
-    _date = _addLabel("v0.00 " ~ __DATE__ ~ __TIME__, _kdr.position.max.x + marginW,
-                      _kdr.position.min.y, fontMedium);
-    _tempo = _addLabel("BPM000.0", _date.position.max.x + marginW,
-                       _kdr.position.min.y, fontMedium);
-
-    enum marginWSec = marginW * 5;
-
-    const osc = _buildOsc(marginW, _kdr.position.max.y + marginH);
-
-    const master = _buildMaster(osc.max.x + marginWSec, osc.min.y);
-
-    const menv = _buildModEnv(master.min.x, master.max.y + marginH * 3);
-
-    const ampEnv = _buildADSR(master.max.x + marginWSec, osc.min.y, "AmpEnv",
-                             Params.ampAttack);
-
-    // const filterEnv =
-    _buildADSR(ampEnv.min.x, ampEnv.max.y,
-               "FilterEnv", Params.filterAttack);
-
-    const filter = _buildFilter(menv.max.x + marginWSec, menv.min.y);
-
-    const effect = _buildEffect(ampEnv.max.x + marginWSec, ampEnv.min.y);
-
-    // const eq =
-    _buildEQ(effect.max.x + marginWSec, effect.min.y);
-
-    const delay = _buildDelay(filter.max.x + marginWSec, effect.max.y + marginH * 3);
-
-    // const chorus =
-    _buildChorus(delay.max.x + marginWSec, delay.min.y);
-
-    const lfo1 = _buildLFO!(cast(Params) 0)(
-        "LFO1", osc.min.x, osc.max.y + marginH);
-
-    const lfo2 = _buildLFO!(Params.lfo2Dest - Params.lfo1Dest)(
-        "LFO2", lfo1.max.x + marginWSec, lfo1.min.y);
-
-    // const voice =
-    _buildVoice(lfo2.max.x + marginWSec, lfo2.min.y);
-
-    addChild(_resizerHint = mallocNew!UIWindowResizer(this.context()));
-
-    _defaultRects = makeVec!box2i(_children.length);
-    _defaultTextSize = makeVec!float(_children.length);
-    foreach (i, child; _children) {
-      _defaultRects[i] = child.position;
-      if (auto label = cast(UILabel) child) {
-        _defaultTextSize[i] = label.textSize();
-      }
+    foreach (p; _params) {
+      if (p !is null) p.addListener(this);
     }
+
+    _overlay = mallocNew!Synth2CanvasOverlay(context(), this);
+    addChild(_overlay);
+
+    _resizer = mallocNew!UIWindowResizer(context());
+    addChild(_resizer);
   }
 
   ~this() {
-    _font.destroyFree();
+    foreach (p; _params) {
+      if (p !is null) p.removeListener(this);
+    }
+    if (_font !is null) destroyFree(_font);
+    if (_logoFont !is null) destroyFree(_logoFont);
   }
 
   override void reflow() {
-    super.reflow();
-
     const int W = position.width;
     const int H = position.height;
-    float S = W / cast(float)(context.getDefaultUIWidth());
-    foreach (i, child; _children) {
-      child.position(_defaultRects[i].scaleByFactor(S));
-      if (auto label = cast(UILabel) child) {
-        label.textSize(_defaultTextSize[i] * S);
-      }
-    }
-    enum hintSize = 20;
-    _resizerHint.position = rectangle(W - hintSize, H - hintSize,
-                                      hintSize, hintSize);
-  }
-
-  void setTempo(double tempo) {
-    if (_tempoValue == tempo) return;
-    snprintf(_tempoStr.ptr, _tempoStr.length, "BPM%3.1lf", tempo);
-    _tempo.text(cast(string) _tempoStr[]);
-    _tempoValue = tempo;
-  }
-
-  void setPoly(int poly) {
-    snprintf(_polyStr.ptr, _polyStr.length, "%02d", poly);
-    _poly.text(cast(string) _polyStr[]);
-  }
-
-  void setChorusMulti(int multi) {
-    snprintf(_chorusMultiStr.ptr, _chorusMultiStr.length, "%d", multi);
-    _chorusMulti.text(cast(string) _chorusMultiStr[]);
-  }
-
-  /// Listens to parameter sender.
-  /// TODO: create a new UILabel with IParameterListner for IntegerParameter.
-  void onParameterChanged(Parameter sender) {
-    if (sender.index == Params.voicePoly) {
-      if (auto polyParam = cast(IntegerParameter) sender) {
-        setPoly(polyParam.value);
-      }
-    }
-    if (sender.index == Params.chorusMulti) {
-      if (auto polyParam = cast(IntegerParameter) sender) {
-        setChorusMulti(polyParam.value);
-      }
+    if (_overlay !is null) _overlay.position = rectangle(0, 0, W, H);
+    if (_resizer !is null) {
+      const int rs = cast(int)(18.0f * currentScale());
+      _resizer.position = rectangle(W - rs, H - rs, rs, rs);
     }
   }
 
-  ///
-  void onBeginParameterEdit(Parameter) {}
+  override void onParameterChanged(Parameter sender) {
+    if (_overlay !is null) _overlay.setDirtyWhole();
+  }
+  override void onBeginParameterEdit(Parameter sender) {}
+  override void onEndParameterEdit(Parameter sender) {}
+  override void onBeginParameterHover(Parameter sender) {}
+  override void onEndParameterHover(Parameter sender) {}
 
-  ///
-  void onEndParameterEdit(Parameter) {}
+  float currentScale() {
+    const int w = position.width;
+    return (w > 0) ? (cast(float) w / cast(float) BASE_WIDTH) : 1.0f;
+  }
+  float toLogicalX(int px) { return cast(float) px / currentScale(); }
+  float toLogicalY(int py) { return cast(float) py / currentScale(); }
+  float toLogicalDelta(int d) { return cast(float) d / currentScale(); }
 
-  ///
-  void onBeginParameterHover(Parameter) {}
+  version (unittest) {
+    public nothrow @nogc:
 
-  ///
-  void onEndParameterHover(Parameter) {}
+    void testResize(int width, int height) { _windowListener.onResized(width, height); }
+    void testDraw(WindowPixelFormat pf = WindowPixelFormat.RGBA8) {
+      setDirtyWhole();
+      if (_overlay !is null) _overlay.setDirtyWhole();
+      _windowListener.recomputeDirtyAreas();
+      _windowListener.onDraw(pf);
+    }
+    bool testClick(int x, int y, MouseButton mb = MouseButton.left, bool dbl = false) {
+      MouseState mstate;
+      return _windowListener.onMouseClick(x, y, mb, dbl, mstate);
+    }
+    void testRelease(int x = 0, int y = 0, MouseButton mb = MouseButton.left) {
+      MouseState mstate;
+      _windowListener.onMouseRelease(x, y, mb, mstate);
+    }
+    void testAnimate(double dt, double time) { _windowListener.onAnimate(dt, time); }
+    ImageRef!RGBA testFramebuffer() { return _renderedBuffer.toRef(); }
+  }
+
+package:
+
+  void handleAnimate(double dt, double time) {
+    _animTime = time;
+    if (_client !is null) {
+      const float pL = _client.meterPeakL;
+      const float pR = _client.meterPeakR;
+      _meterDispL = (pL > _meterDispL) ? pL : (_meterDispL * 0.86f + pL * 0.14f);
+      _meterDispR = (pR > _meterDispR) ? pR : (_meterDispR * 0.86f + pR * 0.14f);
+      if (pL >= _meterHoldL) _meterHoldL = pL; else _meterHoldL *= 0.992f;
+      if (pR >= _meterHoldR) _meterHoldR = pR; else _meterHoldR *= 0.992f;
+    }
+    pushSpectrogramColumn();
+  }
+
+  /// @nogc 256-point radix-2 FFT on GUI thread from live output scopeRing -> FL Harmor spectrogram!
+  private void pushSpectrogramColumn() {
+    enum int N = 256;
+    float[N] re;
+    float[N] im;
+    bool hasSig = false;
+
+    if (_client !is null) {
+      const int st = (_client.scopeWriteIdx - N) & (Synth2Client.SCOPE_LEN - 1);
+      foreach (i; 0 .. N) {
+        const float s = _client.scopeRing[(st + i) & (Synth2Client.SCOPE_LEN - 1)];
+        if (fabs(s) > 1e-4f) hasSig = true;
+        const float win = 0.5f * (1.0f - cos(2.0f * PI_F * cast(float) i / cast(float)(N - 1)));
+        re[i] = s * win;
+        im[i] = 0.0f;
+      }
+    } else {
+      foreach (i; 0 .. N) { re[i] = 0.0f; im[i] = 0.0f; }
+    }
+
+    if (hasSig) {
+      // Bit-reversal permutation
+      int j = 0;
+      foreach (i; 1 .. N) {
+        int bit = N >> 1;
+        while ((j & bit) != 0) { j ^= bit; bit >>= 1; }
+        j ^= bit;
+        if (i < j) {
+          const float tr = re[i]; re[i] = re[j]; re[j] = tr;
+          const float ti = im[i]; im[i] = im[j]; im[j] = ti;
+        }
+      }
+      // Cooley-Tukey butterflies
+      for (int len = 2; len <= N; len <<= 1) {
+        const float ang = -2.0f * PI_F / cast(float) len;
+        const float wLenR = cos(ang), wLenI = sin(ang);
+        for (int i = 0; i < N; i += len) {
+          float wR = 1.0f, wI = 0.0f;
+          const int halfLen = len >> 1;
+          foreach (k; 0 .. halfLen) {
+            const float uR = re[i + k], uI = im[i + k];
+            const float vR = re[i + k + halfLen] * wR - im[i + k + halfLen] * wI;
+            const float vI = re[i + k + halfLen] * wI + im[i + k + halfLen] * wR;
+            re[i + k] = uR + vR; im[i + k] = uI + vI;
+            re[i + k + halfLen] = uR - vR; im[i + k + halfLen] = uI - vI;
+            const float nwR = wR * wLenR - wI * wLenI;
+            wI = wR * wLenI + wI * wLenR;
+            wR = nwR;
+          }
+        }
+      }
+
+      // Map 128 linear bins onto 44 log-spaced Harmor spectrogram rows (60 Hz .. 16 kHz)
+      const int col = _specHead;
+      foreach (b; 0 .. SPEC_BINS) {
+        const float frac = cast(float) b / cast(float)(SPEC_BINS - 1);
+        const float hz = 60.0f * pow(266.0f, frac);
+        float binF = hz / (48000.0f / cast(float) N);
+        if (binF < 1.0f) binF = 1.0f;
+        if (binF > cast(float)(N / 2 - 2)) binF = cast(float)(N / 2 - 2);
+        const int b0 = cast(int) binF;
+        const float ft = binF - cast(float) b0;
+        const float m0 = sqrt(re[b0] * re[b0] + im[b0] * im[b0]) / (cast(float) N * 0.14f);
+        const float m1 = sqrt(re[b0 + 1] * re[b0 + 1] + im[b0 + 1] * im[b0 + 1]) / (cast(float) N * 0.14f);
+        float mag = m0 * (1.0f - ft) + m1 * ft;
+        // Tilt slightly so upper Harmor overtones blaze vividly in cyan -> molten amber -> white-gold!
+        mag *= (1.0f + frac * 1.85f);
+        float db = (mag > 1e-5f) ? (20.0f * log10(mag)) : -70.0f;
+        float norm = (db + 42.0f) / 34.0f;
+        if (norm < 0.0f) norm = 0.0f;
+        if (norm > 1.0f) norm = 1.0f;
+        _specGrid[col][b] = pow(norm, 0.82f);
+      }
+    } else {
+      const int col = _specHead;
+      foreach (b; 0 .. SPEC_BINS) {
+        // Gentle idle decay
+        const int prev = (col + SPEC_COLS - 1) % SPEC_COLS;
+        _specGrid[col][b] = _specGrid[prev][b] * 0.88f;
+      }
+    }
+    _specHead = (_specHead + 1) % SPEC_COLS;
+  }
+
+  void drawRawOverlay(ImageRef!RGBA rawMap, box2i[] dirtyRects, ref Canvas canvas) {
+    const float scale = (rawMap.w > 0) ? (cast(float) rawMap.w / cast(float) BASE_WIDTH) : 1.0f;
+    _renderScale = scale;
+
+    foreach (ref rect; dirtyRects) {
+      if (rect.empty || rect.min.x < 0 || rect.min.y < 0 ||
+          rect.max.x > rawMap.w || rect.max.y > rawMap.h) continue;
+      ImageRef!RGBA cropped = rawMap.cropImageRef(rect);
+      canvas.initialize(cropped);
+      canvas.translate(-rect.min.x, -rect.min.y);
+      canvas.scale(scale, scale);
+
+      // 1. Full-Bleed Obsidian Root + Subtle Grid
+      drawObsidianStageBg(canvas);
+
+      // 2. Active Stage (MAIN Serum-style signal-chain overview OR full-bleed Detail Stage!)
+      final switch (_stage) {
+        case Stage.main:   drawMainOverviewStage(canvas, cropped, rect, scale); break;
+        case Stage.osc:    drawHeroOscStage(canvas, cropped, rect, scale); break;
+        case Stage.filter: drawHeroFilterStage(canvas, cropped, rect, scale); break;
+        case Stage.env:    drawHeroEnvStage(canvas, cropped, rect, scale); break;
+        case Stage.lfo:    drawHeroLfoStage(canvas, cropped, rect, scale); break;
+        case Stage.fx:     drawHeroFxStage(canvas, cropped, rect, scale); break;
+      }
+
+      // 3. Persistent Right-Side FL Harmor-Style Spectrogram (~6x meter width!) + Stereo Peak Meter
+      drawHarmorSpectrogram(canvas, cropped, rect, scale);
+      drawOutputMeter(canvas, cropped, rect, scale);
+
+      // 4. Bottom Interactive Fade-In Gradient Keyboard
+      drawInteractiveKeyboard(canvas, cropped, rect, scale);
+
+      // 5. Chrome-Style Attached Top Tab Bar (active tab physically merges into stage below!)
+      drawTopDock(canvas, cropped, rect, scale);
+
+      // 6. Floating Frosted-Glass Control HUD (detail stages only)
+      if (_stage != Stage.main) {
+        drawFloatingHud(canvas, cropped, rect, scale);
+      }
+
+      // 7. Auto Dropdown / Drop-Up Frosted-Glass Popup Menu
+      drawPopupMenu(canvas, cropped, rect, scale);
+    }
+  }
+
+  // ===========================================================================
+  // 1. Obsidian Full-Bleed Canvas Backdrop
+  // ===========================================================================
+
+  private void drawObsidianStageBg(ref Canvas c) const {
+    fillBox(c, 0, 0, BASE_WIDTH, BASE_HEIGHT, colBgRoot);
+
+    // Dreamy amethyst-indigo atmospheric aurora behind the frosted-glass decks (gives genuine glass refraction!)
+    enum int G_SLICES = 22;
+    const float sliceH = cast(float) BASE_HEIGHT / cast(float) G_SLICES;
+    foreach (s; 0 .. G_SLICES) {
+      const float t = (cast(float) s + 0.5f) / cast(float) G_SLICES;
+      const float d1 = (t - 0.32f) * 2.4f;
+      const float d2 = (t - 0.68f) * 2.4f;
+      const float b1 = exp(-d1 * d1 * 2.0f);
+      const float b2 = exp(-d2 * d2 * 2.2f);
+      const ubyte a1 = cast(ubyte)(b1 * 34.0f);
+      const ubyte a2 = cast(ubyte)(b2 * 24.0f);
+      if (a1 > 0) {
+        c.fillStyle = RGBA(132, 82, 224, a1);
+        c.fillRect(0, s * sliceH, BASE_WIDTH, sliceH + 0.6f);
+      }
+      if (a2 > 0) {
+        c.fillStyle = RGBA(62, 118, 228, a2);
+        c.fillRect(0, s * sliceH, BASE_WIDTH, sliceH + 0.6f);
+      }
+    }
+
+    // Ultra-subtle architectural grid
+    for (float gx = 90.0f; gx < BASE_WIDTH; gx += 90.0f) {
+      drawVLine(c, gx, 0, BASE_HEIGHT, RGBA(42, 44, 72, 72));
+    }
+    for (float gy = 96.0f; gy < KB_Y; gy += 84.0f) {
+      drawHLine(c, 0, BASE_WIDTH, gy, RGBA(42, 44, 72, 72));
+    }
+  }
+
+  // ===========================================================================
+  // 2M. MAIN TAB — 2 Unified Seamless Frosted-Glass Decks (`SUB|OSC1|OSC2|FLT` + `ENV|LFO`)
+  // ===========================================================================
+
+  private void drawMainOverviewStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    // Live ambient stereo output wave flowing behind the glass decks (visibly refracted by frosted blur!)
+    drawAmbientOutputScope(c, 326.0f, 155.0f, RGBA(182, 136, 255, 48));
+
+    const float deckX = 12.0f, deckW = 918.0f;
+    const float topY  = 54.0f, topH  = 268.0f; // Upper Deck: SUB | OSC 1 | OSC 2 | FILTER
+    const float botY  = 332.0f, botH = 252.0f; // Lower Deck: ENV [AMP|FLT|MOD] | LFO [LFO1|LFO2]
+    const RGBA divCol = RGBA(216, 206, 255, 24);
+    const float dR    = 16.0f;
+    char[24] buf;
+
+    // =========================================================================
+    // UPPER UNIFIED DECK (`SUB | OSC 1 | OSC 2 | FILTER`) — ONE sleek matte-frosted glass bar!
+    // =========================================================================
+    drawDeckGlassSurface(c, cropped, dirty, scale, deckX, topY, deckW, topH, 16.0f, true);
+
+    // Column geometry: SUB (166) | OSC 1 (250) | OSC 2 (250) | FILTER (252) -> total = 918
+    const float xSub = deckX;           const float wSub = 166.0f;
+    const float xO1  = xSub + wSub;     const float wO1  = 250.0f;
+    const float xO2  = xO1  + wO1;      const float wO2  = 250.0f;
+    const float xFlt = xO2  + wO2;      const float wFlt = 252.0f;
+
+    // Whisper-thin 1px vertical hairlines separating modules inside the single glass deck
+    drawVLine(c, xO1,  topY + 14, topY + topH - 14, divCol);
+    drawVLine(c, xO2,  topY + 14, topY + topH - 14, divCol);
+    drawVLine(c, xFlt, topY + 14, topY + topH - 14, divCol);
+
+    const float waveY = topY + 42.0f;
+    const float waveH = 126.0f;
+    const float topDialY = topY + 218.0f;
+
+    // ---- 1. SUB (x=12..178) ----
+    drawTxt(cropped, dirty, scale, "SUB", xSub + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    const int wSubWf = getIntParam(Params.oscSubWaveform, Waveform.sine);
+    drawSoftWell(c, xSub + 78, topY + 9, 76, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, waveformLabel(wSubWf), xSub + 116, topY + 20, 66, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawFramelessOscWave(c, xSub + 12, waveY, wSub - 24, waveH, wSubWf, 1, 0.0f, 0.0f, 0.5f, false, false, 1.0f);
+
+    const float subN = cast(float) getNormParam(Params.oscSubVol);
+    drawDial(c, cropped, dirty, scale, xSub + 46, topDialY, dR, subN, false, colPurple,
+             "VOL", (subN < 0.01f) ? "OFF" : fmtPct(subN * 100.0f, buf));
+    drawLedToggle(c, cropped, dirty, scale, xSub + 86, topDialY - 12, 68, 24, "-1 OCT", getBoolParam(Params.oscSubOct, true), colPurple);
+
+    // ---- 2. OSC 1 (x=178..428) ----
+    drawTxt(cropped, dirty, scale, "OSC 1", xO1 + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    const int w1 = getIntParam(Params.osc1Waveform, Waveform.saw);
+    drawSoftWell(c, xO1 + 154, topY + 9, 82, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, waveformLabel(w1), xO1 + 195, topY + 20, 72, 10.0f, colTextBright, HorizontalAlignment.center);
+
+    const int uni = getIntParam(Params.osc1Unison, 1);
+    const float det = cast(float) getNormParam(Params.osc1Det);
+    const float fm  = cast(float) getNormParam(Params.osc1FM);
+    const float pw1 = 0.08f + 0.84f * cast(float) getNormParam(Params.oscPulseWidth);
+    drawFramelessOscWave(c, xO1 + 14, waveY, wO1 - 28, waveH, w1, uni, det, fm, pw1, false, false, 2.0f);
+
+    drawDial(c, cropped, dirty, scale, xO1 + 36,  topDialY, dR, getNormParam(Params.osc1Det), false, colPurple,
+             "DETUNE", fmtPct(getFloatParam(Params.osc1Det, 0.0f) * 100.0f, buf));
+    drawDial(c, cropped, dirty, scale, xO1 + 95,  topDialY, dR, getNormParam(Params.osc1Unison), false, colPurple,
+             "UNISON", fmtInt(uni, buf));
+    drawDial(c, cropped, dirty, scale, xO1 + 154, topDialY, dR, getNormParam(Params.osc1FM), false, colPurple,
+             "FM", fmtFloat1(getFloatParam(Params.osc1FM, 0.0f), buf));
+    drawDial(c, cropped, dirty, scale, xO1 + 213, topDialY, dR, getNormParam(Params.oscPulseWidth), true, colPurple,
+             "PW", fmtPct(getFloatParam(Params.oscPulseWidth, 0.5f) * 100.0f, buf));
+
+    // ---- 3. OSC 2 (x=428..678) ----
+    drawTxt(cropped, dirty, scale, "OSC 2", xO2 + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    const bool sy2 = getBoolParam(Params.osc2Sync, false);
+    const bool rg2 = getBoolParam(Params.osc2Ring, false);
+    drawHoverBtn(c, xO2 + 64, topY + 9, 44, 22, 7.0f);
+    fillCircle(c, xO2 + 72, topY + 20, 2.0f, sy2 ? colPurple : colLedOff);
+    drawTxtFit(cropped, dirty, scale, "SYN", xO2 + 92, topY + 20, 28, 9.5f, sy2 ? colTextBright : colTextMuted, HorizontalAlignment.center);
+    drawHoverBtn(c, xO2 + 110, topY + 9, 44, 22, 7.0f);
+    fillCircle(c, xO2 + 118, topY + 20, 2.0f, rg2 ? colPurple : colLedOff);
+    drawTxtFit(cropped, dirty, scale, "RNG", xO2 + 138, topY + 20, 28, 9.5f, rg2 ? colTextBright : colTextMuted, HorizontalAlignment.center);
+
+    const int w2 = getIntParam(Params.osc2Waveform, Waveform.pulse);
+    drawSoftWell(c, xO2 + 158, topY + 9, 78, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, waveformLabel(w2), xO2 + 197, topY + 20, 68, 10.0f, colTextBright, HorizontalAlignment.center);
+
+    drawFramelessOscWave(c, xO2 + 14, waveY, wO2 - 28, waveH, w2, 1, 0.0f, 0.0f, 0.5f, sy2, rg2, 2.0f);
+
+    drawDial(c, cropped, dirty, scale, xO2 + 36,  topDialY, dR, getNormParam(Params.osc2Pitch), true, colPurple,
+             "PITCH", fmtSignedInt(getIntParam(Params.osc2Pitch, 0), "st", buf));
+    drawDial(c, cropped, dirty, scale, xO2 + 95,  topDialY, dR, getNormParam(Params.osc2Fine), true, colPurple,
+             "FINE", fmtSignedFloat(getFloatParam(Params.osc2Fine, 0.0f), "c", buf));
+    drawDial(c, cropped, dirty, scale, xO2 + 154, topDialY, dR, getNormParam(Params.oscMix), false, colPurple,
+             "MIX", fmtPct(getFloatParam(Params.oscMix, 0.35f) * 100.0f, buf));
+    const float ph = getFloatParam(Params.oscPhase, 0.0f);
+    drawDial(c, cropped, dirty, scale, xO2 + 213, topDialY, dR, getNormParam(Params.oscPhase), false, colPurple,
+             "PHASE", (ph < 1.0f) ? "FREE" : fmtDeg(ph, buf));
+
+    // ---- 4. FILTER (x=678..930) — with KDR/EQ-style frequency grid + Phase Response! ----
+    drawTxt(cropped, dirty, scale, "FILTER", xFlt + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    const int fk = getIntParam(Params.filterKind, FilterKind.LP24);
+    drawSoftWell(c, xFlt + 154, topY + 9, 84, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, filterLabel(fk), xFlt + 196, topY + 20, 74, 10.0f, colTextBright, HorizontalAlignment.center);
+
+    drawFramelessFilterCurve(c, cropped, dirty, scale, xFlt + 14, waveY, wFlt - 28, waveH);
+
+    const float cutHz = 24.0f * pow(800.0f, cast(float) getNormParam(Params.filterCutoff));
+    drawDial(c, cropped, dirty, scale, xFlt + 36,  topDialY, dR, getNormParam(Params.filterCutoff), false, colPurple,
+             "CUTOFF", fmtFreq(cutHz, buf));
+    drawDial(c, cropped, dirty, scale, xFlt + 96,  topDialY, dR, getNormParam(Params.filterQ), false, colPurple,
+             "RESO", fmtPct(cast(float) getNormParam(Params.filterQ) * 100.0f, buf));
+    drawDial(c, cropped, dirty, scale, xFlt + 156, topDialY, dR, getNormParam(Params.filterEnvAmount), true, colPurple,
+             "ENV", fmtPct(getFloatParam(Params.filterEnvAmount, 0.0f) * 100.0f, buf));
+    drawDial(c, cropped, dirty, scale, xFlt + 216, topDialY, dR, getNormParam(Params.saturation), false, colPurple,
+             "DRIVE", fmtPct(cast(float) getNormParam(Params.saturation) * 100.0f, buf));
+
+    // =========================================================================
+    // LOWER TIER (`ENV` | `LFO` | `FX`) — Completely frameless, etched directly on the glass sheet!
+    // =========================================================================
+    // Soft cast shadow from the elevated upper matte-grey faceplate resting on the glass sheet
+    fillBox(c, deckX + 10, topY + topH, deckW - 20, 12.0f, RGBA(4, 4, 10, 145));
+
+    const float gBotY = 336.0f, gBotH = 250.0f;
+    const float subSeamY = gBotY + 30.0f;
+
+    // 3 balanced columns directly on the obsidian-glass sheet: ENV (312) | LFO (304) | FX (302)
+    const float wEnv = 312.0f, wLfo = 304.0f, wFx = 302.0f;
+    const float xEnv = deckX;
+    const float xLfo = xEnv + wEnv;
+    const float xFx  = xLfo + wLfo;
+    drawVLine(c, xLfo, gBotY + 8, gBotY + gBotH - 8, divCol);
+    drawVLine(c, xFx,  gBotY + 8, gBotY + gBotH - 8, divCol);
+
+    const float modCurveY = gBotY + 42.0f;
+    const float modCurveH = 110.0f;
+    const float botDialY  = gBotY + 202.0f;
+
+    // ---- 1. ENV (`AMP | FLT | MOD` Chrome-style open-bottom attached tabs!) ----
+    drawTxt(cropped, dirty, scale, "ENV", xEnv + 12, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
+    static immutable string[3] eTabs = ["AMP", "FLT", "MOD"];
+    const float envTabStart = xEnv + 56.0f;
+    const float envActX = envTabStart + cast(float)(cast(int) _envSub) * 54.0f;
+    drawSubTabSeam(c, xEnv + 10, xEnv + wEnv - 10, subSeamY, envActX, 50.0f);
+    foreach (i; 0 .. 3) {
+      const float tx = envTabStart + cast(float) i * 54.0f;
+      drawSubTab(c, cropped, dirty, scale, tx, gBotY + 6, 50, 24, eTabs[i], _envSub == cast(EnvSub) i);
+    }
+    if (_envSub == EnvSub.mod) {
+      drawSoftWell(c, xEnv + 228, gBotY + 6, 72, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, menvDestLabel(getIntParam(Params.menvDest, 0)), xEnv + 264, gBotY + 16, 62, 9.5f, colTextBright, HorizontalAlignment.center);
+    }
+
+    drawFramelessEnvCurve(c, xEnv + 14, modCurveY, wEnv - 28, modCurveH);
+
+    if (_envSub == EnvSub.amp) {
+      drawDial(c, cropped, dirty, scale, xEnv + 42,  botDialY, dR, getNormParam(Params.ampAttack), false, colPurple,
+               "ATK", fmtSec(getFloatParam(Params.ampAttack, 0.01f) - ParamBuilder.logBias, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 118, botDialY, dR, getNormParam(Params.ampDecay), false, colPurple,
+               "DEC", fmtSec(getFloatParam(Params.ampDecay, 0.1f) - ParamBuilder.logBias, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 194, botDialY, dR, getNormParam(Params.ampSustain), false, colPurple,
+               "SUS", fmtPct(cast(float) getNormParam(Params.ampSustain) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 270, botDialY, dR, getNormParam(Params.ampRelease), false, colPurple,
+               "REL", fmtSec(getFloatParam(Params.ampRelease, 0.05f) - ParamBuilder.logBias, buf));
+    } else if (_envSub == EnvSub.filter) {
+      drawDial(c, cropped, dirty, scale, xEnv + 42,  botDialY, dR, getNormParam(Params.filterAttack), false, colPurple,
+               "ATK", fmtSec(getFloatParam(Params.filterAttack, 0.01f) - ParamBuilder.logBias, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 118, botDialY, dR, getNormParam(Params.filterDecay), false, colPurple,
+               "DEC", fmtSec(getFloatParam(Params.filterDecay, 0.2f) - ParamBuilder.logBias, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 194, botDialY, dR, getNormParam(Params.filterSustain), false, colPurple,
+               "SUS", fmtPct(cast(float) getNormParam(Params.filterSustain) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 270, botDialY, dR, getNormParam(Params.filterRelease), false, colPurple,
+               "REL", fmtSec(getFloatParam(Params.filterRelease, 0.1f) - ParamBuilder.logBias, buf));
+    } else {
+      drawDial(c, cropped, dirty, scale, xEnv + 66,  botDialY, dR, getNormParam(Params.menvAttack), false, colPurple,
+               "ATK", fmtSec(getFloatParam(Params.menvAttack, 0.01f) - ParamBuilder.logBias, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 156, botDialY, dR, getNormParam(Params.menvDecay), false, colPurple,
+               "DEC", fmtSec(getFloatParam(Params.menvDecay, 0.1f) - ParamBuilder.logBias, buf));
+      drawDial(c, cropped, dirty, scale, xEnv + 246, botDialY, dR, getNormParam(Params.menvAmount), true, colPurple,
+               "AMT", fmtPct(getFloatParam(Params.menvAmount, 0.0f) * 100.0f, buf));
+    }
+
+    // ---- 2. LFO (`LFO 1 | LFO 2` Chrome-style open-bottom attached tabs!) ----
+    const bool isL1 = (_lfoSub == 0);
+    const float lfoActX = isL1 ? (xLfo + 14.0f) : (xLfo + 74.0f);
+    drawSubTabSeam(c, xLfo + 10, xLfo + wLfo - 10, subSeamY, lfoActX, 56.0f);
+    drawSubTab(c, cropped, dirty, scale, xLfo + 14, gBotY + 6, 56, 24, "LFO 1", isL1);
+    drawSubTab(c, cropped, dirty, scale, xLfo + 74, gBotY + 6, 56, 24, "LFO 2", !isL1);
+
+    const int lWf = getIntParam(isL1 ? Params.lfo1Wave : Params.lfo2Wave, 0);
+    const int lDs = getIntParam(isL1 ? Params.lfo1Dest : Params.lfo2Dest, 2);
+    drawSoftWell(c, xLfo + 178, gBotY + 6, 54, 20, 7.0f);
+    drawTxtFit(cropped, dirty, scale, waveformShortLabel(lWf), xLfo + 205, gBotY + 16, 46, 9.5f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, xLfo + 236, gBotY + 6, 56, 20, 7.0f);
+    drawTxtFit(cropped, dirty, scale, lfoDestLabel(lDs), xLfo + 264, gBotY + 16, 48, 9.5f, colTextBright, HorizontalAlignment.center);
+
+    const int pSpd = isL1 ? Params.lfo1Speed : Params.lfo2Speed;
+    const int pAmt = isL1 ? Params.lfo1Amount : Params.lfo2Amount;
+    const int pSyn = isL1 ? Params.lfo1Sync : Params.lfo2Sync;
+    const int pMul = isL1 ? Params.lfo1Mul : Params.lfo2Mul;
+    drawFramelessLfoCurve(c, xLfo + 14, modCurveY, wLfo - 28, modCurveH, lWf,
+                          cast(float) getNormParam(pAmt), 0.25f + 2.5f * cast(float) getNormParam(pSpd));
+
+    drawDial(c, cropped, dirty, scale, xLfo + 52,  botDialY, dR, getNormParam(pSpd), false, colPurple,
+             "SPEED", fmtPct(cast(float) getNormParam(pSpd) * 100.0f, buf));
+    drawDial(c, cropped, dirty, scale, xLfo + 132, botDialY, dR, getNormParam(pAmt), false, colPurple,
+             "AMT", fmtPct(cast(float) getNormParam(pAmt) * 100.0f, buf));
+    drawLedToggle(c, cropped, dirty, scale, xLfo + 192, botDialY - 14, 96, 24, "SYNC", getBoolParam(pSyn, true), colPurple);
+    drawSoftWell(c, xLfo + 192, botDialY + 13, 96, 24, 8.0f);
+    drawTxtFit(cropped, dirty, scale, mulLabel(getIntParam(pMul, 0)), xLfo + 240, botDialY + 25, 82, 10.0f, colTextBright, HorizontalAlignment.center);
+
+    // ---- 3. FX (`CHR | DLY | FX` Chrome-style open-bottom attached tabs!) ----
+    drawTxt(cropped, dirty, scale, "FX", xFx + 12, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
+    static immutable string[3] fxT = ["CHR", "DLY", "FX"];
+    const float fxTabStart = xFx + 44.0f;
+    const int fxIdx = (_fxSub >= 0 && _fxSub < 3) ? _fxSub : 0;
+    const float fxActX = fxTabStart + cast(float) fxIdx * 52.0f;
+    drawSubTabSeam(c, xFx + 10, xFx + wFx - 10, subSeamY, fxActX, 48.0f);
+    foreach (i; 0 .. 3) {
+      drawSubTab(c, cropped, dirty, scale, fxTabStart + cast(float) i * 52.0f, gBotY + 6, 48, 24, fxT[i], fxIdx == i);
+    }
+    if (fxIdx == 0) {
+      drawLedToggle(c, cropped, dirty, scale, xFx + 214, gBotY + 6, 74, 20, "ON", getBoolParam(Params.chorusOn, false), colPurple);
+    } else if (fxIdx == 1) {
+      drawSoftWell(c, xFx + 214, gBotY + 6, 74, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, delayLabel(getIntParam(Params.delayKind, 0)), xFx + 251, gBotY + 16, 64, 9.5f, colTextBright, HorizontalAlignment.center);
+    } else {
+      drawSoftWell(c, xFx + 214, gBotY + 6, 74, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, effectLabel(getIntParam(Params.effectKind, 0)), xFx + 251, gBotY + 16, 64, 9.5f, colTextBright, HorizontalAlignment.center);
+    }
+
+    drawFramelessLiveScope(c, xFx + 14, modCurveY, wFx - 28, modCurveH);
+
+    if (fxIdx == 0) {
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.chorusDepth), false, colPurple,
+               "DEPTH", fmtPct(getFloatParam(Params.chorusDepth, 0.5f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.chorusRate), false, colPurple,
+               "RATE", fmtHz1(getFloatParam(Params.chorusRate, 0.8f), buf));
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.chorusFeedback), true, colPurple,
+               "FDBK", fmtPct(getFloatParam(Params.chorusFeedback, 0.0f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.chorusLevel), false, colPurple,
+               "LEVEL", fmtDb1(getFloatParam(Params.chorusLevel, 0.0f), buf));
+    } else if (fxIdx == 1) {
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.delayTime), false, colPurple,
+               "TIME", fmtPct(cast(float) getNormParam(Params.delayTime) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.delayFeedback), false, colPurple,
+               "FDBK", fmtPct(getFloatParam(Params.delayFeedback, 0.0f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.delayTone), true, colPurple,
+               "TONE", fmtSignedFloat(getFloatParam(Params.delayTone, 0.0f) * 100.0f, "%", buf));
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.delayMix), false, colPurple,
+               "MIX", fmtPct(getFloatParam(Params.delayMix, 0.0f) * 100.0f, buf));
+    } else {
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.effectCtrl1), false, colPurple,
+               "CTRL 1", fmtPct(getFloatParam(Params.effectCtrl1, 0.5f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.effectCtrl2), false, colPurple,
+               "CTRL 2", fmtPct(getFloatParam(Params.effectCtrl2, 0.5f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.effectMix), false, colPurple,
+               "MIX", fmtPct(getFloatParam(Params.effectMix, 0.0f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.eqTone), true, colPurple,
+               "TONE", fmtSignedFloat(getFloatParam(Params.eqTone, 0.0f) * 100.0f, "%", buf));
+    }
+  }
+
+  /// Horizontal seam line that breaks cleanly underneath the active Chrome-style sub-tab!
+  private void drawSubTabSeam(ref Canvas c, float x0, float x1, float y, float actX, float actW) const {
+    const RGBA seam = RGBA(214, 206, 255, 42);
+    if (actX > x0) drawHLine(c, x0, actX, y, seam);
+    if (actX + actW < x1) drawHLine(c, actX + actW, x1, y, seam);
+  }
+
+  /// Upper tier = elevated satin-matte neutral grey (2021 Synth2 tribute, ZERO gloss!).
+  /// Lower tier = recessed one step below, glossy translucent frosted glass with crisp top sheen!
+  private void drawDeckGlassSurface(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float x, float y, float w, float h, float rad, bool upperMatteGrey) const {
+    if (upperMatteGrey) {
+      // Satin-matte anodized neutral grey faceplate honoring 2021 Synth2 v0.00!
+      drawGlassPanel(c, x, y, w, h, RGBA(52, 54, 62, 248), RGBA(255, 255, 255, 42), rad);
+      // Subtle matte machined top edge bevel (NO glossy reflection!)
+      drawThickLine(c, x + rad, y + 1.0f, x + w - rad, y + 1.0f, 1.0f, RGBA(255, 255, 255, 32));
+    } else {
+      // Recessed glossy frosted-glass deck (real 2-pass blur + lustrous specular top reflection!)
+      applyFrostedGlassBlur(cropped, dirty, scale, x + 2.0f, y + 2.0f, w - 4.0f, h - 4.0f);
+      drawGlassPanel(c, x, y, w, h, RGBA(14, 15, 26, 132), RGBA(226, 218, 255, 62), rad);
+      // Glossy glass top reflection band
+      pathRoundedRect(c, x + 1.0f, y + 1.0f, w - 2.0f, h * 0.42f, rad);
+      c.fillStyle = RGBA(240, 234, 255, 18);
+      c.fill();
+    }
+  }
+
+  private void drawFramelessLiveScope(ref Canvas c, float x, float y, float w, float h) const {
+    const float midY = y + h * 0.5f, ampY = h * 0.42f;
+    drawHLine(c, x, x + w, midY, RGBA(214, 200, 255, 22));
+    enum int N = 128;
+    float[N] sx, sy;
+    bool hasSig = false;
+    if (_client !is null) {
+      const int st = _client.scopeWriteIdx;
+      foreach (i; 0 .. N) {
+        float v = _client.scopeRing[(st + i * 2) & (Synth2Client.SCOPE_LEN - 1)];
+        if (fabs(v) > 1e-4f) hasSig = true;
+        if (v < -1.1f) v = -1.1f; if (v > 1.1f) v = 1.1f;
+        sx[i] = x + (cast(float) i / cast(float)(N - 1)) * w;
+        sy[i] = midY - v * ampY;
+      }
+    }
+    if (!hasSig) {
+      foreach (i; 0 .. N) {
+        const float t = cast(float) i / cast(float)(N - 1);
+        sx[i] = x + t * w;
+        sy[i] = midY - 0.25f * sin(t * 6.0f * PI_F + cast(float)(_animTime * 1.5)) * sin(t * PI_F) * ampY;
+      }
+    }
+    c.beginPath();
+    c.moveTo(sx[0], midY);
+    foreach (i; 0 .. N) c.lineTo(sx[i], sy[i]);
+    c.lineTo(sx[N - 1], midY);
+    c.closePath();
+    c.fillStyle = RGBA(colPurple.r, colPurple.g, colPurple.b, 22);
+    c.fill();
+    foreach (i; 1 .. N) {
+      drawThickLine(c, sx[i - 1], sy[i - 1], sx[i], sy[i], 4.2f, RGBA(colPurple.r, colPurple.g, colPurple.b, 30));
+      drawThickLine(c, sx[i - 1], sy[i - 1], sx[i], sy[i], 1.6f, colPurple);
+    }
+  }
+
+  /// Chrome-style open-bottom attached sub-tab (`AMP | FLT | MOD`, `LFO 1 | LFO 2`, `CHR | DLY | FX`).
+  private void drawSubTab(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float x, float y, float w, float h, string label, bool active) {
+    if (active) {
+      const float r = 7.0f;
+      const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+      const float bw = physBorder(sc);
+      const RGBA rim = RGBA(214, 206, 255, 58);
+
+      // Open-bottom tab body with subtle top glass sheen + glowing purple top hairline
+      c.beginPath();
+      c.moveTo(x, y + h);
+      c.lineTo(x, y + r);
+      enum int COR = 5;
+      foreach (k; 0 .. COR + 1) {
+        const float a = PI_F + 0.5f * PI_F * (cast(float) k / cast(float) COR);
+        c.lineTo((x + r) + cos(a) * r, (y + r) + sin(a) * r);
+      }
+      foreach (k; 0 .. COR + 1) {
+        const float a = 1.5f * PI_F + 0.5f * PI_F * (cast(float) k / cast(float) COR);
+        c.lineTo((x + w - r) + cos(a) * r, (y + r) + sin(a) * r);
+      }
+      c.lineTo(x + w, y + h);
+      c.closePath();
+      c.fillStyle = RGBA(182, 136, 255, 16);
+      c.fill();
+
+      // Open-bottom border (top + left + right + top corners ONLY!)
+      drawThickLine(c, x + r, y + bw * 0.5f, x + w - r, y + bw * 0.5f, bw, rim);
+      drawThickLine(c, x + bw * 0.5f, y + r, x + bw * 0.5f, y + h + 0.5f, bw, rim);
+      drawThickLine(c, x + w - bw * 0.5f, y + r, x + w - bw * 0.5f, y + h + 0.5f, bw, rim);
+      drawArc(c, x + r, y + r, r - bw * 0.5f, PI_F, 1.5f * PI_F, rim, bw);
+      drawArc(c, x + w - r, y + r, r - bw * 0.5f, 1.5f * PI_F, 2.0f * PI_F, rim, bw);
+
+      drawThickLine(c, x + r + 1.0f, y + 1.4f, x + w - r - 1.0f, y + 1.4f, 1.6f, colPurple);
+      drawTxtFit(cropped, dirty, scale, label, x + w * 0.5f, y + h * 0.5f + 1.0f, w - 8, 10.0f, colTextBright, HorizontalAlignment.center);
+    } else {
+      drawHoverBtn(c, x, y + 2, w, h - 4, 7.0f);
+      drawTxtFit(cropped, dirty, scale, label, x + w * 0.5f, y + h * 0.5f + 1.0f, w - 8, 10.0f, colTextMuted, HorizontalAlignment.center);
+    }
+  }
+
+  /// Frameless luminous purple oscillator wave floating directly on the frosted glass (no inner dark box!).
+  private void drawFramelessOscWave(
+      ref Canvas c, float x, float y, float w, float h,
+      int wf, int uni, float det, float fm, float pw, bool syncOn, bool ringOn, float cycles) const {
+    const float midY = y + h * 0.5f, ampY = h * 0.38f;
+    drawHLine(c, x, x + w, midY, RGBA(214, 200, 255, 22));
+
+    const int voices = (uni > 1) ? ((uni > 7) ? 7 : uni) : 1;
+    enum int N = 88;
+    float[N] px, py;
+
+    if (voices > 1) {
+      foreach (v; 0 .. voices) {
+        const float rel = (cast(float) v / cast(float)(voices - 1)) * 2.0f - 1.0f;
+        if (fabs(rel) < 0.01f) continue;
+        const float phOff = rel * (0.04f + det * 0.22f) + cast(float)(_animTime * 0.1 * rel);
+        foreach (i; 0 .. N) {
+          const float t = cast(float) i / cast(float)(N - 1);
+          float ph = t * cycles + phOff;
+          if (fm > 0.005f) ph += sin(t * 4.0f * PI_F) * fm * 0.5f;
+          px[i] = x + t * w;
+          py[i] = midY - sampleWaveform(wf, ph, pw) * ampY * 0.88f;
+        }
+        foreach (i; 1 .. N) drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 0.9f, RGBA(colPurpleSoft.r, colPurpleSoft.g, colPurpleSoft.b, 64));
+      }
+    }
+
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      float ph = t * cycles;
+      if (syncOn) ph = (t * cycles - cast(int)(t * cycles)) * 1.45f;
+      if (fm > 0.005f) ph += sin(t * 4.0f * PI_F) * fm * 0.5f;
+      float v = sampleWaveform(wf, ph, pw);
+      if (ringOn) v *= sin(t * 4.0f * PI_F);
+      px[i] = x + t * w;
+      py[i] = midY - v * ampY;
+    }
+    c.beginPath();
+    c.moveTo(px[0], midY);
+    foreach (i; 0 .. N) c.lineTo(px[i], py[i]);
+    c.lineTo(px[N - 1], midY);
+    c.closePath();
+    c.fillStyle = RGBA(colPurple.r, colPurple.g, colPurple.b, 26);
+    c.fill();
+    foreach (i; 1 .. N) {
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 4.6f, RGBA(colPurple.r, colPurple.g, colPurple.b, 32));
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.7f, colPurple);
+    }
+  }
+
+  /// Frameless KDR/EQ-style Filter response with log frequency markers + subtle Phase Response curve!
+  private void drawFramelessFilterCurve(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+                                        float x, float y, float w, float h) {
+    const float zeroY = y + h * 0.48f;
+    drawHLine(c, x, x + w, zeroY, RGBA(214, 200, 255, 24));
+
+    // Minimal log frequency grid (`100`, `1k`, `10k`)
+    static immutable float[3] fTicks = [100.0f, 1000.0f, 10000.0f];
+    static immutable string[3] fLbls = ["100", "1k", "10k"];
+    foreach (i, f; fTicks) {
+      const float tx = x + (log(f / 20.0f) / log(1000.0f)) * w;
+      drawVLine(c, tx, y + 4, y + h - 14, RGBA(214, 200, 255, 16));
+      drawTxt(cropped, dirty, scale, fLbls[i], tx, y + h - 2.0f, 9.5f, colTextDim,
+              HorizontalAlignment.center, VerticalAlignment.baseline);
+    }
+
+    const int fk = getIntParam(Params.filterKind, FilterKind.LP24);
+    const float cutN = cast(float) getNormParam(Params.filterCutoff);
+    const float qN   = cast(float) getNormParam(Params.filterQ);
+    const float cutF = 24.0f * pow(800.0f, cutN);
+
+    enum int N = 96;
+    float[N] px, py, phY;
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      const float f = 20.0f * pow(1000.0f, t);
+      const float db = evalFilterMagDb(fk, f, cutF, qN);
+      const float deg = evalFilterPhaseDeg(fk, f, cutF, qN);
+      px[i] = x + t * w;
+      float yy = zeroY - (db / 24.0f) * (h * 0.42f);
+      if (yy < y + 6.0f) yy = y + 6.0f;
+      if (yy > y + h - 14.0f) yy = y + h - 14.0f;
+      py[i] = yy;
+      phY[i] = zeroY - (deg / 180.0f) * (h * 0.36f);
+    }
+
+    // Subtle KDR/EQ-inspired Phase Response trace floating gently behind the magnitude curve!
+    foreach (i; 1 .. N) {
+      if (fabs(phY[i] - phY[i - 1]) < h * 0.45f) {
+        drawThickLine(c, px[i - 1], phY[i - 1], px[i], phY[i], 1.1f, RGBA(130, 198, 255, 92));
+      }
+    }
+
+    c.beginPath();
+    c.moveTo(px[0], y + h - 14.0f);
+    foreach (i; 0 .. N) c.lineTo(px[i], py[i]);
+    c.lineTo(px[N - 1], y + h - 14.0f);
+    c.closePath();
+    c.fillStyle = RGBA(colPurple.r, colPurple.g, colPurple.b, 26);
+    c.fill();
+    foreach (i; 1 .. N) {
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 4.6f, RGBA(colPurple.r, colPurple.g, colPurple.b, 32));
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.7f, colPurple);
+    }
+    const float nx = x + (log(cutF / 20.0f) / log(1000.0f)) * w;
+    float ny = zeroY - (evalFilterMagDb(fk, cutF, cutF, qN) / 24.0f) * (h * 0.42f);
+    if (ny < y + 8.0f) ny = y + 8.0f;
+    if (ny > y + h - 16.0f) ny = y + h - 16.0f;
+    fillCircle(c, nx, ny, 9.0f, RGBA(colPurple.r, colPurple.g, colPurple.b, 42));
+    fillCircle(c, nx, ny, 4.5f, colPurple);
+    strokeCircle(c, nx, ny, 5.5f, colTextBright, 1.1f);
+  }
+
+  /// Frameless wide 3-Envelope layered purple ADSR curve floating directly on the frosted glass!
+  private void drawFramelessEnvCurve(ref Canvas c, float x, float y, float w, float h) {
+    const float pL = x + 6.0f, uw = w - 12.0f, topY = y + 10.0f, botY = y + h - 8.0f, uh = botY - topY;
+    drawHLine(c, x, x + w, botY, RGBA(214, 200, 255, 22));
+
+    void oneEnv(float aN, float dN, float sN, float rN, bool pri) {
+      const float xA = pL + (0.04f + aN * 0.26f) * uw;
+      const float xD = xA + (0.04f + dN * 0.26f) * uw;
+      const float xS = xD + 0.16f * uw;
+      const float xR = xS + (0.04f + rN * 0.24f) * uw;
+      const float yS = botY - sN * uh;
+      enum int SEG = 20;
+      enum int TOT = SEG * 3 + 2;
+      float[TOT] ex, ey;
+      int idx = 0;
+      foreach (i; 0 .. SEG) {
+        const float t = cast(float) i / cast(float) SEG;
+        ex[idx] = pL + (xA - pL) * t;
+        ey[idx] = botY - (1.0f - pow(1.0f - t, 1.85f)) * uh; idx++;
+      }
+      foreach (i; 0 .. SEG) {
+        const float t = cast(float) i / cast(float) SEG;
+        ex[idx] = xA + (xD - xA) * t;
+        ey[idx] = yS + (topY - yS) * exp(-t * 3.1f); idx++;
+      }
+      ex[idx] = xD; ey[idx] = yS; idx++;
+      ex[idx] = xS; ey[idx] = yS; idx++;
+      foreach (i; 1 .. SEG + 1) {
+        const float t = cast(float) i / cast(float) SEG;
+        ex[idx] = xS + (xR - xS) * t;
+        ey[idx] = botY - (botY - yS) * exp(-t * 3.1f); idx++;
+      }
+      if (pri) {
+        c.beginPath();
+        c.moveTo(pL, botY);
+        foreach (k; 0 .. idx) c.lineTo(ex[k], ey[k]);
+        c.lineTo(xR, botY);
+        c.closePath();
+        c.fillStyle = RGBA(colPurple.r, colPurple.g, colPurple.b, 28);
+        c.fill();
+        foreach (k; 1 .. idx) {
+          drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 4.8f, RGBA(colPurple.r, colPurple.g, colPurple.b, 34));
+          drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 1.8f, colPurple);
+        }
+        float[4] nx = [xA, xD, xS, xR];
+        float[4] ny = [topY, yS, yS, botY];
+        foreach (n; 0 .. 4) {
+          fillCircle(c, nx[n], ny[n], 8.0f, RGBA(colPurple.r, colPurple.g, colPurple.b, 36));
+          fillCircle(c, nx[n], ny[n], 4.0f, colPurple);
+          strokeCircle(c, nx[n], ny[n], 5.0f, colTextBright, 1.0f);
+        }
+      } else {
+        foreach (k; 1 .. idx) drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 1.0f, RGBA(colPurpleSoft.r, colPurpleSoft.g, colPurpleSoft.b, 62));
+      }
+    }
+    const float aA = cast(float) getNormParam(Params.ampAttack), aD = cast(float) getNormParam(Params.ampDecay);
+    const float aS = cast(float) getNormParam(Params.ampSustain), aR = cast(float) getNormParam(Params.ampRelease);
+    const float fA = cast(float) getNormParam(Params.filterAttack), fD = cast(float) getNormParam(Params.filterDecay);
+    const float fS = cast(float) getNormParam(Params.filterSustain), fR = cast(float) getNormParam(Params.filterRelease);
+    const float mA = cast(float) getNormParam(Params.menvAttack), mD = cast(float) getNormParam(Params.menvDecay);
+    if (_envSub != EnvSub.amp) oneEnv(aA, aD, aS, aR, false);
+    if (_envSub != EnvSub.filter) oneEnv(fA, fD, fS, fR, false);
+    if (_envSub != EnvSub.mod) oneEnv(mA, mD, 0.0f, 0.05f, false);
+    if (_envSub == EnvSub.amp) oneEnv(aA, aD, aS, aR, true);
+    else if (_envSub == EnvSub.filter) oneEnv(fA, fD, fS, fR, true);
+    else oneEnv(mA, mD, 0.0f, 0.05f, true);
+  }
+
+  /// Frameless wide purple LFO wave floating directly on the frosted glass!
+  private void drawFramelessLfoCurve(ref Canvas c, float x, float y, float w, float h, int wf, float amt, float spd) const {
+    const float midY = y + h * 0.5f, ampY = h * 0.38f * (0.35f + 0.65f * amt);
+    drawHLine(c, x, x + w, midY, RGBA(214, 200, 255, 22));
+    enum int N = 96;
+    float[N] px, py;
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      px[i] = x + t * w;
+      py[i] = midY - sampleWaveform(wf, t * 2.0f, 0.5f) * ampY;
+    }
+    c.beginPath();
+    c.moveTo(px[0], midY);
+    foreach (i; 0 .. N) c.lineTo(px[i], py[i]);
+    c.lineTo(px[N - 1], midY);
+    c.closePath();
+    c.fillStyle = RGBA(colPurple.r, colPurple.g, colPurple.b, 26);
+    c.fill();
+    foreach (i; 1 .. N) {
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 4.6f, RGBA(colPurple.r, colPurple.g, colPurple.b, 32));
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.7f, colPurple);
+    }
+    double ph = _animTime * cast(double) spd * 0.45;
+    ph -= cast(int) ph;
+    const float cx = x + cast(float) ph * w;
+    const float cy = midY - sampleWaveform(wf, cast(float) ph * 2.0f, 0.5f) * ampY;
+    drawVLine(c, cx, y + 6, y + h - 6, RGBA(colPurple.r, colPurple.g, colPurple.b, 65));
+    fillCircle(c, cx, cy, 8.0f, RGBA(colPurple.r, colPurple.g, colPurple.b, 38));
+    fillCircle(c, cx, cy, 4.0f, colTextBright);
+  }
+
+  // ===========================================================================
+  // 2S. Persistent Right-Side Frosted-Glass Spectrogram (~6x Meter Width!)
+  // ===========================================================================
+
+  private void drawHarmorSpectrogram(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    // Sleek dark obsidian recessed well right next to the Stereo Peak Meter!
+    pathRoundedRect(c, SPEC_X, SPEC_Y, SPEC_W, SPEC_H, 12.0f);
+    c.fillStyle = RGBA(7, 9, 16, 225);
+    c.fill();
+
+    const float pad = 2.0f;
+    const float ix = SPEC_X + pad, iy = SPEC_Y + pad;
+    const float iw = SPEC_W - pad * 2.0f, ih = SPEC_H - pad * 2.0f;
+    const float colW = iw / cast(float) SPEC_COLS;
+    const float binH = ih / cast(float) SPEC_BINS;
+
+    // Render cool blue -> cyan -> purple -> pink spectrogram
+    foreach (ci; 0 .. SPEC_COLS) {
+      const int ringCol = (_specHead + ci) % SPEC_COLS;
+      const float cx = ix + cast(float) ci * colW;
+      const float ageFade = (ci < 8) ? (0.28f + 0.72f * (cast(float) ci / 8.0f)) : 1.0f;
+      foreach (b; 0 .. SPEC_BINS) {
+        const float v = _specGrid[ringCol][b];
+        if (v < 0.04f) continue;
+        const RGBA hc = harmorHeatColor(v, ageFade * 0.85f);
+        if (hc.a < 4) continue;
+        const float by = iy + ih - cast(float)(b + 1) * binH;
+        c.fillStyle = hc;
+        c.fillRect(cx, by, colW + 0.55f, binH + 0.55f);
+      }
+    }
+
+    // Apply dreamy frosted-glass diffusion veil right over the spectrogram so it glows like liquid plasma!
+    applyFrostedGlassBlur(cropped, dirty, scale, ix, iy, iw, ih);
+    pathRoundedRect(c, SPEC_X, SPEC_Y, SPEC_W, SPEC_H, 12.0f);
+    c.fillStyle = RGBA(14, 14, 26, 78);
+    c.fill();
+
+    // Subtle specular glass highlight along upper portion
+    pathRoundedRect(c, SPEC_X + 1, SPEC_Y + 1, SPEC_W - 2, SPEC_H * 0.28f, 11.0f);
+    c.fillStyle = RGBA(230, 222, 255, 11);
+    c.fill();
+
+    // Minimal log-frequency hairlines + quiet micro-labels ON TOP of the frosted glass (razor crisp!)
+    static immutable float[5] mFreqs = [100.0f, 400.0f, 1000.0f, 4000.0f, 12000.0f];
+    static immutable string[5] mLbls = ["100", "400", "1k", "4k", "12k"];
+    foreach (i, f; mFreqs) {
+      const float frac = log(f / 60.0f) / log(266.0f);
+      const float ly = iy + ih * (1.0f - frac);
+      drawHLine(c, ix, ix + iw, ly, RGBA(220, 212, 255, 22));
+      drawTxt(cropped, dirty, scale, mLbls[i], ix + 5.0f, ly - 2.0f, 9.5f, RGBA(198, 196, 226, 155),
+              HorizontalAlignment.left, VerticalAlignment.baseline);
+    }
+
+    drawGlassPanel(c, SPEC_X, SPEC_Y, SPEC_W, SPEC_H, RGBA(0, 0, 0, 0), RGBA(224, 214, 255, 52), 12.0f);
+  }
+
+  /// Cool Cyber-Aurora FL Harmor spectrogram palette (deep blue -> electric cyan -> luminous purple -> neon pink).
+  private static RGBA harmorHeatColor(float v, float alphaMul) pure @nogc nothrow @safe {
+    if (v <= 0.04f) return RGBA(0, 0, 0, 0);
+    if (v > 1.0f) v = 1.0f;
+    float r, g, b, a;
+    if (v < 0.30f) {
+      // Deep obsidian-sapphire -> vivid cobalt blue
+      const float k = (v - 0.04f) / 0.26f;
+      r = 16.0f + k * (26.0f - 16.0f);
+      g = 24.0f + k * (76.0f - 24.0f);
+      b = 84.0f + k * (218.0f - 84.0f);
+      a = 45.0f + k * 145.0f;
+    } else if (v < 0.58f) {
+      // Cobalt blue -> electric cyan
+      const float k = (v - 0.30f) / 0.28f;
+      r = 26.0f + k * (52.0f - 26.0f);
+      g = 76.0f + k * (212.0f - 76.0f);
+      b = 218.0f + k * (255.0f - 218.0f);
+      a = 190.0f + k * 50.0f;
+    } else if (v < 0.84f) {
+      // Electric cyan -> luminous amethyst purple
+      const float k = (v - 0.58f) / 0.26f;
+      r = 52.0f + k * (178.0f - 52.0f);
+      g = 212.0f + k * (104.0f - 212.0f);
+      b = 255.0f;
+      a = 240.0f + k * 15.0f;
+    } else {
+      // Amethyst purple -> radiant neon pink-lavender
+      const float k = (v - 0.84f) / 0.16f;
+      r = 178.0f + k * (255.0f - 178.0f);
+      g = 104.0f + k * (142.0f - 104.0f);
+      b = 255.0f + k * (238.0f - 255.0f);
+      a = 255.0f;
+    }
+    return RGBA(cast(ubyte) r, cast(ubyte) g, cast(ubyte) b, cast(ubyte)(a * alphaMul));
+  }
+
+  // ===========================================================================
+  // 2A. HERO STAGE: OSC — Full-Bleed Layered Unison Wavefield + Live Output
+  // ===========================================================================
+
+  private void drawHeroOscStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float midY = 278.0f;
+    const float ampY = 148.0f;
+
+    // Subtle horizontal zero-crossing axis
+    drawHLine(c, 0, BASE_WIDTH, midY, RGBA(180, 205, 245, 34));
+
+    // Faint ambient real-time stereo output oscilloscope ghost behind the oscillators
+    drawAmbientOutputScope(c, midY, ampY * 0.85f, RGBA(120, 185, 255, 36));
+
+    // Read OSC 1 + OSC 2 + SUB parameters
+    const int w1 = getIntParam(Params.osc1Waveform, Waveform.saw);
+    const int uni = getIntParam(Params.osc1Unison, 1);
+    const float det = cast(float) getNormParam(Params.osc1Det);
+    const float fm  = cast(float) getNormParam(Params.osc1FM);
+    const float pw1 = 0.08f + 0.84f * cast(float) getNormParam(Params.oscPulseWidth);
+
+    const int w2 = getIntParam(Params.osc2Waveform, Waveform.pulse);
+    const float mix = cast(float) getNormParam(Params.oscMix);
+    const bool sync2 = getBoolParam(Params.osc2Sync, false);
+    const bool ring2 = getBoolParam(Params.osc2Ring, false);
+    const int pitch2 = getIntParam(Params.osc2Pitch, 0);
+
+    const int wSub = getIntParam(Params.oscSubWaveform, Waveform.sine);
+    const float subMix = cast(float) getNormParam(Params.oscSubVol);
+
+    const bool osc1Focus = (_oscSub == OscSub.osc1);
+    const bool osc2Focus = (_oscSub == OscSub.osc2);
+    const bool subFocus  = (_oscSub == OscSub.sub);
+
+    // ---- Background Layer: SUB Wave (Violet, 1 cycle, gentle presence) ----
+    if (subMix > 0.01f || subFocus) {
+      drawHeroWaveLayer(c, midY, ampY * (subFocus ? 0.85f : 0.48f), 1.0f, 0.0f,
+                        wSub, 0.5f, 0.0f, false, false, colViolet,
+                        subFocus ? 1.0f : 0.28f, subFocus);
+    }
+
+    // ---- Mid Layer: OSC 2 Wave (Coral, pitch ratio reflected) ----
+    const float ratio2 = pow(2.0f, cast(float) pitch2 / 12.0f);
+    float cycles2 = 2.0f * ratio2;
+    if (cycles2 < 0.75f) cycles2 = 0.75f;
+    if (cycles2 > 6.0f) cycles2 = 6.0f;
+    drawHeroWaveLayer(c, midY, ampY * (osc2Focus ? 0.92f : (0.50f + 0.35f * mix)),
+                      cycles2, 0.14f, w2, 0.5f, 0.0f, sync2, ring2, colCoral,
+                      osc2Focus ? 1.0f : (0.24f + 0.36f * mix), osc2Focus);
+
+    // ---- Hero Layer: OSC 1 Unison Wavefield (Luminous Cyan Multi-Ribbon!) ----
+    const int voices = (uni > 1) ? ((uni > 9) ? 9 : uni) : 1;
+    const float o1Alpha = osc1Focus ? 1.0f : 0.35f;
+
+    // Fan out detuned unison ghost waves in depth!
+    if (voices > 1) {
+      foreach (v; 0 .. voices) {
+        const float rel = (cast(float) v / cast(float)(voices - 1)) * 2.0f - 1.0f; // -1..+1
+        if (fabs(rel) < 0.01f) continue;
+        const float phaseOff = rel * (0.04f + det * 0.24f) + cast(float)(_animTime * 0.10 * rel);
+        const float yShift = rel * det * 14.0f;
+        const float distFade = 1.0f - fabs(rel) * 0.55f;
+        drawHeroWaveLayer(c, midY + yShift, ampY * (0.86f - fabs(rel) * 0.12f),
+                          2.0f, phaseOff, w1, pw1, fm, false, false,
+                          RGBA(76, 192, 255, 255), o1Alpha * distFade * 0.36f, false);
+      }
+    }
+
+    // Center hero OSC 1 trace with soft translucent gradient curtain + crisp glowing core!
+    drawHeroWaveLayer(c, midY, ampY * 0.92f, 2.0f, 0.0f, w1, pw1, fm, false, false,
+                      colCyan, o1Alpha, osc1Focus);
+
+    // Minimal floating phase / cycle ruler labels along the top of the stage (no boxes!)
+    static immutable string[5] phLabels = ["0", "π/2", "π", "3π/2", "2π"];
+    foreach (i; 0 .. 5) {
+      const float lx = 72.0f + cast(float) i * 234.0f;
+      drawTxt(cropped, dirty, scale, phLabels[i], lx, 66.0f, 10.5f, colTextDim,
+              HorizontalAlignment.center, VerticalAlignment.baseline);
+    }
+
+    // Whisper-minimal floating stage readout (upper-left, pure typography — zero boxes!)
+    char[64] infoBuf;
+    int infN = 0;
+    if (osc1Focus) {
+      infN = snprintf(infoBuf.ptr, infoBuf.length, "OSC 1  ·  %s  ·  %d× UNISON",
+                      waveformLabel(w1).ptr, uni);
+    } else if (osc2Focus) {
+      infN = snprintf(infoBuf.ptr, infoBuf.length, "OSC 2  ·  %s  ·  %+d ST%s%s",
+                      waveformLabel(w2).ptr, pitch2,
+                      sync2 ? "  ·  SYNC".ptr : "".ptr,
+                      ring2 ? "  ·  RING".ptr : "".ptr);
+    } else {
+      infN = snprintf(infoBuf.ptr, infoBuf.length, "SUB  ·  %s  ·  %.0f%%",
+                      waveformLabel(wSub).ptr, cast(double)(subMix * 100.0f));
+    }
+    if (infN > 0) {
+      drawTxt(cropped, dirty, scale, infoBuf[0 .. infN], 24.0f, 88.0f, 11.5f, colTextMuted,
+              HorizontalAlignment.left, VerticalAlignment.baseline);
+    }
+  }
+
+  private void drawHeroWaveLayer(
+      ref Canvas c, float midY, float ampY, float cycles, float phaseOff,
+      int wf, float pw, float fm, bool syncOn, bool ringOn,
+      RGBA col, float intensity, bool drawCurtain) const {
+    enum int N = 220;
+    float[N] px;
+    float[N] py;
+
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      float ph = t * cycles + phaseOff;
+      if (syncOn) ph = (t * 2.0f - cast(int)(t * 2.0f)) * 1.45f + phaseOff;
+      if (fm > 0.005f) ph += sin(t * 2.0f * PI_F * 2.0f) * fm * 0.55f;
+      float v = sampleWaveform(wf, ph, pw);
+      if (ringOn) v *= sin(t * 2.0f * PI_F * 2.0f);
+      px[i] = t * cast(float) BASE_WIDTH;
+      py[i] = midY - v * ampY;
+    }
+
+    if (drawCurtain) {
+      // Multi-slice translucent gradient curtain from waveform to centerline
+      c.beginPath();
+      c.moveTo(px[0], midY);
+      foreach (i; 0 .. N) c.lineTo(px[i], py[i]);
+      c.lineTo(px[N - 1], midY);
+      c.closePath();
+      c.fillStyle = RGBA(col.r, col.g, col.b, cast(ubyte)(26.0f * intensity));
+      c.fill();
+
+      // Wide atmospheric halo
+      foreach (i; 1 .. N) {
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 8.0f,
+                      RGBA(col.r, col.g, col.b, cast(ubyte)(22.0f * intensity)));
+      }
+      // Mid bloom
+      foreach (i; 1 .. N) {
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 3.8f,
+                      RGBA(col.r, col.g, col.b, cast(ubyte)(58.0f * intensity)));
+      }
+    }
+
+    // Crisp luminous core trace
+    const float w = drawCurtain ? 1.9f : 1.15f;
+    const ubyte a = cast(ubyte)(240.0f * intensity);
+    foreach (i; 1 .. N) {
+      drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], w, RGBA(col.r, col.g, col.b, a));
+    }
+  }
+
+  // ===========================================================================
+  // 2B. HERO STAGE: FILTER — Full-Bleed 20Hz..20kHz Log Response + Draggable Node
+  // ===========================================================================
+
+  private void drawHeroFilterStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float gTop = 78.0f;
+    const float gBot = 540.0f;
+    const float gH = gBot - gTop;
+    const float zeroY = gTop + gH * 0.42f; // 0 dB reference line
+
+    // Log frequency grid lines & minimal labels (identical aesthetic to KDR/EQ!)
+    static immutable float[9] freqs = [30, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+    static immutable string[9] fLbls = ["30", "50", "100", "200", "500", "1k", "2k", "5k", "10k"];
+    foreach (i, f; freqs) {
+      const float fx = filterFreqToX(f);
+      drawVLine(c, fx, 54.0f, KB_Y, RGBA(38, 48, 72, 110));
+      drawTxt(cropped, dirty, scale, fLbls[i], fx, 66.0f, 10.5f, colTextDim,
+              HorizontalAlignment.center, VerticalAlignment.baseline);
+    }
+    drawHLine(c, 0, BASE_WIDTH, zeroY, RGBA(180, 205, 245, 42));
+
+    // Faint live output scope floating behind the filter response
+    drawAmbientOutputScope(c, zeroY + 45.0f, 95.0f, RGBA(100, 175, 255, 28));
+
+    const int fKind = getIntParam(Params.filterKind, FilterKind.LP24);
+    const float cutoffN = cast(float) getNormParam(Params.filterCutoff);
+    const float resoN   = cast(float) getNormParam(Params.filterQ);
+    const float envAmt  = cast(float) getNormParam(Params.filterEnvAmount) * 2.0f - 1.0f;
+    const float drive   = cast(float) getNormParam(Params.saturation);
+
+    const float cutFreq = 24.0f * pow(800.0f, cutoffN);
+    const float nodeX = filterFreqToX(cutFreq);
+
+    enum int N = 240;
+    float[N] fx;
+    float[N] fy;
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      const float freq = 20.0f * pow(1000.0f, t);
+      const float db = evalFilterMagDb(fKind, freq, cutFreq, resoN);
+      fx[i] = t * cast(float) BASE_WIDTH;
+      float y = zeroY - (db / 24.0f) * (gH * 0.48f);
+      if (y < gTop) y = gTop;
+      if (y > gBot) y = gBot;
+      fy[i] = y;
+    }
+
+    // Translucent warm purple curtain fill under filter curve
+    c.beginPath();
+    c.moveTo(fx[0], gBot);
+    foreach (i; 0 .. N) c.lineTo(fx[i], fy[i]);
+    c.lineTo(fx[N - 1], gBot);
+    c.closePath();
+    c.fillStyle = RGBA(colGold.r, colGold.g, colGold.b, 26);
+    c.fill();
+
+    // KDR/EQ-style subtle Phase Response trace floating gently behind the magnitude curve!
+    float prevPhY = zeroY;
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      const float freq = 20.0f * pow(1000.0f, t);
+      const float deg = evalFilterPhaseDeg(fKind, freq, cutFreq, resoN);
+      const float phY = zeroY - (deg / 180.0f) * (gH * 0.40f);
+      if (i > 0 && fabs(phY - prevPhY) < gH * 0.45f) {
+        drawThickLine(c, fx[i - 1], prevPhY, fx[i], phY, 1.3f, RGBA(130, 198, 255, 96));
+      }
+      prevPhY = phY;
+    }
+
+    // Envelope modulation range indicator ribbon around cutoff
+    if (fabs(envAmt) > 0.02f) {
+      float modN = cutoffN + envAmt * 0.35f;
+      if (modN < 0.0f) modN = 0.0f;
+      if (modN > 1.0f) modN = 1.0f;
+      const float modX = filterFreqToX(24.0f * pow(800.0f, modN));
+      const float peakY = zeroY - (evalFilterMagDb(fKind, cutFreq, cutFreq, resoN) / 24.0f) * (gH * 0.48f);
+      drawThickLine(c, nodeX, peakY, modX, peakY, 2.2f, RGBA(colCyan.r, colCyan.g, colCyan.b, 155));
+      fillCircle(c, modX, peakY, 4.0f, colCyan);
+    }
+
+    // Soft halo + crisp glowing amber response trace
+    foreach (i; 1 .. N) {
+      drawThickLine(c, fx[i - 1], fy[i - 1], fx[i], fy[i], 7.5f, RGBA(colGold.r, colGold.g, colGold.b, 24));
+      drawThickLine(c, fx[i - 1], fy[i - 1], fx[i], fy[i], 2.2f, colGold);
+    }
+
+    // Draggable Cutoff / Resonance Hero Node (just like KDR/EQ band nodes!)
+    float nodeY = zeroY - (evalFilterMagDb(fKind, cutFreq, cutFreq, resoN) / 24.0f) * (gH * 0.48f);
+    if (nodeY < gTop + 10.0f) nodeY = gTop + 10.0f;
+    if (nodeY > gBot - 10.0f) nodeY = gBot - 10.0f;
+    _fltNodeX = nodeX;
+    _fltNodeY = nodeY;
+
+    // Vertical subtle guide drop from node
+    drawVLine(c, nodeX, nodeY + 12.0f, gBot, RGBA(colGold.r, colGold.g, colGold.b, 55));
+    fillCircle(c, nodeX, nodeY, 22.0f, RGBA(colGold.r, colGold.g, colGold.b, 26));
+    fillCircle(c, nodeX, nodeY, 12.0f, RGBA(colGold.r, colGold.g, colGold.b, 52));
+    fillCircle(c, nodeX, nodeY, 7.5f, colGold);
+    strokeCircle(c, nodeX, nodeY, 9.0f, colTextBright, 1.5f);
+
+    // Minimal readout beside node
+    char[48] fBuf;
+    char[24] hzBuf;
+    const auto hzStr = fmtFreq(cutFreq, hzBuf);
+    const int fn = snprintf(fBuf.ptr, fBuf.length, "%s  ·  %.*s  ·  RESO %.0f%%  ·  DRIVE %.0f%%",
+                            filterLabel(fKind).ptr, cast(int) hzStr.length, hzStr.ptr,
+                            cast(double)(resoN * 100.0f), cast(double)(drive * 100.0f));
+    if (fn > 0) {
+      drawTxt(cropped, dirty, scale, fBuf[0 .. fn], 24.0f, 88.0f, 11.5f, colTextMuted,
+              HorizontalAlignment.left, VerticalAlignment.baseline);
+    }
+  }
+
+  // ===========================================================================
+  // 2C. HERO STAGE: ENV — Full-Bleed 3-Envelope Layered ADSR Stage (Draggable!)
+  // ===========================================================================
+
+  private void drawHeroEnvStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float padL = 72.0f;
+    const float padR = 84.0f;
+    const float topY = 104.0f;
+    const float botY = 468.0f;
+    const float uw = cast(float) BASE_WIDTH - padL - padR;
+    const float uh = botY - topY;
+
+    // Minimal time markers along top (same understated style as KDR/EQ frequency axis)
+    static immutable string[5] tLbls = ["ATK", "DEC", "SUSTAIN", "REL", "END"];
+    foreach (i; 0 .. 5) {
+      const float tx = padL + uw * (cast(float) i * 0.25f);
+      drawVLine(c, tx, 78.0f, botY + 12.0f, RGBA(38, 48, 72, 100));
+      drawTxt(cropped, dirty, scale, tLbls[i], tx, 66.0f, 10.5f, colTextDim,
+              HorizontalAlignment.center, VerticalAlignment.baseline);
+    }
+    drawHLine(c, padL, BASE_WIDTH - padR, botY, RGBA(180, 205, 245, 42));
+    drawHLine(c, padL, BASE_WIDTH - padR, topY, RGBA(180, 205, 245, 22));
+
+    void drawOneHeroEnv(float aN, float dN, float sN, float rN, RGBA col, bool primary) {
+      const float x0 = padL;
+      const float xA = x0 + (0.04f + aN * 0.26f) * uw;
+      const float xD = xA + (0.04f + dN * 0.26f) * uw;
+      const float xS = xD + 0.16f * uw;
+      const float xR = xS + (0.04f + rN * 0.24f) * uw;
+      const float yPeak = topY;
+      const float ySus = botY - sN * uh;
+
+      enum int SEG = 28;
+      enum int TOT = SEG * 3 + 2;
+      float[TOT] ex;
+      float[TOT] ey;
+      int idx = 0;
+
+      foreach (i; 0 .. SEG) {
+        const float t = cast(float) i / cast(float) SEG;
+        const float k = 1.0f - pow(1.0f - t, 1.85f);
+        ex[idx] = x0 + (xA - x0) * t;
+        ey[idx] = botY - k * uh;
+        idx++;
+      }
+      foreach (i; 0 .. SEG) {
+        const float t = cast(float) i / cast(float) SEG;
+        const float k = exp(-t * 3.1f);
+        ex[idx] = xA + (xD - xA) * t;
+        ey[idx] = ySus + (yPeak - ySus) * k;
+        idx++;
+      }
+      ex[idx] = xD; ey[idx] = ySus; idx++;
+      ex[idx] = xS; ey[idx] = ySus; idx++;
+      foreach (i; 1 .. SEG + 1) {
+        const float t = cast(float) i / cast(float) SEG;
+        const float k = exp(-t * 3.1f);
+        ex[idx] = xS + (xR - xS) * t;
+        ey[idx] = botY - (botY - ySus) * k;
+        idx++;
+      }
+
+      if (primary) {
+        // Store draggable node coordinates for hit-testing!
+        _envNodeX = [xA, xD, xS, xR];
+        _envNodeY = [yPeak, ySus, ySus, botY];
+
+        // Silky translucent gradient curtain fill
+        c.beginPath();
+        c.moveTo(x0, botY);
+        foreach (k; 0 .. idx) c.lineTo(ex[k], ey[k]);
+        c.lineTo(xR, botY);
+        c.closePath();
+        c.fillStyle = RGBA(col.r, col.g, col.b, 30);
+        c.fill();
+
+        // Atmospheric glow + crisp luminous curve
+        foreach (k; 1 .. idx) {
+          drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 8.5f, RGBA(col.r, col.g, col.b, 24));
+          drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 3.8f, RGBA(col.r, col.g, col.b, 62));
+          drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 2.2f, col);
+        }
+
+        // Glowing draggable A / D / S / R nodes
+        foreach (n; 0 .. 4) {
+          drawVLine(c, _envNodeX[n], _envNodeY[n] + 10.0f, botY, RGBA(col.r, col.g, col.b, 42));
+          fillCircle(c, _envNodeX[n], _envNodeY[n], 16.0f, RGBA(col.r, col.g, col.b, 28));
+          fillCircle(c, _envNodeX[n], _envNodeY[n], 6.5f, col);
+          strokeCircle(c, _envNodeX[n], _envNodeY[n], 8.0f, colTextBright, 1.4f);
+        }
+      } else {
+        // Subtle ghost trace for non-selected envelopes
+        foreach (k; 1 .. idx) {
+          drawThickLine(c, ex[k - 1], ey[k - 1], ex[k], ey[k], 1.4f, RGBA(col.r, col.g, col.b, 68));
+        }
+      }
+    }
+
+    const float aA = cast(float) getNormParam(Params.ampAttack);
+    const float aD = cast(float) getNormParam(Params.ampDecay);
+    const float aS = cast(float) getNormParam(Params.ampSustain);
+    const float aR = cast(float) getNormParam(Params.ampRelease);
+
+    const float fA = cast(float) getNormParam(Params.filterAttack);
+    const float fD = cast(float) getNormParam(Params.filterDecay);
+    const float fS = cast(float) getNormParam(Params.filterSustain);
+    const float fR = cast(float) getNormParam(Params.filterRelease);
+
+    const float mA = cast(float) getNormParam(Params.menvAttack);
+    const float mD = cast(float) getNormParam(Params.menvDecay);
+
+    // Non-selected envelopes first as translucent ghosts
+    if (_envSub != EnvSub.amp)    drawOneHeroEnv(aA, aD, aS, aR, colCyan, false);
+    if (_envSub != EnvSub.filter) drawOneHeroEnv(fA, fD, fS, fR, colGold, false);
+    if (_envSub != EnvSub.mod)    drawOneHeroEnv(mA, mD, 0.0f, 0.05f, colViolet, false);
+
+    // Selected hero envelope on top!
+    if (_envSub == EnvSub.amp)         drawOneHeroEnv(aA, aD, aS, aR, colCyan, true);
+    else if (_envSub == EnvSub.filter) drawOneHeroEnv(fA, fD, fS, fR, colGold, true);
+    else                               drawOneHeroEnv(mA, mD, 0.0f, 0.05f, colViolet, true);
+
+    const string envTitle = (_envSub == EnvSub.amp) ? "AMP ENVELOPE  ·  DRAG NODES TO SHAPE"
+      : ((_envSub == EnvSub.filter) ? "FILTER ENVELOPE  ·  DRAG NODES TO SHAPE"
+         : "MOD ENVELOPE  ·  DRAG NODES TO SHAPE");
+    drawTxt(cropped, dirty, scale, envTitle, 24.0f, 88.0f, 11.5f, colTextMuted,
+            HorizontalAlignment.left, VerticalAlignment.baseline);
+  }
+
+  // ===========================================================================
+  // 2D. HERO STAGE: LFO — Full-Bleed Dual LFO Motion Stage
+  // ===========================================================================
+
+  private void drawHeroLfoStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float midY = 278.0f;
+    const float ampY = 140.0f;
+    drawHLine(c, 0, BASE_WIDTH, midY, RGBA(180, 205, 245, 36));
+
+    const int w1 = getIntParam(Params.lfo1Wave, Waveform.sine);
+    const int d1 = getIntParam(Params.lfo1Dest, 2);
+    const float amt1 = cast(float) getNormParam(Params.lfo1Amount);
+    const float spd1 = 0.25f + 2.5f * cast(float) getNormParam(Params.lfo1Speed);
+
+    const int w2 = getIntParam(Params.lfo2Wave, Waveform.saw);
+    const int d2 = getIntParam(Params.lfo2Dest, 6);
+    const float amt2 = cast(float) getNormParam(Params.lfo2Amount);
+    const float spd2 = 0.25f + 2.5f * cast(float) getNormParam(Params.lfo2Speed);
+
+    const bool l1Focus = (_lfoSub == 0);
+    drawHeroLfoWave(c, midY, ampY, w2, amt2, spd2, colViolet, !l1Focus);
+    drawHeroLfoWave(c, midY, ampY, w1, amt1, spd1, colEmerald, l1Focus);
+
+    char[64] lBuf;
+    const int ln = l1Focus
+      ? snprintf(lBuf.ptr, lBuf.length, "LFO 1  ·  %s  →  %s  ·  DEPTH %.0f%%",
+                 waveformLabel(w1).ptr, lfoDestLabel(d1).ptr, cast(double)(amt1 * 100.0f))
+      : snprintf(lBuf.ptr, lBuf.length, "LFO 2  ·  %s  →  %s  ·  DEPTH %.0f%%",
+                 waveformLabel(w2).ptr, lfoDestLabel(d2).ptr, cast(double)(amt2 * 100.0f));
+    if (ln > 0) {
+      drawTxt(cropped, dirty, scale, lBuf[0 .. ln], 24.0f, 88.0f, 11.5f, colTextMuted,
+              HorizontalAlignment.left, VerticalAlignment.baseline);
+    }
+  }
+
+  private void drawHeroLfoWave(
+      ref Canvas c, float midY, float ampY, int wf, float amt, float spd,
+      RGBA col, bool primary) const {
+    const float effAmp = ampY * (0.28f + 0.72f * amt);
+    enum int N = 220;
+    float[N] px;
+    float[N] py;
+    foreach (i; 0 .. N) {
+      const float t = cast(float) i / cast(float)(N - 1);
+      px[i] = t * cast(float) BASE_WIDTH;
+      py[i] = midY - sampleWaveform(wf, t * 2.0f, 0.5f) * effAmp;
+    }
+
+    if (primary) {
+      c.beginPath();
+      c.moveTo(px[0], midY);
+      foreach (i; 0 .. N) c.lineTo(px[i], py[i]);
+      c.lineTo(px[N - 1], midY);
+      c.closePath();
+      c.fillStyle = RGBA(col.r, col.g, col.b, 26);
+      c.fill();
+      foreach (i; 1 .. N) {
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 7.5f, RGBA(col.r, col.g, col.b, 24));
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 2.2f, col);
+      }
+      // Animated glowing phase playhead orb!
+      double ph = _animTime * cast(double) spd * 0.45;
+      ph -= cast(int) ph;
+      const float curX = cast(float) ph * cast(float) BASE_WIDTH;
+      const float curY = midY - sampleWaveform(wf, cast(float) ph * 2.0f, 0.5f) * effAmp;
+      drawVLine(c, curX, 64.0f, 480.0f, RGBA(col.r, col.g, col.b, 55));
+      fillCircle(c, curX, curY, 16.0f, RGBA(col.r, col.g, col.b, 32));
+      fillCircle(c, curX, curY, 6.5f, col);
+      strokeCircle(c, curX, curY, 8.0f, colTextBright, 1.4f);
+    } else {
+      foreach (i; 1 .. N) {
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.3f, RGBA(col.r, col.g, col.b, 65));
+      }
+    }
+  }
+
+  // ===========================================================================
+  // 2E. HERO STAGE: FX — Full-Bleed Stereo Output Oscilloscope + Goniometer
+  // ===========================================================================
+
+  private void drawHeroFxStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float midY = 278.0f;
+    drawHLine(c, 0, BASE_WIDTH, midY, RGBA(180, 205, 245, 32));
+
+    // Centered subtle vector stereo goniometer ring
+    const float gCx = BASE_WIDTH * 0.5f;
+    const float gCy = 278.0f;
+    const float gR  = 168.0f;
+    strokeCircle(c, gCx, gCy, gR, RGBA(160, 185, 225, 26), 1.0f);
+    strokeCircle(c, gCx, gCy, gR * 0.55f, RGBA(160, 185, 225, 18), 1.0f);
+    drawThickLine(c, gCx - gR * 0.72f, gCy - gR * 0.72f, gCx + gR * 0.72f, gCy + gR * 0.72f, 1.0f, RGBA(160, 185, 225, 20));
+    drawThickLine(c, gCx + gR * 0.72f, gCy - gR * 0.72f, gCx - gR * 0.72f, gCy + gR * 0.72f, 1.0f, RGBA(160, 185, 225, 20));
+
+    // Live full-bleed stereo output oscilloscope!
+    drawAmbientOutputScope(c, midY, 150.0f, colCyan, true);
+
+    static immutable string[4] fxTitles = [
+      "FX  ·  CHORUS / FLANGER", "FX  ·  STEREO DELAY", "FX  ·  MULTI-EFFECT", "FX  ·  TONE / EQ"
+    ];
+    drawTxt(cropped, dirty, scale, fxTitles[_fxSub], 24.0f, 88.0f, 11.5f, colTextMuted,
+            HorizontalAlignment.left, VerticalAlignment.baseline);
+  }
+
+  /// Draws the live stereo output ring buffer across the entire width (either subtle ambient or bright hero).
+  private void drawAmbientOutputScope(ref Canvas c, float midY, float ampY, RGBA col, bool hero = false) const {
+    enum int N = 256;
+    float[N] sx;
+    float[N] sy;
+    bool hasSig = false;
+    if (_client !is null) {
+      const int st = _client.scopeWriteIdx;
+      foreach (i; 0 .. N) {
+        float v = _client.scopeRing[(st + i) & (Synth2Client.SCOPE_LEN - 1)];
+        if (fabs(v) > 1e-4f) hasSig = true;
+        if (v < -1.1f) v = -1.1f;
+        if (v >  1.1f) v =  1.1f;
+        sx[i] = cast(float) i / cast(float)(N - 1) * cast(float) BASE_WIDTH;
+        sy[i] = midY - v * ampY;
+      }
+    }
+    if (!hasSig) {
+      foreach (i; 0 .. N) {
+        const float t = cast(float) i / cast(float)(N - 1);
+        const float env = sin(t * PI_F);
+        const float v = 0.24f * sin(t * 6.0f * PI_F + cast(float)(_animTime * 1.4)) * env;
+        sx[i] = t * cast(float) BASE_WIDTH;
+        sy[i] = midY - v * ampY;
+      }
+    }
+    if (hero) {
+      c.beginPath();
+      c.moveTo(sx[0], midY);
+      foreach (i; 0 .. N) c.lineTo(sx[i], sy[i]);
+      c.lineTo(sx[N - 1], midY);
+      c.closePath();
+      c.fillStyle = RGBA(col.r, col.g, col.b, 26);
+      c.fill();
+      foreach (i; 1 .. N) {
+        drawThickLine(c, sx[i - 1], sy[i - 1], sx[i], sy[i], 6.5f, RGBA(col.r, col.g, col.b, 24));
+        drawThickLine(c, sx[i - 1], sy[i - 1], sx[i], sy[i], 2.0f, col);
+      }
+    } else {
+      foreach (i; 1 .. N) {
+        drawThickLine(c, sx[i - 1], sy[i - 1], sx[i], sy[i], 1.2f, col);
+      }
+    }
+  }
+
+  // ===========================================================================
+  // 3. Chrome-Style Attached Top Tab Bar (`KDR/SYNTH2` + Connected Tabs + Master)
+  // ===========================================================================
+
+  private void drawTopDock(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float barH = 44.0f;
+    const float cy = 22.0f;
+    const float py = 10.0f, ph = 24.0f;
+    const RGBA sepCol = RGBA(200, 220, 255, 22);
+    const RGBA seamCol = RGBA(214, 228, 255, 52);
+
+    // Full-width dark obsidian header rail (`y = 0 .. 44`)
+    fillBox(c, 0, 0, BASE_WIDTH, barH, RGBA(7, 9, 14, 245));
+
+    // FORCED SQUARE signature display wordmark (zero decorative dots!)
+    if (_logoFont !is null) {
+      const float lPx = snapF(14.5f * scale);
+      const float lx = snapF(14.0f * scale - cast(float) dirty.min.x);
+      const float ly = snapF(cy * scale - cast(float) dirty.min.y);
+      cropped.fillText(_logoFont, "KDR/SYNTH2", lPx, 0.35f * scale, colTextBright,
+                       lx, ly, HorizontalAlignment.left, VerticalAlignment.center);
+    }
+
+    // 6 Chrome-Style Attached Tabs (`MAIN | OSC | FILTER | ENV | LFO | FX`)
+    static immutable string[6] stNames = ["MAIN", "OSC", "FILTER", "ENV", "LFO", "FX"];
+    static immutable RGBA[6] stCols = [colCyan, colCyan, colGold, colCyan, colEmerald, colViolet];
+    const float tabStartX = 148.0f;
+    const float tabW = 73.0f;
+    const float tabGap = 3.0f;
+    const int actIdx = cast(int) _stage;
+    const float actX = tabStartX + cast(float) actIdx * (tabW + tabGap);
+
+    // Bottom seam line along y=44 that BREAKS cleanly right beneath the active Chrome tab!
+    drawHLine(c, 0, actX, barH, seamCol);
+    drawHLine(c, actX + tabW, BASE_WIDTH, barH, seamCol);
+
+    foreach (i; 0 .. 6) {
+      const float bx = tabStartX + cast(float) i * (tabW + tabGap);
+      const bool act = (i == actIdx);
+      if (act) {
+        // Chrome-style attached tab: rounded top corners, open bottom merging into stage below!
+        const float ty = 7.0f, th = barH - ty + 2.0f, r = 9.0f;
+        const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+        const float bw = physBorder(sc);
+
+        // Fill tab body with exact stage root color so it fuses seamlessly with the view!
+        c.beginPath();
+        c.moveTo(bx, barH + 2.0f);
+        c.lineTo(bx, ty + r);
+        enum int COR = 6;
+        foreach (k; 0 .. COR + 1) {
+          const float a = PI_F + 0.5f * PI_F * (cast(float) k / cast(float) COR);
+          c.lineTo((bx + r) + cos(a) * r, (ty + r) + sin(a) * r);
+        }
+        foreach (k; 0 .. COR + 1) {
+          const float a = 1.5f * PI_F + 0.5f * PI_F * (cast(float) k / cast(float) COR);
+          c.lineTo((bx + tabW - r) + cos(a) * r, (ty + r) + sin(a) * r);
+        }
+        c.lineTo(bx + tabW, barH + 2.0f);
+        c.closePath();
+        c.fillStyle = colBgRoot;
+        c.fill();
+
+        // Subtle glass top sheen inside active tab
+        c.fillStyle = RGBA(220, 234, 255, 10);
+        c.fillRect(bx + 2, ty + 1, tabW - 4, 14);
+
+        // Open-bottom border (top + left + right + top corners ONLY!)
+        drawThickLine(c, bx + r, ty + bw * 0.5f, bx + tabW - r, ty + bw * 0.5f, bw, seamCol);
+        drawThickLine(c, bx + bw * 0.5f, ty + r, bx + bw * 0.5f, barH + 0.5f, bw, seamCol);
+        drawThickLine(c, bx + tabW - bw * 0.5f, ty + r, bx + tabW - bw * 0.5f, barH + 0.5f, bw, seamCol);
+        drawArc(c, bx + r, ty + r, r - bw * 0.5f, PI_F, 1.5f * PI_F, seamCol, bw);
+        drawArc(c, bx + tabW - r, ty + r, r - bw * 0.5f, 1.5f * PI_F, 2.0f * PI_F, seamCol, bw);
+
+        // Glowing colored top accent hairline on active tab
+        drawThickLine(c, bx + r + 2.0f, ty + 1.5f, bx + tabW - r - 2.0f, ty + 1.5f, 1.8f, stCols[i]);
+
+        fillCircle(c, bx + 13.0f, ty + 19.0f, 2.4f, stCols[i]);
+        drawTxtFit(cropped, dirty, scale, stNames[i], bx + 43.0f, ty + 19.0f, 48.0f, 10.5f,
+                   colTextBright, HorizontalAlignment.center);
+      } else {
+        drawHoverBtn(c, bx, py, tabW, ph, 8.0f);
+        fillCircle(c, bx + 13.0f, cy, 2.2f, colLedOff);
+        drawTxtFit(cropped, dirty, scale, stNames[i], bx + 43.0f, cy, 48.0f, 10.5f,
+                   colTextMuted, HorizontalAlignment.center);
+      }
+    }
+
+    drawVLine(c, 608, 12, barH - 10, sepCol);
+
+    // Compact Voice Mode dropdown (x=618..696)
+    const int vk = getIntParam(Params.voiceKind, 0);
+    const string vkStr = (vk == 2) ? "LEGATO" : ((vk == 1) ? "MONO" : "POLY");
+    drawSoftWell(c, 618, py, 78, ph, 9.0f);
+    fillCircle(c, 630, cy, 2.3f, (vk == 0) ? colCyan : colGold);
+    drawTxtFit(cropped, dirty, scale, vkStr, 663, cy, 50, 10.5f, colTextBright, HorizontalAlignment.center);
+
+    // Polyphony (x=702..776)
+    const int poly = getIntParam(Params.voicePoly, 16);
+    char[20] pBuf;
+    const int pn = snprintf(pBuf.ptr, pBuf.length, "VOICES %d", poly);
+    drawSoftWell(c, 702, py, 74, ph, 9.0f);
+    if (pn > 0) drawTxtFit(cropped, dirty, scale, pBuf[0 .. pn], 739, cy, 66, 10.5f, colTextMuted, HorizontalAlignment.center);
+
+    // Glide (x=782..864)
+    const float porta = getFloatParam(Params.voicePortament, 0.001f) - ParamBuilder.logBias;
+    char[20] gBuf;
+    const int gn = (porta < 0.002f)
+      ? snprintf(gBuf.ptr, gBuf.length, "GLIDE OFF")
+      : snprintf(gBuf.ptr, gBuf.length, "GLIDE %.0fms", cast(double)(porta * 1000.0f));
+    drawSoftWell(c, 782, py, 82, ph, 9.0f);
+    if (gn > 0) drawTxtFit(cropped, dirty, scale, gBuf[0 .. gn], 823, cy, 74, 10.5f,
+                           (porta >= 0.002f) ? colTextBright : colTextMuted, HorizontalAlignment.center);
+
+    // Master Gain (x=870..968)
+    const float mGain = getFloatParam(Params.ampGain, 0.0f);
+    char[20] mgBuf;
+    const int mgn = snprintf(mgBuf.ptr, mgBuf.length, "OUT %+.1f dB", cast(double) mGain);
+    drawSoftWell(c, 870, py, 98, ph, 9.0f);
+    if (mgn > 0) drawTxtFit(cropped, dirty, scale, mgBuf[0 .. mgn], 919, cy, 88, 10.5f, colTextBright, HorizontalAlignment.center);
+
+    // Master Pan (x=974..1068)
+    const float mPan = getFloatParam(Params.eqPan, 0.0f);
+    char[20] mpBuf;
+    const int mpn = (fabs(mPan) < 0.02f)
+      ? snprintf(mpBuf.ptr, mpBuf.length, "PAN C")
+      : ((mPan < 0) ? snprintf(mpBuf.ptr, mpBuf.length, "PAN %.0fL", cast(double)(-mPan * 100.0f))
+                    : snprintf(mpBuf.ptr, mpBuf.length, "PAN %.0fR", cast(double)(mPan * 100.0f)));
+    drawSoftWell(c, 974, py, 94, ph, 9.0f);
+    if (mpn > 0) drawTxtFit(cropped, dirty, scale, mpBuf[0 .. mpn], 1021, cy, 82, 10.5f, colTextMuted, HorizontalAlignment.center);
+  }
+
+  // ===========================================================================
+  // 4. Single Floating Frosted-Glass Control HUD (Minimal — 4 to 5 Dials!)
+  // ===========================================================================
+
+  private void drawFloatingHud(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    drawCockpitGlassSurface(c, cropped, dirty, scale, HUD_X, HUD_Y, HUD_W, HUD_H, 16.0f);
+
+    // Subtle colored hairline accent along bottom of HUD (identical signature to KDR/EQ!)
+    const RGBA acc = stageAccent();
+    drawThickLine(c, HUD_X + 18.0f, HUD_Y + HUD_H - 1.5f, HUD_X + HUD_W - 18.0f, HUD_Y + HUD_H - 1.5f,
+                  1.5f, RGBA(acc.r, acc.g, acc.b, 180));
+
+    const float dialCy = HUD_Y + 46.0f;
+    const float dialR  = 18.5f;
+    char[24] buf;
+
+    final switch (_stage) {
+      case Stage.main: break;
+      case Stage.osc:
+        // Left sub-selector column (x = HUD_X + 14 .. HUD_X + 178)
+        static immutable string[3] oSubs = ["OSC 1", "OSC 2", "SUB"];
+        static immutable RGBA[3] oCols = [colCyan, colCoral, colViolet];
+        foreach (i; 0 .. 3) {
+          const float sx = HUD_X + 12.0f + cast(float) i * 54.0f;
+          const bool act = (_oscSub == cast(OscSub) i);
+          drawHoverBtn(c, sx, HUD_Y + 12.0f, 50.0f, 24.0f, 8.0f);
+          fillCircle(c, sx + 8.0f, HUD_Y + 24.0f, 2.2f, act ? oCols[i] : colLedOff);
+          drawTxtFit(cropped, dirty, scale, oSubs[i], sx + 30.0f, HUD_Y + 24.0f, 34.0f, 9.5f,
+                     act ? colTextBright : colTextMuted, HorizontalAlignment.center);
+        }
+        // Waveform dropdown directly beneath sub-selector
+        const int curWf = (_oscSub == OscSub.osc1) ? getIntParam(Params.osc1Waveform, 1)
+          : ((_oscSub == OscSub.osc2) ? getIntParam(Params.osc2Waveform, 2)
+             : getIntParam(Params.oscSubWaveform, 0));
+        drawSoftWell(c, HUD_X + 12.0f, HUD_Y + 46.0f, 158.0f, 26.0f, 9.0f);
+        drawTxtFit(cropped, dirty, scale, waveformLabel(curWf), HUD_X + 91.0f, HUD_Y + 59.0f, 132.0f,
+                   11.0f, colTextBright, HorizontalAlignment.center);
+
+        drawVLine(c, HUD_X + 182.0f, HUD_Y + 14.0f, HUD_Y + HUD_H - 14.0f, RGBA(200, 220, 255, 22));
+
+        // 5 minimal dials for active oscillator!
+        if (_oscSub == OscSub.osc1) {
+          drawDial(c, cropped, dirty, scale, HUD_X + 234, dialCy, dialR, getNormParam(Params.osc1Det), false, colCyan,
+                   "DETUNE", fmtPct(getFloatParam(Params.osc1Det, 0.0f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 324, dialCy, dialR, getNormParam(Params.osc1Unison), false, colCyan,
+                   "UNISON", fmtInt(getIntParam(Params.osc1Unison, 1), buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.osc1FM), false, colCyan,
+                   "FM", fmtFloat1(getFloatParam(Params.osc1FM, 0.0f), buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 504, dialCy, dialR, getNormParam(Params.oscPulseWidth), true, colCyan,
+                   "PW", fmtPct(getFloatParam(Params.oscPulseWidth, 0.5f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 594, dialCy, dialR, getNormParam(Params.oscMix), false, colCoral,
+                   "OSC MIX", fmtPct(getFloatParam(Params.oscMix, 0.35f) * 100.0f, buf));
+        } else if (_oscSub == OscSub.osc2) {
+          drawDial(c, cropped, dirty, scale, HUD_X + 234, dialCy, dialR, getNormParam(Params.osc2Pitch), true, colCoral,
+                   "PITCH", fmtSignedInt(getIntParam(Params.osc2Pitch, 0), "st", buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 324, dialCy, dialR, getNormParam(Params.osc2Fine), true, colCoral,
+                   "FINE", fmtSignedFloat(getFloatParam(Params.osc2Fine, 0.0f), "c", buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.oscMix), false, colCoral,
+                   "OSC MIX", fmtPct(getFloatParam(Params.oscMix, 0.35f) * 100.0f, buf));
+          // Compact SYNC / RING / TRK LED toggles on right!
+          const bool sy = getBoolParam(Params.osc2Sync, false);
+          const bool rg = getBoolParam(Params.osc2Ring, false);
+          const bool tk = getBoolParam(Params.osc2Track, true);
+          drawLedToggle(c, cropped, dirty, scale, HUD_X + 474, HUD_Y + 14, 90, 26, "SYNC", sy, colCoral);
+          drawLedToggle(c, cropped, dirty, scale, HUD_X + 572, HUD_Y + 14, 90, 26, "RING", rg, colCoral);
+          drawLedToggle(c, cropped, dirty, scale, HUD_X + 474, HUD_Y + 48, 188, 26, "KEY TRACK", tk, colCoral);
+        } else {
+          drawDial(c, cropped, dirty, scale, HUD_X + 234, dialCy, dialR, getNormParam(Params.oscSubVol), false, colViolet,
+                   "SUB MIX", fmtPct(getFloatParam(Params.oscSubVol, 0.0f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 324, dialCy, dialR, getNormParam(Params.oscKeyShift), true, colViolet,
+                   "SHIFT", fmtSignedInt(getIntParam(Params.oscKeyShift, 0), "st", buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.oscTune), true, colViolet,
+                   "TUNE", fmtSignedFloat(getFloatParam(Params.oscTune, 0.0f), "c", buf));
+          const float ph = getFloatParam(Params.oscPhase, 0.0f);
+          drawDial(c, cropped, dirty, scale, HUD_X + 504, dialCy, dialR, getNormParam(Params.oscPhase), false, colViolet,
+                   "PHASE", (ph < 1.0f) ? "FREE" : fmtDeg(ph, buf));
+          const bool subOct = getBoolParam(Params.oscSubOct, true);
+          drawLedToggle(c, cropped, dirty, scale, HUD_X + 566, HUD_Y + 31, 98, 28, "-1 OCT", subOct, colViolet);
+        }
+        break;
+
+      case Stage.filter:
+        // Left: Filter Type dropdown + VEL toggle
+        const int fk = getIntParam(Params.filterKind, FilterKind.LP24);
+        drawSoftWell(c, HUD_X + 14.0f, HUD_Y + 14.0f, 152.0f, 28.0f, 9.0f);
+        drawTxtFit(cropped, dirty, scale, filterLabel(fk), HUD_X + 90.0f, HUD_Y + 28.0f, 130.0f,
+                   11.0f, colTextBright, HorizontalAlignment.center);
+        drawLedToggle(c, cropped, dirty, scale, HUD_X + 14.0f, HUD_Y + 48.0f, 152.0f, 24.0f,
+                      "VELOCITY", getBoolParam(Params.filterUseVelocity, false), colGold);
+
+        drawVLine(c, HUD_X + 178.0f, HUD_Y + 14.0f, HUD_Y + HUD_H - 14.0f, RGBA(200, 220, 255, 22));
+
+        const float cutHz = 24.0f * pow(800.0f, cast(float) getNormParam(Params.filterCutoff));
+        drawDial(c, cropped, dirty, scale, HUD_X + 230, dialCy, dialR, getNormParam(Params.filterCutoff), false, colGold,
+                 "CUTOFF", fmtFreq(cutHz, buf));
+        drawDial(c, cropped, dirty, scale, HUD_X + 322, dialCy, dialR, getNormParam(Params.filterQ), false, colGold,
+                 "RESO", fmtPct(cast(float) getNormParam(Params.filterQ) * 100.0f, buf));
+        drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.filterEnvAmount), true, colCyan,
+                 "ENV AMT", fmtPct(getFloatParam(Params.filterEnvAmount, 0.0f) * 100.0f, buf));
+        drawDial(c, cropped, dirty, scale, HUD_X + 506, dialCy, dialR, getNormParam(Params.saturation), false, colOrange,
+                 "DRIVE", fmtPct(cast(float) getNormParam(Params.saturation) * 100.0f, buf));
+        drawDial(c, cropped, dirty, scale, HUD_X + 598, dialCy, dialR, getNormParam(Params.filterTrack), false, colGold,
+                 "TRACK", fmtPct(getFloatParam(Params.filterTrack, 0.0f) * 100.0f, buf));
+        break;
+
+      case Stage.env:
+        // Left: AMP / FLT / MOD tabs
+        static immutable string[3] eSubs = ["AMP", "FLT", "MOD"];
+        static immutable RGBA[3] eCols = [colCyan, colGold, colViolet];
+        foreach (i; 0 .. 3) {
+          const float ex = HUD_X + 12.0f + cast(float) i * 54.0f;
+          const bool act = (_envSub == cast(EnvSub) i);
+          drawHoverBtn(c, ex, HUD_Y + 16.0f, 50.0f, 26.0f, 8.0f);
+          fillCircle(c, ex + 9.0f, HUD_Y + 29.0f, 2.2f, act ? eCols[i] : colLedOff);
+          drawTxtFit(cropped, dirty, scale, eSubs[i], ex + 31.0f, HUD_Y + 29.0f, 34.0f, 10.0f,
+                     act ? colTextBright : colTextMuted, HorizontalAlignment.center);
+        }
+        if (_envSub == EnvSub.mod) {
+          const int md = getIntParam(Params.menvDest, 0);
+          drawSoftWell(c, HUD_X + 12.0f, HUD_Y + 48.0f, 158.0f, 24.0f, 8.0f);
+          drawTxtFit(cropped, dirty, scale, menvDestLabel(md), HUD_X + 91.0f, HUD_Y + 60.0f, 132.0f,
+                     10.5f, colTextBright, HorizontalAlignment.center);
+        } else {
+          drawTxt(cropped, dirty, scale, "A · D · S · R", HUD_X + 91.0f, HUD_Y + 62.0f, 10.0f, colTextDim,
+                  HorizontalAlignment.center, VerticalAlignment.baseline);
+        }
+
+        drawVLine(c, HUD_X + 182.0f, HUD_Y + 14.0f, HUD_Y + HUD_H - 14.0f, RGBA(200, 220, 255, 22));
+
+        if (_envSub == EnvSub.amp) {
+          drawDial(c, cropped, dirty, scale, HUD_X + 234, dialCy, dialR, getNormParam(Params.ampAttack), false, colCyan,
+                   "ATK", fmtSec(getFloatParam(Params.ampAttack, 0.01f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 324, dialCy, dialR, getNormParam(Params.ampDecay), false, colCyan,
+                   "DEC", fmtSec(getFloatParam(Params.ampDecay, 0.1f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.ampSustain), false, colCyan,
+                   "SUS", fmtPct(cast(float) getNormParam(Params.ampSustain) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 504, dialCy, dialR, getNormParam(Params.ampRelease), false, colCyan,
+                   "REL", fmtSec(getFloatParam(Params.ampRelease, 0.05f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 594, dialCy, dialR, getNormParam(Params.ampVel), false, colCyan,
+                   "VEL", fmtPct(getFloatParam(Params.ampVel, 1.0f) * 100.0f, buf));
+        } else if (_envSub == EnvSub.filter) {
+          drawDial(c, cropped, dirty, scale, HUD_X + 234, dialCy, dialR, getNormParam(Params.filterAttack), false, colGold,
+                   "ATK", fmtSec(getFloatParam(Params.filterAttack, 0.01f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 324, dialCy, dialR, getNormParam(Params.filterDecay), false, colGold,
+                   "DEC", fmtSec(getFloatParam(Params.filterDecay, 0.2f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.filterSustain), false, colGold,
+                   "SUS", fmtPct(cast(float) getNormParam(Params.filterSustain) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 504, dialCy, dialR, getNormParam(Params.filterRelease), false, colGold,
+                   "REL", fmtSec(getFloatParam(Params.filterRelease, 0.1f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 594, dialCy, dialR, getNormParam(Params.filterEnvAmount), true, colGold,
+                   "AMOUNT", fmtPct(getFloatParam(Params.filterEnvAmount, 0.0f) * 100.0f, buf));
+        } else {
+          drawDial(c, cropped, dirty, scale, HUD_X + 276, dialCy, dialR, getNormParam(Params.menvAttack), false, colViolet,
+                   "ATK", fmtSec(getFloatParam(Params.menvAttack, 0.01f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 414, dialCy, dialR, getNormParam(Params.menvDecay), false, colViolet,
+                   "DEC", fmtSec(getFloatParam(Params.menvDecay, 0.1f) - ParamBuilder.logBias, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 552, dialCy, dialR, getNormParam(Params.menvAmount), true, colViolet,
+                   "AMOUNT", fmtPct(getFloatParam(Params.menvAmount, 0.0f) * 100.0f, buf));
+        }
+        break;
+
+      case Stage.lfo:
+        const bool isL1 = (_lfoSub == 0);
+        const RGBA lCol = isL1 ? colEmerald : colViolet;
+        drawHoverBtn(c, HUD_X + 12, HUD_Y + 14, 76, 24, 8.0f);
+        fillCircle(c, HUD_X + 24, HUD_Y + 26, 2.3f, isL1 ? colEmerald : colLedOff);
+        drawTxtFit(cropped, dirty, scale, "LFO 1", HUD_X + 56, HUD_Y + 26, 46, 10.5f, isL1 ? colTextBright : colTextMuted, HorizontalAlignment.center);
+        drawHoverBtn(c, HUD_X + 94, HUD_Y + 14, 76, 24, 8.0f);
+        fillCircle(c, HUD_X + 106, HUD_Y + 26, 2.3f, !isL1 ? colViolet : colLedOff);
+        drawTxtFit(cropped, dirty, scale, "LFO 2", HUD_X + 138, HUD_Y + 26, 46, 10.5f, !isL1 ? colTextBright : colTextMuted, HorizontalAlignment.center);
+
+        const int lWf = getIntParam(isL1 ? Params.lfo1Wave : Params.lfo2Wave, 0);
+        const int lDs = getIntParam(isL1 ? Params.lfo1Dest : Params.lfo2Dest, 0);
+        drawSoftWell(c, HUD_X + 12, HUD_Y + 46, 76, 26, 8.0f);
+        drawTxtFit(cropped, dirty, scale, waveformShortLabel(lWf), HUD_X + 50, HUD_Y + 59, 64, 10.5f, colTextBright, HorizontalAlignment.center);
+        drawSoftWell(c, HUD_X + 94, HUD_Y + 46, 76, 26, 8.0f);
+        drawTxtFit(cropped, dirty, scale, lfoDestLabel(lDs), HUD_X + 132, HUD_Y + 59, 64, 10.5f, colTextBright, HorizontalAlignment.center);
+
+        drawVLine(c, HUD_X + 182.0f, HUD_Y + 14.0f, HUD_Y + HUD_H - 14.0f, RGBA(200, 220, 255, 22));
+
+        const int pSpd = isL1 ? Params.lfo1Speed : Params.lfo2Speed;
+        const int pAmt = isL1 ? Params.lfo1Amount : Params.lfo2Amount;
+        const int pSyn = isL1 ? Params.lfo1Sync : Params.lfo2Sync;
+        const int pTrg = isL1 ? Params.lfo1Trigger : Params.lfo2Trigger;
+        const int pMul = isL1 ? Params.lfo1Mul : Params.lfo2Mul;
+
+        drawDial(c, cropped, dirty, scale, HUD_X + 244, dialCy, dialR, getNormParam(pSpd), false, lCol,
+                 "SPEED", fmtPct(cast(float) getNormParam(pSpd) * 100.0f, buf));
+        drawDial(c, cropped, dirty, scale, HUD_X + 350, dialCy, dialR, getNormParam(pAmt), false, lCol,
+                 "AMOUNT", fmtPct(cast(float) getNormParam(pAmt) * 100.0f, buf));
+        drawLedToggle(c, cropped, dirty, scale, HUD_X + 430, HUD_Y + 14, 106, 26, "SYNC", getBoolParam(pSyn, true), lCol);
+        drawLedToggle(c, cropped, dirty, scale, HUD_X + 430, HUD_Y + 48, 106, 26, "RETRIG", getBoolParam(pTrg, false), lCol);
+        drawSoftWell(c, HUD_X + 550, HUD_Y + 30, 108, 28, 9.0f);
+        drawTxtFit(cropped, dirty, scale, mulLabel(getIntParam(pMul, 0)), HUD_X + 604, HUD_Y + 44, 88, 10.5f, colTextBright, HorizontalAlignment.center);
+        break;
+
+      case Stage.fx:
+        static immutable string[4] fSubs = ["CHORUS", "DELAY", "MULTI", "TONE"];
+        static immutable RGBA[4] fCols = [colCyan, colEmerald, colCoral, colGold];
+        foreach (i; 0 .. 4) {
+          const float sx = HUD_X + 12.0f + cast(float)(i % 2) * 82.0f;
+          const float sy = HUD_Y + 14.0f + cast(float)(i / 2) * 34.0f;
+          const bool act = (_fxSub == i);
+          drawHoverBtn(c, sx, sy, 78.0f, 26.0f, 8.0f);
+          fillCircle(c, sx + 10.0f, sy + 13.0f, 2.2f, act ? fCols[i] : colLedOff);
+          drawTxtFit(cropped, dirty, scale, fSubs[i], sx + 45.0f, sy + 13.0f, 54.0f, 9.5f,
+                     act ? colTextBright : colTextMuted, HorizontalAlignment.center);
+        }
+        drawVLine(c, HUD_X + 184.0f, HUD_Y + 14.0f, HUD_Y + HUD_H - 14.0f, RGBA(200, 220, 255, 22));
+
+        if (_fxSub == 0) {
+          drawLedToggle(c, cropped, dirty, scale, HUD_X + 198, HUD_Y + 30, 74, 28, "ON", getBoolParam(Params.chorusOn, false), colCyan);
+          drawDial(c, cropped, dirty, scale, HUD_X + 322, dialCy, dialR, getNormParam(Params.chorusDepth), false, colCyan,
+                   "DEPTH", fmtPct(getFloatParam(Params.chorusDepth, 0.5f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 416, dialCy, dialR, getNormParam(Params.chorusRate), false, colCyan,
+                   "RATE", fmtHz1(getFloatParam(Params.chorusRate, 0.8f), buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 510, dialCy, dialR, getNormParam(Params.chorusFeedback), true, colCyan,
+                   "FEEDBK", fmtPct(getFloatParam(Params.chorusFeedback, 0.0f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 604, dialCy, dialR, getNormParam(Params.chorusLevel), false, colCyan,
+                   "LEVEL", fmtDb1(getFloatParam(Params.chorusLevel, 0.0f), buf));
+        } else if (_fxSub == 1) {
+          drawSoftWell(c, HUD_X + 198, HUD_Y + 30, 78, 28, 8.0f);
+          drawTxtFit(cropped, dirty, scale, delayLabel(getIntParam(Params.delayKind, 0)), HUD_X + 237, HUD_Y + 44, 66, 10.5f, colTextBright, HorizontalAlignment.center);
+          drawDial(c, cropped, dirty, scale, HUD_X + 328, dialCy, dialR, getNormParam(Params.delayTime), false, colEmerald,
+                   "TIME", fmtPct(cast(float) getNormParam(Params.delayTime) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 422, dialCy, dialR, getNormParam(Params.delayFeedback), false, colEmerald,
+                   "FEEDBK", fmtPct(getFloatParam(Params.delayFeedback, 0.0f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 516, dialCy, dialR, getNormParam(Params.delayTone), true, colEmerald,
+                   "TONE", fmtSignedFloat(getFloatParam(Params.delayTone, 0.0f) * 100.0f, "%", buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 610, dialCy, dialR, getNormParam(Params.delayMix), false, colEmerald,
+                   "MIX", fmtPct(getFloatParam(Params.delayMix, 0.0f) * 100.0f, buf));
+        } else if (_fxSub == 2) {
+          drawSoftWell(c, HUD_X + 198, HUD_Y + 30, 96, 28, 8.0f);
+          drawTxtFit(cropped, dirty, scale, effectLabel(getIntParam(Params.effectKind, 0)), HUD_X + 246, HUD_Y + 44, 84, 10.5f, colTextBright, HorizontalAlignment.center);
+          drawDial(c, cropped, dirty, scale, HUD_X + 362, dialCy, dialR, getNormParam(Params.effectCtrl1), false, colCoral,
+                   "CTRL 1", fmtPct(getFloatParam(Params.effectCtrl1, 0.5f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 478, dialCy, dialR, getNormParam(Params.effectCtrl2), false, colCoral,
+                   "CTRL 2", fmtPct(getFloatParam(Params.effectCtrl2, 0.5f) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 594, dialCy, dialR, getNormParam(Params.effectMix), false, colCoral,
+                   "MIX", fmtPct(getFloatParam(Params.effectMix, 0.0f) * 100.0f, buf));
+        } else {
+          drawDial(c, cropped, dirty, scale, HUD_X + 258, dialCy, dialR, getNormParam(Params.eqFreq), false, colGold,
+                   "FREQ", fmtPct(cast(float) getNormParam(Params.eqFreq) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 372, dialCy, dialR, getNormParam(Params.eqLevel), true, colGold,
+                   "GAIN", fmtSignedFloat(getFloatParam(Params.eqLevel, 0.0f) * 100.0f, "%", buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 486, dialCy, dialR, getNormParam(Params.eqQ), false, colGold,
+                   "Q", fmtPct(cast(float) getNormParam(Params.eqQ) * 100.0f, buf));
+          drawDial(c, cropped, dirty, scale, HUD_X + 600, dialCy, dialR, getNormParam(Params.eqTone), true, colGold,
+                   "TONE", fmtSignedFloat(getFloatParam(Params.eqTone, 0.0f) * 100.0f, "%", buf));
+        }
+        break;
+    }
+  }
+
+  // ===========================================================================
+  // 5. Full-Bleed Continuous Gradient Stereo Peak Meter (with Peak dB Readout)
+  // ===========================================================================
+
+  private void drawOutputMeter(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const float peakHold = (_meterHoldL > _meterHoldR) ? _meterHoldL : _meterHoldR;
+    const float peakDb = (peakHold > 1e-5f) ? (20.0f * log10(peakHold)) : -99.0f;
+    char[16] dbBuf;
+    const(char)[] dbTxt;
+    if (peakDb <= -60.0f) dbTxt = "-inf";
+    else {
+      const int n = snprintf(dbBuf.ptr, dbBuf.length, (peakDb >= 0.0f) ? "+%.1f" : "%.1f", cast(double) peakDb);
+      dbTxt = (n > 0) ? dbBuf[0 .. n] : "0.0";
+    }
+    const RGBA dbCol = (peakDb >= -0.3f) ? RGBA(255, 86, 98, 255)
+                     : ((peakDb >= -6.0f) ? RGBA(255, 206, 78, 240) : colTextMuted);
+    drawTxt(cropped, dirty, scale, dbTxt, METER_X + 8.0f, METER_Y - 10.0f, 10.5f, dbCol,
+            HorizontalAlignment.center, VerticalAlignment.baseline);
+
+    const float[2] lvls = [_meterDispL, _meterDispR];
+    const float[2] holds = [_meterHoldL, _meterHoldR];
+    const float barW = 6.0f;
+    const float[2] barXs = [METER_X, METER_X + 9.0f];
+
+    foreach (ch; 0 .. 2) {
+      fillBox(c, barXs[ch], METER_Y, barW, METER_H, RGBA(24, 32, 50, 95));
+      const float norm = ampToMeterNorm(lvls[ch]);
+      if (norm > 0.002f) {
+        enum int SLICES = 48;
+        const float fillH = METER_H * norm;
+        const float sliceH = METER_H / cast(float) SLICES;
+        foreach (s; 0 .. SLICES) {
+          const float frac = (cast(float) s + 0.5f) / cast(float) SLICES;
+          if (frac > norm) break;
+          const float sy = METER_Y + METER_H - (cast(float)(s + 1) * sliceH);
+          const float sh = (sy < METER_Y + METER_H - fillH) ? ((METER_Y + METER_H - cast(float) s * sliceH) - (METER_Y + METER_H - fillH)) : sliceH;
+          if (sh <= 0.1f) continue;
+          c.fillStyle = meterGradCol(frac);
+          c.fillRect(barXs[ch], (sy < METER_Y + METER_H - fillH) ? (METER_Y + METER_H - fillH) : sy, barW, sh + 0.5f);
+        }
+      }
+      const float hNorm = ampToMeterNorm(holds[ch]);
+      if (hNorm > 0.01f) {
+        fillBox(c, barXs[ch], METER_Y + METER_H * (1.0f - hNorm), barW, 2.0f, meterGradCol(hNorm));
+      }
+    }
+  }
+
+  private static float ampToMeterNorm(float amp) pure @nogc nothrow @safe {
+    if (amp <= 1e-5f) return 0.0f;
+    float db = 20.0f * log10(amp);
+    if (db < -60.0f) return 0.0f;
+    if (db > 6.0f) db = 6.0f;
+    return (db + 60.0f) / 66.0f;
+  }
+
+  private static RGBA meterGradCol(float t) pure @nogc nothrow @safe {
+    float r, g, b;
+    if (t < 0.35f) {
+      const float k = t / 0.35f;
+      r = 46.0f + k * (46.0f - 46.0f); g = 114.0f + k * (216.0f - 114.0f); b = 248.0f + k * (244.0f - 248.0f);
+    } else if (t < 0.70f) {
+      const float k = (t - 0.35f) / 0.35f;
+      r = 46.0f + k * (112.0f - 46.0f); g = 216.0f + k * (234.0f - 216.0f); b = 244.0f + k * (114.0f - 244.0f);
+    } else if (t < 0.88f) {
+      const float k = (t - 0.70f) / 0.18f;
+      r = 112.0f + k * (255.0f - 112.0f); g = 234.0f + k * (206.0f - 234.0f); b = 114.0f + k * (58.0f - 114.0f);
+    } else {
+      const float k = (t - 0.88f) / 0.12f;
+      r = 255.0f; g = 206.0f + k * (68.0f - 206.0f); b = 58.0f + k * (76.0f - 58.0f);
+    }
+    return RGBA(cast(ubyte) r, cast(ubyte) g, cast(ubyte) b, 245);
+  }
+
+  // ===========================================================================
+  // 6. Interactive Bottom Fade-In Gradient Keyboard (Minimal C2..C6 Labels)
+  // ===========================================================================
+
+  private void drawInteractiveKeyboard(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    enum int BG_SLICES = 10;
+    const float bgSliceH = KB_H / cast(float) BG_SLICES;
+    foreach (s; 0 .. BG_SLICES) {
+      const float t = (cast(float) s + 0.5f) / cast(float) BG_SLICES;
+      c.fillStyle = RGBA(6, 8, 14, cast(ubyte)(t * t * 180.0f));
+      c.fillRect(0, KB_Y + s * bgSliceH, BASE_WIDTH, bgSliceH + 0.6f);
+    }
+
+    const float keysX = 0.0f;
+    const float keysW = cast(float) BASE_WIDTH;
+    const float wkW = keysW / cast(float) KB_WHITES;
+    const int baseMidi = (_kbOctave + 1) * 12; // _kbOctave=1 -> C1 (MIDI 24)
+
+    static immutable int[7] whitePc = [0, 2, 4, 5, 7, 9, 11];
+    static immutable int[7] blackAfter = [1, 3, -1, 6, 8, 10, -1];
+
+    enum int WK_SLICES = 10;
+    const float wkSliceH = KB_H / cast(float) WK_SLICES;
+    foreach (wi; 0 .. KB_WHITES) {
+      const int oct = wi / 7, step = wi % 7;
+      const int midi = baseMidi + oct * 12 + whitePc[step];
+      const bool active = isNoteActive(midi);
+      const float kx = keysX + cast(float) wi * wkW;
+
+      foreach (s; 0 .. WK_SLICES) {
+        const float t = (cast(float) s + 0.5f) / cast(float) WK_SLICES;
+        const float fade = t * t;
+        c.fillStyle = active
+          ? RGBA(182, 136, 255, cast(ubyte)(52.0f + fade * 200.0f))
+          : RGBA(218, 222, 242, cast(ubyte)(5.0f + fade * 196.0f));
+        c.fillRect(kx + 0.5f, KB_Y + s * wkSliceH, wkW - 1.0f, wkSliceH + 0.6f);
+      }
+
+      if (step == 0) {
+        char[8] cBuf;
+        const int n = snprintf(cBuf.ptr, cBuf.length, "C%d", _kbOctave + oct);
+        if (n > 0) {
+          drawTxt(cropped, dirty, scale, cBuf[0 .. n], kx + wkW * 0.5f, KB_Y + KB_H - 4.5f, 10.0f,
+                  active ? RGBA(10, 14, 24, 230) : RGBA(24, 34, 52, 175),
+                  HorizontalAlignment.center, VerticalAlignment.baseline);
+        }
+      }
+    }
+
+    enum int BK_SLICES = 8;
+    const float bkH = KB_H * 0.56f;
+    const float bkSliceH = bkH / cast(float) BK_SLICES;
+    const float bkW = wkW * 0.60f;
+    foreach (wi; 0 .. KB_WHITES - 1) {
+      const int oct = wi / 7, step = wi % 7;
+      if (blackAfter[step] < 0) continue;
+      const int midi = baseMidi + oct * 12 + blackAfter[step];
+      const bool active = isNoteActive(midi);
+      const float bx = keysX + (cast(float) wi + 1.0f) * wkW - bkW * 0.5f;
+
+      foreach (s; 0 .. BK_SLICES) {
+        const float t = (cast(float) s + 0.5f) / cast(float) BK_SLICES;
+        const float fade = t * 0.85f + 0.15f * t * t;
+        c.fillStyle = active
+          ? RGBA(236, 124, 232, cast(ubyte)(58.0f + fade * 194.0f))
+          : RGBA(10, 11, 20, cast(ubyte)(16.0f + fade * 236.0f));
+        c.fillRect(bx, KB_Y + s * bkSliceH, bkW, bkSliceH + 0.6f);
+      }
+    }
+  }
+
+  private int hitTestKeyboardNote(float x, float y) const {
+    if (y < KB_Y || y > BASE_HEIGHT || x < 0.0f || x > BASE_WIDTH) return -1;
+    const float wkW = cast(float) BASE_WIDTH / cast(float) KB_WHITES;
+    const int baseMidi = (_kbOctave + 1) * 12;
+    static immutable int[7] whitePc = [0, 2, 4, 5, 7, 9, 11];
+    static immutable int[7] blackAfter = [1, 3, -1, 6, 8, 10, -1];
+
+    const float bkH = KB_H * 0.56f, bkW = wkW * 0.60f;
+    if (y <= KB_Y + bkH) {
+      foreach (wi; 0 .. KB_WHITES - 1) {
+        if (blackAfter[wi % 7] < 0) continue;
+        const float bx = (cast(float) wi + 1.0f) * wkW - bkW * 0.5f;
+        if (x >= bx && x <= bx + bkW) return baseMidi + (wi / 7) * 12 + blackAfter[wi % 7];
+      }
+    }
+    const int wi = cast(int)(x / wkW);
+    if (wi >= 0 && wi < KB_WHITES) return baseMidi + (wi / 7) * 12 + whitePc[wi % 7];
+    return -1;
+  }
+
+  private bool isNoteActive(int midi) const {
+    if (midi < 0 || midi >= 128) return false;
+    if (_mouseHeldNote == midi) return true;
+    return (_client !is null) ? _client.activeNotes[midi] : false;
+  }
+
+  // ===========================================================================
+  // 7. Frosted-Glass Auto Dropdown / Drop-Up Popup Menus
+  // ===========================================================================
+
+  private enum PopupMenu {
+    none, voice, oscWave, filterKind, menvDest, lfoWave, lfoDest, lfoMul, delayKind, effectKind
+  }
+
+  private struct PopupGeo {
+    float x, y, w, h, rowH;
+    int count, paramIdx;
+    bool valid;
+  }
+
+  private PopupGeo computePopupGeo(PopupMenu m) const {
+    PopupGeo g;
+    if (m == PopupMenu.none) return g;
+    float ax = 0, ay = 0, aw = 100, ah = 24, mw = 136;
+    const float rowH = 26.0f;
+    int cnt = 0, pid = -1;
+
+    final switch (m) {
+      case PopupMenu.none: return g;
+      case PopupMenu.voice:
+        ax = 614; ay = 13; aw = 80; ah = 24; mw = 112; cnt = cast(int) EnumMembers!VoiceKind.length; pid = Params.voiceKind; break;
+      case PopupMenu.oscWave:
+        ax = HUD_X + 12; ay = HUD_Y + 46; aw = 158; ah = 26; mw = 158; cnt = cast(int) EnumMembers!Waveform.length;
+        pid = (_oscSub == OscSub.osc1) ? Params.osc1Waveform : ((_oscSub == OscSub.osc2) ? Params.osc2Waveform : Params.oscSubWaveform); break;
+      case PopupMenu.filterKind:
+        ax = HUD_X + 14; ay = HUD_Y + 14; aw = 152; ah = 28; mw = 152; cnt = cast(int) EnumMembers!FilterKind.length; pid = Params.filterKind; break;
+      case PopupMenu.menvDest:
+        ax = HUD_X + 12; ay = HUD_Y + 48; aw = 158; ah = 24; mw = 158; cnt = cast(int) EnumMembers!MEnvDest.length; pid = Params.menvDest; break;
+      case PopupMenu.lfoWave:
+        ax = HUD_X + 12; ay = HUD_Y + 46; aw = 76; ah = 26; mw = 126; cnt = cast(int) EnumMembers!Waveform.length;
+        pid = (_lfoSub == 0) ? Params.lfo1Wave : Params.lfo2Wave; break;
+      case PopupMenu.lfoDest:
+        ax = HUD_X + 94; ay = HUD_Y + 46; aw = 76; ah = 26; mw = 122; cnt = cast(int) EnumMembers!LfoDest.length;
+        pid = (_lfoSub == 0) ? Params.lfo1Dest : Params.lfo2Dest; break;
+      case PopupMenu.lfoMul:
+        ax = HUD_X + 550; ay = HUD_Y + 30; aw = 108; ah = 28; mw = 112; cnt = cast(int) EnumMembers!Multiplier.length;
+        pid = (_lfoSub == 0) ? Params.lfo1Mul : Params.lfo2Mul; break;
+      case PopupMenu.delayKind:
+        ax = HUD_X + 198; ay = HUD_Y + 30; aw = 78; ah = 28; mw = 120; cnt = cast(int) EnumMembers!DelayKind.length; pid = Params.delayKind; break;
+      case PopupMenu.effectKind:
+        ax = HUD_X + 198; ay = HUD_Y + 30; aw = 96; ah = 28; mw = 136; cnt = cast(int) EnumMembers!EffectKind.length; pid = Params.effectKind; break;
+    }
+
+    const float mh = cast(float) cnt * rowH + 12.0f;
+    float mx = ax + (aw - mw) * 0.5f;
+    if (mx < 10.0f) mx = 10.0f;
+    if (mx + mw > BASE_WIDTH - 10.0f) mx = BASE_WIDTH - 10.0f - mw;
+
+    const float belowY = ay + ah + 6.0f;
+    const float aboveY = ay - mh - 6.0f;
+    const float my = (belowY + mh <= BASE_HEIGHT - 10.0f) ? belowY : ((aboveY >= 10.0f) ? aboveY : (BASE_HEIGHT - mh) * 0.5f);
+
+    g.x = mx; g.y = my; g.w = mw; g.h = mh; g.rowH = rowH; g.count = cnt; g.paramIdx = pid; g.valid = true;
+    return g;
+  }
+
+  private void drawPopupMenu(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    if (_openMenu == PopupMenu.none) return;
+    const auto g = computePopupGeo(_openMenu);
+    if (!g.valid) { _openMenu = PopupMenu.none; return; }
+
+    drawCockpitGlassSurface(c, cropped, dirty, scale, g.x, g.y, g.w, g.h, 14.0f);
+    pathRoundedRect(c, g.x + 1, g.y + 1, g.w - 2, g.h - 2, 13.0f);
+    c.fillStyle = RGBA(10, 14, 24, 112);
+    c.fill();
+
+    const int cur = getIntParam(g.paramIdx, 0);
+    foreach (i; 0 .. g.count) {
+      const float ry = g.y + 6.0f + cast(float) i * g.rowH;
+      const float rcy = ry + g.rowH * 0.5f;
+      drawHoverBtn(c, g.x + 5, ry + 1, g.w - 10, g.rowH - 2, 8.0f);
+      if (i == cur) fillCircle(c, g.x + 15, rcy, 2.5f, stageAccent());
+
+      string lbl = "";
+      final switch (_openMenu) {
+        case PopupMenu.none: break;
+        case PopupMenu.voice: lbl = (i == 2) ? "LEGATO" : ((i == 1) ? "MONO" : "POLY"); break;
+        case PopupMenu.oscWave: case PopupMenu.lfoWave: lbl = waveformLabel(i); break;
+        case PopupMenu.filterKind: lbl = filterLabel(i); break;
+        case PopupMenu.menvDest: lbl = menvDestLabel(i); break;
+        case PopupMenu.lfoDest: lbl = lfoDestLabel(i); break;
+        case PopupMenu.lfoMul: lbl = mulLabel(i); break;
+        case PopupMenu.delayKind: lbl = delayLabel(i); break;
+        case PopupMenu.effectKind: lbl = effectLabel(i); break;
+      }
+      drawTxtFit(cropped, dirty, scale, lbl, g.x + 26, rcy, g.w - 34, 11.0f,
+                 (i == cur) ? colTextBright : colTextMuted, HorizontalAlignment.left);
+    }
+  }
+
+  // ===========================================================================
+  // 8. Interactive Mouse Handling (Direct Stage Manipulation + HUD + Keyboard)
+  // ===========================================================================
+
+  Click handleMouseClick(float x, float y, int button, bool isDoubleClick, MouseState mstate) {
+    _hoverX = x; _hoverY = y;
+
+    // 1. Open popup menu intercepts first
+    if (_openMenu != PopupMenu.none) {
+      const auto g = computePopupGeo(_openMenu);
+      if (g.valid && inRect(x, y, g.x, g.y, g.w, g.h)) {
+        const int idx = cast(int)((y - (g.y + 6.0f)) / g.rowH);
+        if (idx >= 0 && idx < g.count) setIntParam(g.paramIdx, idx);
+        _openMenu = PopupMenu.none;
+        return Click.handled;
+      }
+      _openMenu = PopupMenu.none;
+      return Click.handled;
+    }
+
+    // 2. Chrome-Style Attached Top Tab Bar clicks (y=0..44)
+    if (y >= 0 && y <= 44) {
+      foreach (i; 0 .. 6) {
+        const float bx = 148.0f + cast(float) i * 76.0f;
+        if (inRect(x, y, bx, 6, 73, 38)) {
+          _stage = cast(Stage) i;
+          return Click.handled;
+        }
+      }
+      if (inRect(x, y, 618, 10, 78, 24)) { _openMenu = PopupMenu.voice; return Click.handled; }
+      if (inRect(x, y, 702, 10, 74, 24)) return startParamDrag(Params.voicePoly, y, isDoubleClick);
+      if (inRect(x, y, 782, 10, 82, 24)) return startParamDrag(Params.voicePortament, y, isDoubleClick);
+      if (inRect(x, y, 870, 10, 98, 24)) return startParamDrag(Params.ampGain, y, isDoubleClick);
+      if (inRect(x, y, 974, 10, 94, 24)) return startParamDrag(Params.eqPan, y, isDoubleClick);
+      return Click.handled;
+    }
+
+    // 3. Bottom Interactive Keyboard (full-bleed 8-octave C1..C9!)
+    if (y >= KB_Y) {
+      const int note = hitTestKeyboardNote(x, y);
+      if (note >= 0) {
+        _dragMode = DragMode.keyboard;
+        _mouseHeldNote = note;
+        if (_client !is null) _client.enqueueGuiNoteOn(note, 96);
+        return Click.handled;
+      }
+      return Click.handled;
+    }
+
+    // 4. MAIN Signal-Chain Overview clicks
+    if (_stage == Stage.main) {
+      return handleMainOverviewClick(x, y, isDoubleClick);
+    }
+
+    // 5. Floating Frosted-Glass HUD (detail tabs)
+    if (inRect(x, y, HUD_X, HUD_Y, HUD_W, HUD_H)) {
+      return handleHudClick(x, y, isDoubleClick);
+    }
+
+    // 5. Direct Manipulation on the Hero Visualizer Stage!
+    if (_stage == Stage.filter) {
+      _dragMode = DragMode.filterXY;
+      applyFilterXY(x, y);
+      return Click.handled;
+    }
+    if (_stage == Stage.env) {
+      // Check nearest of the 4 A/D/S/R nodes
+      int best = -1;
+      float bestD2 = 28.0f * 28.0f;
+      foreach (n; 0 .. 4) {
+        const float dx = x - _envNodeX[n], dy = y - _envNodeY[n];
+        const float d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) { bestD2 = d2; best = n; }
+      }
+      if (best >= 0) {
+        _dragMode = DragMode.envNode;
+        _dragEnvNode = best;
+        return Click.handled;
+      }
+    }
+    return Click.unhandled;
+  }
+
+  private Click handleMainOverviewClick(float x, float y, bool dbl) {
+    const float deckX = 12.0f, topY = 54.0f, botY = 332.0f;
+    const float xSub = deckX, xO1 = deckX + 166.0f, xO2 = xO1 + 250.0f, xFlt = xO2 + 250.0f;
+    const float topDialY = topY + 218.0f, botDialY = botY + 204.0f;
+    const float xEnv = deckX, xLfo = deckX + 459.0f;
+
+    // Upper Deck: SUB
+    if (inRect(x, y, xSub + 78, topY + 9, 76, 22)) { _oscSub = OscSub.sub; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (hitDial(x, y, xSub + 46, topDialY)) return startParamDrag(Params.oscSubVol, y, dbl);
+    if (inRect(x, y, xSub + 86, topDialY - 12, 68, 24)) { toggleBool(Params.oscSubOct); return Click.handled; }
+
+    // Upper Deck: OSC 1
+    if (inRect(x, y, xO1 + 154, topY + 9, 82, 22)) { _oscSub = OscSub.osc1; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (hitDial(x, y, xO1 + 36,  topDialY)) return startParamDrag(Params.osc1Det, y, dbl);
+    if (hitDial(x, y, xO1 + 95,  topDialY)) return startParamDrag(Params.osc1Unison, y, dbl);
+    if (hitDial(x, y, xO1 + 154, topDialY)) return startParamDrag(Params.osc1FM, y, dbl);
+    if (hitDial(x, y, xO1 + 213, topDialY)) return startParamDrag(Params.oscPulseWidth, y, dbl);
+
+    // Upper Deck: OSC 2
+    if (inRect(x, y, xO2 + 64, topY + 9, 44, 22)) { toggleBool(Params.osc2Sync); return Click.handled; }
+    if (inRect(x, y, xO2 + 110, topY + 9, 44, 22)) { toggleBool(Params.osc2Ring); return Click.handled; }
+    if (inRect(x, y, xO2 + 158, topY + 9, 78, 22)) { _oscSub = OscSub.osc2; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (hitDial(x, y, xO2 + 36,  topDialY)) return startParamDrag(Params.osc2Pitch, y, dbl);
+    if (hitDial(x, y, xO2 + 95,  topDialY)) return startParamDrag(Params.osc2Fine, y, dbl);
+    if (hitDial(x, y, xO2 + 154, topDialY)) return startParamDrag(Params.oscMix, y, dbl);
+    if (hitDial(x, y, xO2 + 213, topDialY)) return startParamDrag(Params.oscPhase, y, dbl);
+
+    // Upper Deck: FILTER
+    if (inRect(x, y, xFlt + 154, topY + 9, 84, 22)) { _openMenu = PopupMenu.filterKind; return Click.handled; }
+    if (hitDial(x, y, xFlt + 36,  topDialY)) return startParamDrag(Params.filterCutoff, y, dbl);
+    if (hitDial(x, y, xFlt + 96,  topDialY)) return startParamDrag(Params.filterQ, y, dbl);
+    if (hitDial(x, y, xFlt + 156, topDialY)) return startParamDrag(Params.filterEnvAmount, y, dbl);
+    if (hitDial(x, y, xFlt + 216, topDialY)) return startParamDrag(Params.saturation, y, dbl);
+
+    // Lower Deck (`ENV | LFO | FX`, gBotY=334, botDialY=536)
+    const float gBotY = 334.0f, gBotDialY = 536.0f;
+    const float xLfo2 = xEnv + 312.0f, xFx2 = xLfo2 + 304.0f;
+    foreach (i; 0 .. 3) {
+      if (inRect(x, y, xEnv + 58.0f + cast(float) i * 54.0f, gBotY + 7, 50, 24)) { _envSub = cast(EnvSub) i; return Click.handled; }
+    }
+    if (_envSub == EnvSub.mod && inRect(x, y, xEnv + 228, gBotY + 8, 72, 22)) { _openMenu = PopupMenu.menvDest; return Click.handled; }
+    if (_envSub == EnvSub.amp) {
+      if (hitDial(x, y, xEnv + 42,  gBotDialY)) return startParamDrag(Params.ampAttack, y, dbl);
+      if (hitDial(x, y, xEnv + 118, gBotDialY)) return startParamDrag(Params.ampDecay, y, dbl);
+      if (hitDial(x, y, xEnv + 194, gBotDialY)) return startParamDrag(Params.ampSustain, y, dbl);
+      if (hitDial(x, y, xEnv + 270, gBotDialY)) return startParamDrag(Params.ampRelease, y, dbl);
+    } else if (_envSub == EnvSub.filter) {
+      if (hitDial(x, y, xEnv + 42,  gBotDialY)) return startParamDrag(Params.filterAttack, y, dbl);
+      if (hitDial(x, y, xEnv + 118, gBotDialY)) return startParamDrag(Params.filterDecay, y, dbl);
+      if (hitDial(x, y, xEnv + 194, gBotDialY)) return startParamDrag(Params.filterSustain, y, dbl);
+      if (hitDial(x, y, xEnv + 270, gBotDialY)) return startParamDrag(Params.filterRelease, y, dbl);
+    } else {
+      if (hitDial(x, y, xEnv + 66,  gBotDialY)) return startParamDrag(Params.menvAttack, y, dbl);
+      if (hitDial(x, y, xEnv + 156, gBotDialY)) return startParamDrag(Params.menvDecay, y, dbl);
+      if (hitDial(x, y, xEnv + 246, gBotDialY)) return startParamDrag(Params.menvAmount, y, dbl);
+    }
+
+    if (inRect(x, y, xLfo2 + 12, gBotY + 7, 56, 24)) { _lfoSub = 0; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 72, gBotY + 7, 56, 24)) { _lfoSub = 1; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 178, gBotY + 8, 54, 22)) { _openMenu = PopupMenu.lfoWave; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 236, gBotY + 8, 56, 22)) { _openMenu = PopupMenu.lfoDest; return Click.handled; }
+    const bool isL1 = (_lfoSub == 0);
+    if (hitDial(x, y, xLfo2 + 52,  gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Speed : Params.lfo2Speed, y, dbl);
+    if (hitDial(x, y, xLfo2 + 132, gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Amount : Params.lfo2Amount, y, dbl);
+    if (inRect(x, y, xLfo2 + 192, gBotDialY - 14, 96, 24)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
+    if (inRect(x, y, xLfo2 + 192, gBotDialY + 13, 96, 24)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
+
+    foreach (i; 0 .. 3) {
+      if (inRect(x, y, xFx2 + 48.0f + cast(float) i * 52.0f, gBotY + 7, 48, 24)) { _fxSub = i; return Click.handled; }
+    }
+    if (_fxSub == 0) {
+      if (inRect(x, y, xFx2 + 214, gBotY + 8, 74, 22)) { toggleBool(Params.chorusOn); return Click.handled; }
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.chorusDepth, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.chorusRate, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.chorusFeedback, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.chorusLevel, y, dbl);
+    } else if (_fxSub == 1) {
+      if (inRect(x, y, xFx2 + 214, gBotY + 8, 74, 22)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.delayTime, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.delayFeedback, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.delayTone, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.delayMix, y, dbl);
+    } else {
+      if (inRect(x, y, xFx2 + 214, gBotY + 8, 74, 22)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.effectCtrl1, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.effectCtrl2, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.effectMix, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.eqTone, y, dbl);
+    }
+
+    return Click.handled;
+  }
+
+  private Click handleHudClick(float x, float y, bool dbl) {
+    const float dialCy = HUD_Y + 46.0f;
+    final switch (_stage) {
+      case Stage.main: return Click.handled;
+      case Stage.osc:
+        foreach (i; 0 .. 3) {
+          if (inRect(x, y, HUD_X + 12.0f + cast(float) i * 54.0f, HUD_Y + 12.0f, 50.0f, 24.0f)) {
+            _oscSub = cast(OscSub) i; return Click.handled;
+          }
+        }
+        if (inRect(x, y, HUD_X + 12, HUD_Y + 46, 158, 26)) { _openMenu = PopupMenu.oscWave; return Click.handled; }
+        if (_oscSub == OscSub.osc1) {
+          if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.osc1Det, y, dbl);
+          if (hitDial(x, y, HUD_X + 324, dialCy)) return startParamDrag(Params.osc1Unison, y, dbl);
+          if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.osc1FM, y, dbl);
+          if (hitDial(x, y, HUD_X + 504, dialCy)) return startParamDrag(Params.oscPulseWidth, y, dbl);
+          if (hitDial(x, y, HUD_X + 594, dialCy)) return startParamDrag(Params.oscMix, y, dbl);
+        } else if (_oscSub == OscSub.osc2) {
+          if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.osc2Pitch, y, dbl);
+          if (hitDial(x, y, HUD_X + 324, dialCy)) return startParamDrag(Params.osc2Fine, y, dbl);
+          if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.oscMix, y, dbl);
+          if (inRect(x, y, HUD_X + 474, HUD_Y + 14, 90, 26)) { toggleBool(Params.osc2Sync); return Click.handled; }
+          if (inRect(x, y, HUD_X + 572, HUD_Y + 14, 90, 26)) { toggleBool(Params.osc2Ring); return Click.handled; }
+          if (inRect(x, y, HUD_X + 474, HUD_Y + 48, 188, 26)) { toggleBool(Params.osc2Track); return Click.handled; }
+        } else {
+          if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.oscSubVol, y, dbl);
+          if (hitDial(x, y, HUD_X + 324, dialCy)) return startParamDrag(Params.oscKeyShift, y, dbl);
+          if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.oscTune, y, dbl);
+          if (hitDial(x, y, HUD_X + 504, dialCy)) return startParamDrag(Params.oscPhase, y, dbl);
+          if (inRect(x, y, HUD_X + 566, HUD_Y + 31, 98, 28)) { toggleBool(Params.oscSubOct); return Click.handled; }
+        }
+        return Click.handled;
+
+      case Stage.filter:
+        if (inRect(x, y, HUD_X + 14, HUD_Y + 14, 152, 28)) { _openMenu = PopupMenu.filterKind; return Click.handled; }
+        if (inRect(x, y, HUD_X + 14, HUD_Y + 48, 152, 24)) { toggleBool(Params.filterUseVelocity); return Click.handled; }
+        if (hitDial(x, y, HUD_X + 230, dialCy)) return startParamDrag(Params.filterCutoff, y, dbl);
+        if (hitDial(x, y, HUD_X + 322, dialCy)) return startParamDrag(Params.filterQ, y, dbl);
+        if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.filterEnvAmount, y, dbl);
+        if (hitDial(x, y, HUD_X + 506, dialCy)) return startParamDrag(Params.saturation, y, dbl);
+        if (hitDial(x, y, HUD_X + 598, dialCy)) return startParamDrag(Params.filterTrack, y, dbl);
+        return Click.handled;
+
+      case Stage.env:
+        foreach (i; 0 .. 3) {
+          if (inRect(x, y, HUD_X + 12.0f + cast(float) i * 54.0f, HUD_Y + 16.0f, 50.0f, 26.0f)) {
+            _envSub = cast(EnvSub) i; return Click.handled;
+          }
+        }
+        if (_envSub == EnvSub.mod && inRect(x, y, HUD_X + 12, HUD_Y + 48, 158, 24)) {
+          _openMenu = PopupMenu.menvDest; return Click.handled;
+        }
+        if (_envSub == EnvSub.amp) {
+          if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.ampAttack, y, dbl);
+          if (hitDial(x, y, HUD_X + 324, dialCy)) return startParamDrag(Params.ampDecay, y, dbl);
+          if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.ampSustain, y, dbl);
+          if (hitDial(x, y, HUD_X + 504, dialCy)) return startParamDrag(Params.ampRelease, y, dbl);
+          if (hitDial(x, y, HUD_X + 594, dialCy)) return startParamDrag(Params.ampVel, y, dbl);
+        } else if (_envSub == EnvSub.filter) {
+          if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.filterAttack, y, dbl);
+          if (hitDial(x, y, HUD_X + 324, dialCy)) return startParamDrag(Params.filterDecay, y, dbl);
+          if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.filterSustain, y, dbl);
+          if (hitDial(x, y, HUD_X + 504, dialCy)) return startParamDrag(Params.filterRelease, y, dbl);
+          if (hitDial(x, y, HUD_X + 594, dialCy)) return startParamDrag(Params.filterEnvAmount, y, dbl);
+        } else {
+          if (hitDial(x, y, HUD_X + 276, dialCy)) return startParamDrag(Params.menvAttack, y, dbl);
+          if (hitDial(x, y, HUD_X + 414, dialCy)) return startParamDrag(Params.menvDecay, y, dbl);
+          if (hitDial(x, y, HUD_X + 552, dialCy)) return startParamDrag(Params.menvAmount, y, dbl);
+        }
+        return Click.handled;
+
+      case Stage.lfo:
+        if (inRect(x, y, HUD_X + 12, HUD_Y + 14, 76, 24)) { _lfoSub = 0; return Click.handled; }
+        if (inRect(x, y, HUD_X + 94, HUD_Y + 14, 76, 24)) { _lfoSub = 1; return Click.handled; }
+        if (inRect(x, y, HUD_X + 12, HUD_Y + 46, 76, 26)) { _openMenu = PopupMenu.lfoWave; return Click.handled; }
+        if (inRect(x, y, HUD_X + 94, HUD_Y + 46, 76, 26)) { _openMenu = PopupMenu.lfoDest; return Click.handled; }
+        const bool isL1 = (_lfoSub == 0);
+        if (hitDial(x, y, HUD_X + 244, dialCy)) return startParamDrag(isL1 ? Params.lfo1Speed : Params.lfo2Speed, y, dbl);
+        if (hitDial(x, y, HUD_X + 350, dialCy)) return startParamDrag(isL1 ? Params.lfo1Amount : Params.lfo2Amount, y, dbl);
+        if (inRect(x, y, HUD_X + 430, HUD_Y + 14, 106, 26)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
+        if (inRect(x, y, HUD_X + 430, HUD_Y + 48, 106, 26)) { toggleBool(isL1 ? Params.lfo1Trigger : Params.lfo2Trigger); return Click.handled; }
+        if (inRect(x, y, HUD_X + 550, HUD_Y + 30, 108, 28)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
+        return Click.handled;
+
+      case Stage.fx:
+        foreach (i; 0 .. 4) {
+          if (inRect(x, y, HUD_X + 12.0f + cast(float)(i % 2) * 82.0f, HUD_Y + 14.0f + cast(float)(i / 2) * 34.0f, 78, 26)) {
+            _fxSub = i; return Click.handled;
+          }
+        }
+        if (_fxSub == 0) {
+          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 74, 28)) { toggleBool(Params.chorusOn); return Click.handled; }
+          if (hitDial(x, y, HUD_X + 322, dialCy)) return startParamDrag(Params.chorusDepth, y, dbl);
+          if (hitDial(x, y, HUD_X + 416, dialCy)) return startParamDrag(Params.chorusRate, y, dbl);
+          if (hitDial(x, y, HUD_X + 510, dialCy)) return startParamDrag(Params.chorusFeedback, y, dbl);
+          if (hitDial(x, y, HUD_X + 604, dialCy)) return startParamDrag(Params.chorusLevel, y, dbl);
+        } else if (_fxSub == 1) {
+          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 78, 28)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
+          if (hitDial(x, y, HUD_X + 328, dialCy)) return startParamDrag(Params.delayTime, y, dbl);
+          if (hitDial(x, y, HUD_X + 422, dialCy)) return startParamDrag(Params.delayFeedback, y, dbl);
+          if (hitDial(x, y, HUD_X + 516, dialCy)) return startParamDrag(Params.delayTone, y, dbl);
+          if (hitDial(x, y, HUD_X + 610, dialCy)) return startParamDrag(Params.delayMix, y, dbl);
+        } else if (_fxSub == 2) {
+          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 96, 28)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
+          if (hitDial(x, y, HUD_X + 362, dialCy)) return startParamDrag(Params.effectCtrl1, y, dbl);
+          if (hitDial(x, y, HUD_X + 478, dialCy)) return startParamDrag(Params.effectCtrl2, y, dbl);
+          if (hitDial(x, y, HUD_X + 594, dialCy)) return startParamDrag(Params.effectMix, y, dbl);
+        } else {
+          if (hitDial(x, y, HUD_X + 258, dialCy)) return startParamDrag(Params.eqFreq, y, dbl);
+          if (hitDial(x, y, HUD_X + 372, dialCy)) return startParamDrag(Params.eqLevel, y, dbl);
+          if (hitDial(x, y, HUD_X + 486, dialCy)) return startParamDrag(Params.eqQ, y, dbl);
+          if (hitDial(x, y, HUD_X + 600, dialCy)) return startParamDrag(Params.eqTone, y, dbl);
+        }
+        return Click.handled;
+    }
+  }
+
+  void handleMouseMove(float x, float y) { _hoverX = x; _hoverY = y; }
+
+  void handleMouseDrag(float x, float y, float dx, float dy, MouseState mstate) {
+    _hoverX = x; _hoverY = y;
+    if (_dragMode == DragMode.param && _dragParamIdx >= 0) {
+      const double sens = mstate.shiftPressed ? 0.0018 : 0.0055;
+      setNormParam(_dragParamIdx, _dragStartNorm + cast(double)(_dragStartY - y) * sens);
+    } else if (_dragMode == DragMode.filterXY) {
+      applyFilterXY(x, y);
+    } else if (_dragMode == DragMode.envNode) {
+      applyEnvNodeDrag(x, y);
+    } else if (_dragMode == DragMode.keyboard) {
+      const int note = hitTestKeyboardNote(x, y);
+      if (note != _mouseHeldNote) {
+        if (_mouseHeldNote >= 0 && _client !is null) _client.enqueueGuiNoteOff(_mouseHeldNote);
+        _mouseHeldNote = note;
+        if (note >= 0 && _client !is null) _client.enqueueGuiNoteOn(note, 96);
+      }
+    }
+  }
+
+  void handleStopDrag() {
+    if (_dragMode == DragMode.keyboard && _mouseHeldNote >= 0) {
+      if (_client !is null) _client.enqueueGuiNoteOff(_mouseHeldNote);
+      _mouseHeldNote = -1;
+    }
+    _dragMode = DragMode.none;
+    _dragParamIdx = -1;
+  }
+
+  void handleMouseExit() { _hoverX = -100.0f; _hoverY = -100.0f; }
+
+  private Click startParamDrag(int idx, float y, bool dbl) {
+    if (dbl && idx >= 0 && idx < cast(int) _params.length) {
+      setNormParam(idx, _params[idx].getNormalizedDefault());
+      return Click.handled;
+    }
+    _dragMode = DragMode.param;
+    _dragParamIdx = idx;
+    _dragStartNorm = getNormParam(idx);
+    _dragStartY = y;
+    return Click.handled;
+  }
+
+  private void applyFilterXY(float x, float y) {
+    double cn = cast(double) x / cast(double) BASE_WIDTH;
+    double rn = 1.0 - cast(double)(y - 78.0f) / 360.0;
+    setNormParam(Params.filterCutoff, cn);
+    setNormParam(Params.filterQ, rn);
+  }
+
+  private void applyEnvNodeDrag(float x, float y) {
+    const float padL = 72.0f, uw = cast(float) BASE_WIDTH - 156.0f;
+    const float topY = 104.0f, botY = 468.0f, uh = botY - topY;
+    const int pA = (_envSub == EnvSub.amp) ? Params.ampAttack : ((_envSub == EnvSub.filter) ? Params.filterAttack : Params.menvAttack);
+    const int pD = (_envSub == EnvSub.amp) ? Params.ampDecay  : ((_envSub == EnvSub.filter) ? Params.filterDecay  : Params.menvDecay);
+    const int pS = (_envSub == EnvSub.amp) ? Params.ampSustain : Params.filterSustain;
+    const int pR = (_envSub == EnvSub.amp) ? Params.ampRelease : Params.filterRelease;
+
+    if (_dragEnvNode == 0) {
+      setNormParam(pA, ((x - padL) / uw - 0.04) / 0.26);
+    } else if (_dragEnvNode == 1) {
+      setNormParam(pD, ((x - _envNodeX[0]) / uw - 0.04) / 0.26);
+      if (_envSub != EnvSub.mod) setNormParam(pS, (botY - y) / uh);
+    } else if (_dragEnvNode == 2 && _envSub != EnvSub.mod) {
+      setNormParam(pS, (botY - y) / uh);
+    } else if (_dragEnvNode == 3 && _envSub != EnvSub.mod) {
+      setNormParam(pR, ((x - _envNodeX[2]) / uw - 0.04) / 0.24);
+    }
+  }
+
+  private static bool hitDial(float px, float py, float cx, float cy) pure @nogc nothrow @safe {
+    const float dx = px - cx, dy = py - cy;
+    return (dx * dx + dy * dy) <= (28.0f * 28.0f);
+  }
+
+  // ===========================================================================
+  // 9. DSP Visual Math + Frosted-Glass Primitives (`docs/design_v1.md`)
+  // ===========================================================================
+
+  private RGBA stageAccent() const pure @nogc nothrow @safe {
+    final switch (_stage) {
+      case Stage.main:   return colCyan;
+      case Stage.osc:    return (_oscSub == OscSub.osc2) ? colCoral : ((_oscSub == OscSub.sub) ? colViolet : colCyan);
+      case Stage.filter: return colGold;
+      case Stage.env:    return (_envSub == EnvSub.filter) ? colGold : ((_envSub == EnvSub.mod) ? colViolet : colCyan);
+      case Stage.lfo:    return (_lfoSub == 0) ? colEmerald : colViolet;
+      case Stage.fx:     return colCyan;
+    }
+  }
+
+  private static float filterFreqToX(float hz) pure @nogc nothrow @safe {
+    if (hz < 20.0f) hz = 20.0f;
+    if (hz > 20000.0f) hz = 20000.0f;
+    return (log(hz / 20.0f) / log(1000.0f)) * cast(float) BASE_WIDTH;
+  }
+
+  private static float sampleWaveform(int wf, float phase, float pw) pure @nogc nothrow @safe {
+    float p = phase - cast(float) cast(int) phase;
+    if (p < 0.0f) p += 1.0f;
+    switch (wf) {
+      case Waveform.sine:     return sin(p * 2.0f * PI_F);
+      case Waveform.saw:      return 1.0f - 2.0f * p;
+      case Waveform.pulse:    return (p < pw) ? 0.86f : -0.86f;
+      case Waveform.triangle: return (p < 0.25f) ? (4.0f * p) : ((p < 0.75f) ? (2.0f - 4.0f * p) : (4.0f * p - 4.0f));
+      case Waveform.noise:
+        const float h = sin(p * 127.1f) * 43758.5453f;
+        return (h - cast(int) h) * 1.6f - 0.8f;
+      default: return sin(p * 2.0f * PI_F);
+    }
+  }
+
+  private static float evalFilterMagDb(int kind, float freq, float cut, float resoN) pure @nogc nothrow @safe {
+    if (kind == 0) return 0.0f;
+    const float r = freq / (cut > 1.0f ? cut : 1.0f);
+    const float r2 = r * r;
+    const float Q = 0.65f + resoN * 4.8f;
+    float mag = 1.0f;
+    switch (kind) {
+      case 4: mag = 1.0f / sqrt(1.0f + r2); break; // LP6
+      case 5: mag = 1.0f / sqrt((1.0f - r2) * (1.0f - r2) + (r / Q) * (r / Q)); break; // LP12
+      case 6: case 7: // LP24 / 303 LP
+        const float m1 = 1.0f / sqrt((1.0f - r2) * (1.0f - r2) + (r / (Q * 0.82f)) * (r / (Q * 0.82f)));
+        mag = m1 * m1; break;
+      case 1: mag = r / sqrt(1.0f + r2); break; // HP6
+      case 2: mag = r2 / sqrt((1.0f - r2) * (1.0f - r2) + (r / Q) * (r / Q)); break; // HP12
+      case 3: mag = (r / Q) / sqrt((1.0f - r2) * (1.0f - r2) + (r / Q) * (r / Q)); break; // BP12
+      default: break;
+    }
+    if (mag < 1e-4f) mag = 1e-4f;
+    return 20.0f * log10(mag);
+  }
+
+  /// Analytic phase response in wrapped degrees [-180..+180] for KDR/EQ-style filter phase trace!
+  private static float evalFilterPhaseDeg(int kind, float freq, float cut, float resoN) pure @nogc nothrow @safe {
+    if (kind == 0) return 0.0f;
+    import std.math : atan2;
+    const float r = freq / (cut > 1.0f ? cut : 1.0f);
+    const float r2 = r * r;
+    const float Q = 0.65f + resoN * 4.8f;
+    float rad = 0.0f;
+    switch (kind) {
+      case 4: rad = -atan2(r, 1.0f); break; // LP6
+      case 5: rad = -atan2(r / Q, 1.0f - r2); break; // LP12
+      case 6: case 7: rad = -2.0f * atan2(r / (Q * 0.82f), 1.0f - r2); break; // LP24 / LP DL
+      case 1: rad = PI_F * 0.5f - atan2(r, 1.0f); break; // HP6
+      case 2: rad = PI_F - atan2(r / Q, 1.0f - r2); break; // HP12
+      case 3: rad = PI_F * 0.5f - atan2(r / Q, 1.0f - r2); break; // BP12
+      default: break;
+    }
+    float deg = rad * (180.0f / PI_F);
+    while (deg >  180.0f) deg -= 360.0f;
+    while (deg < -180.0f) deg += 360.0f;
+    return deg;
+  }
+
+  private void drawCockpitGlassSurface(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float x, float y, float w, float h, float rad) const {
+    applyFrostedGlassBlur(cropped, dirty, scale, x + 2.0f, y + 2.0f, w - 4.0f, h - 4.0f);
+    drawGlassPanel(c, x, y, w, h, RGBA(14, 18, 30, 174), RGBA(214, 228, 255, 56), rad);
+    pathRoundedRect(c, x + 1.0f, y + 1.0f, w - 2.0f, h * 0.44f, rad);
+    c.fillStyle = RGBA(220, 234, 255, 11);
+    c.fill();
+  }
+
+  private void drawHoverBtn(ref Canvas c, float x, float y, float w, float h, float rad = 9.0f) const {
+    if (inRect(_hoverX, _hoverY, x, y, w, h)) {
+      drawGlassPanel(c, x, y, w, h, RGBA(255, 255, 255, 22), RGBA(255, 255, 255, 52), rad);
+    }
+  }
+
+  private void drawSoftWell(ref Canvas c, float x, float y, float w, float h, float rad = 9.0f) const {
+    const bool hov = inRect(_hoverX, _hoverY, x, y, w, h);
+    drawGlassPanel(c, x, y, w, h, hov ? RGBA(255, 255, 255, 24) : RGBA(255, 255, 255, 9),
+                   hov ? RGBA(255, 255, 255, 54) : RGBA(0, 0, 0, 0), rad);
+  }
+
+  private void drawLedToggle(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float x, float y, float w, float h, string label, bool on, RGBA accent) {
+    drawHoverBtn(c, x, y, w, h, 8.0f);
+    fillCircle(c, x + 13.0f, y + h * 0.5f, 2.5f, on ? accent : colLedOff);
+    drawTxtFit(cropped, dirty, scale, label, x + (w + 14.0f) * 0.5f, y + h * 0.5f, w - 24.0f, 10.5f,
+               on ? colTextBright : colTextMuted, HorizontalAlignment.center);
+  }
+
+  private void drawDial(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float cx, float cy, float r, double normValD, bool bipolar, RGBA accent,
+      string label, const(char)[] valueText) {
+    float nv = cast(float) normValD;
+    if (nv < 0.0f) nv = 0.0f;
+    if (nv > 1.0f) nv = 1.0f;
+
+    const float startAng = 0.75f * PI_F, sweepAng = 1.50f * PI_F;
+    const float valAng = startAng + nv * sweepAng;
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    cx = snapToScale(cx, sc);
+    cy = snapToScale(cy, sc);
+
+    fillCircle(c, cx, cy, r - 3.5f, RGBA(12, 16, 26, 130));
+    strokeCircle(c, cx, cy, r - 3.5f, RGBA(210, 228, 255, 76), physBorder(sc));
+    drawArc(c, cx, cy, r, startAng, startAng + sweepAng, RGBA(110, 128, 168, 52), 2.8f);
+
+    if (bipolar) {
+      const float midAng = startAng + 0.5f * sweepAng;
+      if (valAng >= midAng) drawArc(c, cx, cy, r, midAng, valAng, accent, 3.0f);
+      else drawArc(c, cx, cy, r, valAng, midAng, accent, 3.0f);
+    } else if (nv > 0.005f) {
+      drawArc(c, cx, cy, r, startAng, valAng, accent, 3.0f);
+    }
+
+    drawThickLine(c, cx + cos(valAng) * (r * 0.32f), cy + sin(valAng) * (r * 0.32f),
+                  cx + cos(valAng) * (r - 4.5f), cy + sin(valAng) * (r - 4.5f), 1.9f, colTextBright);
+
+    drawTxt(cropped, dirty, scale, label, cx, cy - r - 6.0f, 10.5f, colTextMuted,
+            HorizontalAlignment.center, VerticalAlignment.baseline);
+    drawTxt(cropped, dirty, scale, valueText, cx, cy + r + 13.5f, 11.0f, colTextBright,
+            HorizontalAlignment.center, VerticalAlignment.baseline);
+  }
+
+  private static void applyFrostedGlassBlur(
+      ImageRef!RGBA cropped, box2i dirty, float scale,
+      float lx, float ly, float lw, float lh) {
+    int x0 = cast(int)(lx * scale) - dirty.min.x;
+    int y0 = cast(int)(ly * scale) - dirty.min.y;
+    int x1 = cast(int)((lx + lw) * scale) - dirty.min.x;
+    int y1 = cast(int)((ly + lh) * scale) - dirty.min.y;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x1 > cropped.w) x1 = cropped.w; if (y1 > cropped.h) y1 = cropped.h;
+    const int w = x1 - x0, h = y1 - y0;
+    if (w <= 4 || h <= 4) return;
+    enum int MAX_DIM = 2048;
+    if (w > MAX_DIM || h > MAX_DIM) return;
+    const int rad = (scale >= 1.5f) ? 6 : 4;
+    const int span = rad * 2 + 1;
+    RGBA[MAX_DIM] lineBuf;
+
+    foreach (pass; 0 .. 2) {
+      foreach (y; y0 .. y1) {
+        auto row = cropped.scanline(y);
+        int sr = 0, sg = 0, sb = 0;
+        foreach (k; -rad .. rad + 1) {
+          int sx = x0 + k; if (sx < x0) sx = x0; if (sx >= x1) sx = x1 - 1;
+          sr += row[sx].r; sg += row[sx].g; sb += row[sx].b;
+        }
+        foreach (i; 0 .. w) {
+          lineBuf[i] = RGBA(cast(ubyte)(sr / span), cast(ubyte)(sg / span), cast(ubyte)(sb / span), 255);
+          int ox = x0 + i - rad; if (ox < x0) ox = x0;
+          int ix = x0 + i + rad + 1; if (ix >= x1) ix = x1 - 1;
+          sr += cast(int) row[ix].r - cast(int) row[ox].r;
+          sg += cast(int) row[ix].g - cast(int) row[ox].g;
+          sb += cast(int) row[ix].b - cast(int) row[ox].b;
+        }
+        row[x0 .. x1] = lineBuf[0 .. w];
+      }
+      foreach (x; x0 .. x1) {
+        int sr = 0, sg = 0, sb = 0;
+        foreach (k; -rad .. rad + 1) {
+          int sy = y0 + k; if (sy < y0) sy = y0; if (sy >= y1) sy = y1 - 1;
+          const RGBA p = cropped.scanline(sy)[x];
+          sr += p.r; sg += p.g; sb += p.b;
+        }
+        foreach (i; 0 .. h) {
+          lineBuf[i] = RGBA(cast(ubyte)(sr / span), cast(ubyte)(sg / span), cast(ubyte)(sb / span), 255);
+          int oy = y0 + i - rad; if (oy < y0) oy = y0;
+          int iy = y0 + i + rad + 1; if (iy >= y1) iy = y1 - 1;
+          const RGBA pin = cropped.scanline(iy)[x], pout = cropped.scanline(oy)[x];
+          sr += cast(int) pin.r - cast(int) pout.r;
+          sg += cast(int) pin.g - cast(int) pout.g;
+          sb += cast(int) pin.b - cast(int) pout.b;
+        }
+        foreach (i; 0 .. h) cropped.scanline(y0 + i)[x] = lineBuf[i];
+      }
+    }
+  }
+
+  private void drawGlassPanel(
+      ref Canvas c, float x, float y, float w, float h, RGBA fill, RGBA border, float rad = 14.0f) const {
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    const float sx = snapToScale(x, sc), sy = snapToScale(y, sc);
+    const float sw = snapToScale(x + w, sc) - sx, sh = snapToScale(y + h, sc) - sy;
+    if (sw <= 2.0f || sh <= 2.0f) return;
+    const float bw = physBorder(sc);
+
+    pathRoundedRect(c, sx, sy, sw, sh, rad);
+    c.fillStyle = fill;
+    c.fill();
+
+    if (border.a > 0) {
+      const float r = (rad > sw * 0.5f) ? sw * 0.5f : ((rad > sh * 0.5f) ? sh * 0.5f : rad);
+      drawThickLine(c, sx + r, sy + bw * 0.5f, sx + sw - r, sy + bw * 0.5f, bw, border);
+      drawThickLine(c, sx + r, sy + sh - bw * 0.5f, sx + sw - r, sy + sh - bw * 0.5f, bw, border);
+      drawThickLine(c, sx + bw * 0.5f, sy + r, sx + bw * 0.5f, sy + sh - r, bw, border);
+      drawThickLine(c, sx + sw - bw * 0.5f, sy + r, sx + sw - bw * 0.5f, sy + sh - r, bw, border);
+      drawArc(c, sx + r, sy + r, r - bw * 0.5f, PI_F, 1.5f * PI_F, border, bw);
+      drawArc(c, sx + sw - r, sy + r, r - bw * 0.5f, 1.5f * PI_F, 2.0f * PI_F, border, bw);
+      drawArc(c, sx + sw - r, sy + sh - r, r - bw * 0.5f, 0.0f, 0.5f * PI_F, border, bw);
+      drawArc(c, sx + r, sy + sh - r, r - bw * 0.5f, 0.5f * PI_F, PI_F, border, bw);
+    }
+  }
+
+  private static void pathRoundedRect(ref Canvas c, float x, float y, float w, float h, float rad) {
+    float r = rad;
+    if (r > w * 0.5f) r = w * 0.5f;
+    if (r > h * 0.5f) r = h * 0.5f;
+    if (r < 0.5f) r = 0.5f;
+    enum int COR = 6;
+    c.beginPath();
+    foreach (i; 0 .. COR + 1) {
+      const float a = PI_F + 0.5f * PI_F * (cast(float) i / cast(float) COR);
+      const float px = (x + r) + cos(a) * r, py = (y + r) + sin(a) * r;
+      if (i == 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    foreach (i; 0 .. COR + 1) {
+      const float a = 1.5f * PI_F + 0.5f * PI_F * (cast(float) i / cast(float) COR);
+      c.lineTo((x + w - r) + cos(a) * r, (y + r) + sin(a) * r);
+    }
+    foreach (i; 0 .. COR + 1) {
+      const float a = 0.0f + 0.5f * PI_F * (cast(float) i / cast(float) COR);
+      c.lineTo((x + w - r) + cos(a) * r, (y + h - r) + sin(a) * r);
+    }
+    foreach (i; 0 .. COR + 1) {
+      const float a = 0.5f * PI_F + 0.5f * PI_F * (cast(float) i / cast(float) COR);
+      c.lineTo((x + r) + cos(a) * r, (y + h - r) + sin(a) * r);
+    }
+    c.closePath();
+  }
+
+  private static float snapF(float v) pure @nogc nothrow @safe {
+    return (v >= 0.0f) ? cast(float) cast(int)(v + 0.5f) : -cast(float) cast(int)(-v + 0.5f);
+  }
+  private static float snapToScale(float v, float scale) pure @nogc nothrow @safe {
+    return (scale > 0.0f) ? (snapF(v * scale) / scale) : snapF(v);
+  }
+  private static float physBorder(float scale) pure @nogc nothrow @safe {
+    const float bPx = (scale >= 1.8f) ? 2.0f : 1.0f;
+    return (scale > 0.0f) ? (bPx / scale) : 1.0f;
+  }
+  private static bool inRect(float px, float py, float x, float y, float w, float h) pure @nogc nothrow @safe {
+    return px >= x && px <= x + w && py >= y && py <= y + h;
+  }
+  private void fillBox(ref Canvas c, float x, float y, float w, float h, RGBA col) const {
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    const float x0 = snapToScale(x, sc), y0 = snapToScale(y, sc);
+    const float x1 = snapToScale(x + w, sc), y1 = snapToScale(y + h, sc);
+    if (x1 <= x0 || y1 <= y0) return;
+    c.fillStyle = col;
+    c.fillRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  private void drawHLine(ref Canvas c, float x0, float x1, float y, RGBA col) const {
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    const float sx0 = snapToScale(x0, sc), sx1 = snapToScale(x1, sc), sy = snapToScale(y, sc);
+    if (sx1 <= sx0) return;
+    c.fillStyle = col;
+    c.fillRect(sx0, sy, sx1 - sx0, physBorder(sc));
+  }
+  private void drawVLine(ref Canvas c, float x, float y0, float y1, RGBA col) const {
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    const float sx = snapToScale(x, sc), sy0 = snapToScale(y0, sc), sy1 = snapToScale(y1, sc);
+    if (sy1 <= sy0) return;
+    c.fillStyle = col;
+    c.fillRect(sx, sy0, physBorder(sc), sy1 - sy0);
+  }
+  private void fillCircle(ref Canvas c, float cx, float cy, float r, RGBA col) const {
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    c.fillStyle = col;
+    c.fillCircle(snapToScale(cx, sc), snapToScale(cy, sc), r);
+  }
+  private void strokeCircle(ref Canvas c, float cx, float cy, float r, RGBA col, float w) const {
+    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
+    drawArc(c, snapToScale(cx, sc), snapToScale(cy, sc), r, 0.0f, 2.0f * PI_F, col, w);
+  }
+  private static void drawThickLine(ref Canvas c, float x0, float y0, float x1, float y1, float w, RGBA col) {
+    const float dx = x1 - x0, dy = y1 - y0, len = sqrt(dx * dx + dy * dy);
+    if (len < 1e-4f) return;
+    const float nx = (-dy / len) * (w * 0.5f), ny = (dx / len) * (w * 0.5f);
+    c.beginPath();
+    c.moveTo(x0 + nx, y0 + ny); c.lineTo(x1 + nx, y1 + ny);
+    c.lineTo(x1 - nx, y1 - ny); c.lineTo(x0 - nx, y0 - ny);
+    c.closePath();
+    c.fillStyle = col;
+    c.fill();
+  }
+  private static void drawArc(ref Canvas c, float cx, float cy, float r, float a0, float a1, RGBA col, float w) {
+    if (a1 <= a0 + 0.001f) return;
+    enum int SEGS = 28;
+    const float rIn = r - w * 0.5f, rOut = r + w * 0.5f;
+    c.beginPath();
+    foreach (i; 0 .. SEGS + 1) {
+      const float a = a0 + (a1 - a0) * (cast(float) i / cast(float) SEGS);
+      const float px = cx + cos(a) * rOut, py = cy + sin(a) * rOut;
+      if (i == 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    for (int i = SEGS; i >= 0; --i) {
+      const float a = a0 + (a1 - a0) * (cast(float) i / cast(float) SEGS);
+      c.lineTo(cx + cos(a) * rIn, cy + sin(a) * rIn);
+    }
+    c.closePath();
+    c.fillStyle = col;
+    c.fill();
+  }
+
+  private void drawTxt(
+      ImageRef!RGBA cropped, box2i dirty, float scale, const(char)[] text,
+      float lx, float ly, float sizePx, RGBA col,
+      HorizontalAlignment hAlign, VerticalAlignment vAlign = VerticalAlignment.center) {
+    if (_font is null || text.length == 0) return;
+    const float effPx = (sizePx < 10.5f) ? 10.5f : sizePx;
+    const float scaledPx = snapF(effPx * scale);
+    const float px = snapF(lx * scale - cast(float) dirty.min.x);
+    const float py = snapF(ly * scale - cast(float) dirty.min.y);
+    cropped.fillText(_font, text, scaledPx, 0.25f * scale, col, px, py, hAlign, vAlign);
+  }
+
+  private void drawTxtFit(
+      ImageRef!RGBA cropped, box2i dirty, float scale, const(char)[] text,
+      float lx, float ly, float maxW, float sizePx, RGBA col, HorizontalAlignment hAlign) {
+    if (_font is null || text.length == 0) return;
+    float effPx = (sizePx < 10.0f) ? 10.0f : sizePx;
+    float scaledPx = snapF(effPx * scale);
+    const float lsp = 0.25f * scale;
+    const float maxPhys = maxW * scale;
+    if (maxPhys > 4.0f) {
+      const box2i b = _font.measureText(text, scaledPx, lsp);
+      if (b.width > maxPhys && b.width > 0) {
+        scaledPx = snapF(scaledPx * (maxPhys / cast(float) b.width));
+        if (scaledPx < 9.0f) scaledPx = 9.0f;
+      }
+    }
+    const float px = snapF(lx * scale - cast(float) dirty.min.x);
+    const float py = snapF(ly * scale - cast(float) dirty.min.y);
+    cropped.fillText(_font, text, scaledPx, lsp, col, px, py, hAlign, VerticalAlignment.center);
+  }
+
+  // ===========================================================================
+  // 10. Parameter Accessors & Formatters
+  // ===========================================================================
+
+  private bool getBoolParam(int idx, bool fb) const {
+    if (idx < 0 || idx >= cast(int) _params.length) return fb;
+    if (auto p = cast(BoolParameter) _params[idx]) return p.valueAtomic();
+    return fb;
+  }
+  private int getIntParam(int idx, int fb) const {
+    if (idx < 0 || idx >= cast(int) _params.length) return fb;
+    if (auto p = cast(IntegerParameter) _params[idx]) return p.valueAtomic();
+    return fb;
+  }
+  private float getFloatParam(int idx, float fb) const {
+    if (idx < 0 || idx >= cast(int) _params.length) return fb;
+    if (auto p = cast(FloatParameter) _params[idx]) return p.valueAtomic();
+    return fb;
+  }
+  private double getNormParam(int idx) {
+    if (idx < 0 || idx >= cast(int) _params.length) return 0.0;
+    return _params[idx].getNormalized();
+  }
+  private void toggleBool(int idx) {
+    if (idx < 0 || idx >= cast(int) _params.length) return;
+    auto p = cast(BoolParameter) _params[idx];
+    if (p is null) return;
+    setBoolParam(idx, !p.valueAtomic());
+  }
+  private void setBoolParam(int idx, bool v) {
+    if (idx < 0 || idx >= cast(int) _params.length) return;
+    auto p = cast(BoolParameter) _params[idx];
+    if (p is null) return;
+    if (_hasClient) { p.beginParamEdit(); p.setFromGUI(v); p.endParamEdit(); }
+    else p.setFromHost(v ? 1.0 : 0.0);
+  }
+  private void setIntParam(int idx, int v) {
+    if (idx < 0 || idx >= cast(int) _params.length) return;
+    auto p = cast(IntegerParameter) _params[idx];
+    if (p is null) return;
+    if (v < p.minValue()) v = p.minValue();
+    if (v > p.maxValue()) v = p.maxValue();
+    if (_hasClient) { p.beginParamEdit(); p.setFromGUI(v); p.endParamEdit(); }
+    else {
+      const int span = p.maxValue() - p.minValue();
+      p.setFromHost((span > 0) ? (cast(double)(v - p.minValue()) / cast(double) span) : 0.0);
+    }
+  }
+  private void setNormParam(int idx, double norm) {
+    if (idx < 0 || idx >= cast(int) _params.length) return;
+    if (norm < 0.0) norm = 0.0;
+    if (norm > 1.0) norm = 1.0;
+    auto p = _params[idx];
+    if (_hasClient) {
+      if (auto fp = cast(FloatParameter) p) { fp.beginParamEdit(); fp.setFromGUINormalized(norm); fp.endParamEdit(); return; }
+      if (auto ip = cast(IntegerParameter) p) { ip.beginParamEdit(); ip.setFromGUINormalized(norm); ip.endParamEdit(); return; }
+      if (auto bp = cast(BoolParameter) p) { bp.beginParamEdit(); bp.setFromGUI(norm >= 0.5); bp.endParamEdit(); return; }
+    }
+    p.setFromHost(norm);
+  }
+
+  private static string waveformLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[5] lbls = ["Sine", "Saw", "Pulse", "Triangle", "Noise"];
+    return (i >= 0 && i < 5) ? lbls[i] : "Sine";
+  }
+  private static string waveformShortLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[5] lbls = ["SIN", "SAW", "PLS", "TRI", "NSE"];
+    return (i >= 0 && i < 5) ? lbls[i] : "SIN";
+  }
+  private static string filterLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[8] lbls = ["OFF", "HP 6", "HP 12", "BP 12", "LP 6", "LP 12", "LP 24", "LP DL"];
+    return (i >= 0 && i < 8) ? lbls[i] : "LP 12";
+  }
+  private static string menvDestLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[3] lbls = ["OSC 2", "FM", "PW"];
+    return (i >= 0 && i < 3) ? lbls[i] : "OSC 2";
+  }
+  private static string lfoDestLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[7] lbls = ["OSC2", "O1+2", "FLT", "AMP", "PW", "FM", "PAN"];
+    return (i >= 0 && i < 7) ? lbls[i] : "O1+2";
+  }
+  private static string mulLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[3] lbls = ["1x", "DOT", "TRIP"];
+    return (i >= 0 && i < 3) ? lbls[i] : "1x";
+  }
+  private static string delayLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[4] lbls = ["Stereo", "Cross", "Ping-Pong", "Mono"];
+    return (i >= 0 && i < 4) ? lbls[i] : "Stereo";
+  }
+  private static string effectLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[7] lbls = ["ad1", "ad2", "dd", "deci", "ring", "comp", "ph3"];
+    return (i >= 0 && i < 7) ? lbls[i] : "ad1";
+  }
+
+  private static const(char)[] fmtPct(float v, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%.0f%%", cast(double) v);
+    return (n > 0) ? b[0 .. n] : "0%";
+  }
+  private static const(char)[] fmtInt(int v, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%d", v);
+    return (n > 0) ? b[0 .. n] : "0";
+  }
+  private static const(char)[] fmtFloat1(float v, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%.1f", cast(double) v);
+    return (n > 0) ? b[0 .. n] : "0.0";
+  }
+  private static const(char)[] fmtSignedInt(int v, const(char)* suf, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%+d%s", v, suf);
+    return (n > 0) ? b[0 .. n] : "0";
+  }
+  private static const(char)[] fmtSignedFloat(float v, const(char)* suf, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%+.0f%s", cast(double) v, suf);
+    return (n > 0) ? b[0 .. n] : "0";
+  }
+  private static const(char)[] fmtDb1(float v, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%+.1fdB", cast(double) v);
+    return (n > 0) ? b[0 .. n] : "0dB";
+  }
+  private static const(char)[] fmtDeg(float v, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%.0f deg", cast(double) v);
+    return (n > 0) ? b[0 .. n] : "0";
+  }
+  private static const(char)[] fmtSec(float s, ref char[24] b) {
+    int n;
+    if (s < 0.002f) n = snprintf(b.ptr, b.length, "0ms");
+    else if (s < 1.0f) n = snprintf(b.ptr, b.length, "%.0fms", cast(double)(s * 1000.0f));
+    else n = snprintf(b.ptr, b.length, "%.2fs", cast(double) s);
+    return (n > 0) ? b[0 .. n] : "0ms";
+  }
+  private static const(char)[] fmtHz1(float hz, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%.2fHz", cast(double) hz);
+    return (n > 0) ? b[0 .. n] : "0Hz";
+  }
+  private static const(char)[] fmtFreq(float hz, ref char[24] b) {
+    const int n = (hz >= 1000.0f)
+      ? snprintf(b.ptr, b.length, "%.1fk", cast(double)(hz * 0.001f))
+      : snprintf(b.ptr, b.length, "%.0fHz", cast(double) hz);
+    return (n > 0) ? b[0 .. n] : "1k";
+  }
 
 private:
+  enum Stage    { main, osc, filter, env, lfo, fx }
+  enum OscSub   { osc1, osc2, sub }
+  enum EnvSub   { amp, filter, mod }
+  enum DragMode { none, param, filterXY, envNode, keyboard }
 
-  auto _param(Params id)() { return typedParam!id(_params); }
-
-  box2i _buildChorus(int x, int y) {
-    auto label = _addLabel("Chorus", x, y, fontMedium);
-    auto on = _buildSwitch(
-        _param!(Params.chorusOn),
-        rectangle(x, label.position.max.y + marginH, knobRad, knobRad),
-        "ON");
-
-    auto multi = _buildSlider(
-        _param!(Params.chorusMulti),
-        rectangle(on.max.x + marginW, on.min.y, slideWidth, slideHeight / 3),
-        "", []);
-    _chorusMulti = _addLabel("1", multi.max.x, multi.min.y, fontLarge);
-    auto multiLabel = _addLabel("multi",
-                                _chorusMulti.position.min.x,
-                                _chorusMulti.position.max.y + marginH,
-                                fontSmall);
-    _chorusMulti.width = multiLabel.width;
-
-    auto chorusTime = _buildKnob(
-        _param!(Params.chorusTime),
-        rectangle(x, on.max.y + marginH, knobRad, knobRad),
-        "time");
-    auto chorusDepth = _buildKnob(
-        _param!(Params.chorusDepth),
-        rectangle(chorusTime.max.x + marginW,
-                  on.max.y + marginH, knobRad, knobRad),
-        "deph");
-    auto chorusRate = _buildKnob(
-        _param!(Params.chorusRate),
-        rectangle(chorusDepth.max.x + marginH,
-                  on.max.y + marginH, knobRad, knobRad),
-        "rate");
-
-    auto chorusFeedback = _buildKnob(
-        _param!(Params.chorusFeedback),
-        rectangle(x, chorusTime.max.y + marginH, knobRad, knobRad),
-        "fdbk");
-    auto chorusLevel = _buildKnob(
-        _param!(Params.chorusLevel),
-        rectangle(chorusFeedback.max.x + marginW,
-                  chorusTime.max.y + marginH, knobRad, knobRad),
-        "levl");
-    auto chorusWidth = _buildKnob(
-        _param!(Params.chorusWidth),
-        rectangle(chorusLevel.max.x + marginW,
-                  chorusTime.max.y + marginH, knobRad, knobRad),
-        "widh");
-    return expand(label.position, on,
-                  _chorusMulti.position, multiLabel.position,
-                  chorusTime, chorusDepth, chorusRate,
-                  chorusFeedback, chorusLevel, chorusWidth);
-  }
-
-  box2i _buildDelay(int x, int y) {
-    auto label = _addLabel("Delay", x, y, fontMedium);
-    auto kind = _buildSlider(
-        _param!(Params.delayKind),
-        rectangle(x, label.position.max.y + marginW, slideWidth, slideHeight * 3 / 5),
-        "kind", delayNames);
-    auto mul = _buildSlider(
-        _param!(Params.delayMul),
-        rectangle(kind.max.x + marginW, kind.min.y, slideWidth, slideHeight * 3 / 5),
-        "note", mulNames);
-
-    auto spread = _buildKnob(
-        _param!(Params.delaySpread),
-        rectangle(mul.max.x + marginW, mul.min.y, knobRad, knobRad), "sprd");
-    auto feedback = _buildKnob(
-        _param!(Params.delayFeedback),
-        rectangle(spread.min.x, spread.max.y + marginH, knobRad, knobRad), "fdbk");
-    auto tone = _buildKnob(
-        _param!(Params.delayTone),
-        rectangle(spread.min.x, feedback.max.y + marginH, knobRad, knobRad), "tone");
-
-    auto mix = _buildKnob(
-        _param!(Params.delayMix),
-        rectangle(x, tone.min.y, knobRad, knobRad), "mix");
-    auto time = _buildKnob(
-        _param!(Params.delayTime),
-        rectangle(mul.min.x, tone.min.y, knobRad, knobRad), "time");
-
-    return expand(label.position, kind, time, mul, mix, spread, feedback, tone);
-  }
-
-  /// Builds the Voice section.
-  box2i _buildVoice(int x, int y) {
-    auto label = _addLabel("Voice", x, y, fontMedium);
-    auto kind = _buildSlider(
-        _params[Params.voiceKind],
-        rectangle(x, label.position.max.y + marginH, slideWidth, slideHeight / 3),
-        "", voiceKindNames);
-    auto poly = _buildSlider(
-        _param!(Params.voicePoly),
-        rectangle(x, kind.max.y + marginH, slideWidth, slideHeight / 3),
-        "", []);
-    const polyWidth = kind.width - poly.width;
-    _poly = _addLabel(maxPoly.stringof, poly.max.x, poly.min.y, fontLarge);
-    _poly.width = polyWidth;
-    auto polyLabel = _addLabel("voices",
-                               _poly.position.min.x,
-                               _poly.position.max.y + marginH,
-                               fontSmall);
-    polyLabel.width = polyWidth;
-    auto port = _buildKnob(
-        typedParam!(Params.voicePortament)(_params),
-        rectangle(x, poly.max.y + marginH, knobRad, knobRad), "port");
-    // const portAuto =
-    _buildSwitch(
-        _param!(Params.voicePortamentAuto),
-        rectangle(port.max.x + marginW, port.min.y, knobRad, knobRad),
-        "auto");
-    return expand(label.position, kind, port, _poly.position);
-  }
-
-  /// Builds the Master section.
-  box2i _buildMaster(int x, int y) {
-    auto oscMaster = this._addLabel("Master", x, y, fontMedium);
-    auto oscKeyShift = this._buildSlider(
-        _params[Params.oscKeyShift],
-        rectangle(oscMaster.position.min.x, oscMaster.position.max.y + marginH,
-                  slideWidth, slideHeight),
-        "pitch", pitchLabels);
-    auto oscMasterMix = this._buildKnob(
-        typedParam!(Params.oscMix)(_params),
-        rectangle(oscKeyShift.max.x + marginW, oscKeyShift.min.y,
-                  knobRad, knobRad),
-        "mix",
-    );
-    auto oscMasterPhase = this._buildKnob(
-        typedParam!(Params.oscPhase)(_params),
-        rectangle(oscMasterMix.min.x, oscMasterMix.max.y + marginH, knobRad, knobRad),
-        "phase",
-    );
-    auto oscMasterPW = this._buildKnob(
-        typedParam!(Params.oscPulseWidth)(_params),
-        rectangle(oscMasterMix.max.x + marginW, oscMasterMix.min.y, knobRad, knobRad),
-        "p/w",
-    );
-    auto oscMasterTune = this._buildKnob(
-        typedParam!(Params.oscTune)(_params),
-        rectangle(oscMasterPW.min.x, oscMasterPhase.min.y, knobRad, knobRad),
-        "tune",
-    );
-
-    // Amplifier
-    auto ampGain = this._buildKnob(
-        typedParam!(Params.ampGain)(_params),
-        rectangle(oscMasterPhase.min.x, oscMasterPhase.max.y + marginH,
-                  knobRad, knobRad),
-        "gain",
-    );
-    auto ampVel = this._buildKnob(
-        typedParam!(Params.ampVel)(_params),
-        rectangle(oscMasterTune.min.x, oscMasterTune.max.y + marginH,
-                  knobRad, knobRad),
-        "vel",
-    );
-    return expand(oscMaster.position, oscMasterMix,
-                  oscKeyShift, oscMasterPhase,
-                  oscMasterPW, oscMasterTune,
-                  ampGain, ampVel);
-  }
-
-  /// Builds the Osc section.
-  box2i _buildOsc(int x, int y) {
-    // osc1
-    auto osc1lab = this._addLabel("Osc1", x, y, fontMedium);
-    auto osc1wave = this._buildSlider(
-        _params[Params.osc1Waveform],
-        rectangle(osc1lab.position.min.x, osc1lab.position.max.y + marginH,
-                  slideWidth, slideHeight),
-        "wave",
-        waveNames,
-    );
-    auto osc1det = this._buildKnob(
-        cast(FloatParameter) _params[Params.osc1Det],
-        rectangle(osc1wave.max.x + marginW, osc1wave.min.y, knobRad, knobRad),
-        "det");
-    auto osc1fm = this._buildKnob(
-          cast(FloatParameter) _params[Params.osc1FM],
-          rectangle(osc1det.min.x, osc1det.max.y + marginH,
-                    knobRad, knobRad),
-          "fm");
-
-    // oscSub
-    auto oscSublab = this._addLabel(
-        "OscSub", osc1det.max.x, osc1lab.position.min.y, fontMedium);
-    auto oscSubwave = this._buildSlider(
-        _params[Params.oscSubWaveform],
-        rectangle(oscSublab.position.min.x + marginW, osc1wave.min.y,
-                  slideWidth, slideHeight),
-        "wave", waveNames);
-    auto oscSubVol = this._buildKnob(
-        cast(FloatParameter) _params[Params.oscSubVol],
-        rectangle(oscSubwave.max.x + marginW, oscSubwave.min.y, knobRad, knobRad),
-        "vol  ");
-    auto oscSubOct = this._buildSwitch(
-        typedParam!(Params.oscSubOct)(_params),
-        rectangle(oscSubVol.min.x, osc1fm.min.y, knobRad, knobRad),
-        "-1oct"
-    );
-
-    // osc2
-    auto osc2lab = this._addLabel(
-        "Osc2", osc1lab.position.min.x, osc1wave.max.y + marginH * 3, fontMedium);
-    auto osc2wave = this._buildSlider(
-        _params[Params.osc2Waveform],
-        rectangle(osc1wave.min.x, osc2lab.position.max.y + marginW,
-                  slideWidth, slideHeight),
-        "wave",
-        waveNames,
-    );
-    auto osc2ring = this._buildSwitch(
-        typedParam!(Params.osc2Ring)(_params),
-        rectangle(osc1det.min.x, osc2wave.min.y, knobRad, knobRad),
-        "ring"
-    );
-    auto osc2sync = this._buildSwitch(
-        typedParam!(Params.osc2Sync)(_params),
-        rectangle(osc2ring.min.x, osc2ring.max.y + marginH, knobRad, knobRad),
-        "sync"
-    );
-    auto osc2pitch = this._buildSlider(
-        _params[Params.osc2Pitch],
-        rectangle(oscSubwave.min.x, osc2ring.min.y, slideWidth, slideHeight),
-        "pitch", pitchLabels);
-    auto osc2tune = this._buildKnob(
-        cast(FloatParameter) _params[Params.osc2Fine],
-        rectangle(oscSubVol.min.x, osc2ring.min.y, knobRad, knobRad),
-        "tune");
-    auto osc2track = this._buildSwitch(
-        typedParam!(Params.osc2Track)(_params),
-        rectangle(osc2tune.min.x, osc2sync.min.y, knobRad, knobRad),
-        "track"
-    );
-    return expand(osc1lab.position, osc1wave, osc1det, osc1fm,
-                  osc2lab.position, osc2wave, osc2ring, osc2sync,
-                  osc2pitch, osc2tune, osc2track,
-                  oscSublab.position, oscSubwave, oscSubVol, oscSubOct);
-  }
-
-  /// Builds the Filter section.
-  box2i _buildFilter(int x, int y) {
-    auto filterLab = this._addLabel("Filter", x, y, fontMedium);
-    auto filterKind = this._buildSlider(
-        _params[Params.filterKind],
-        rectangle(x, y + fontMedium + marginH, slideWidth, slideHeight),
-        "type", filterNames);
-    auto filterCutoff = this._buildKnob(
-        typedParam!(Params.filterCutoff)(_params),
-        rectangle(filterKind.max.x + marginW, filterKind.min.y,
-                  knobRad, knobRad),
-        "frq");
-    auto filterQ = this._buildKnob(
-        typedParam!(Params.filterQ)(_params),
-        rectangle(filterCutoff.min.x, filterCutoff.max.y + marginH,
-                  knobRad, knobRad),
-        "res");
-    auto saturation = this._buildKnob(
-        typedParam!(Params.saturation)(_params),
-        rectangle(filterCutoff.min.x, filterQ.max.y + marginH,
-                  knobRad, knobRad),
-        "sat");
-    auto filterEnvAmount = this._buildKnob(
-        typedParam!(Params.filterEnvAmount)(_params),
-        rectangle(filterCutoff.max.x + marginW, filterKind.min.y,
-                  knobRad, knobRad),
-        "amt");
-    auto filterTrack = this._buildKnob(
-        typedParam!(Params.filterTrack)(_params),
-        rectangle(filterEnvAmount.min.x, filterQ.min.y,
-                  knobRad, knobRad),
-        "track");
-    auto filterVel = this._buildSwitch(
-        typedParam!(Params.filterUseVelocity)(_params),
-        rectangle(filterTrack.min.x, filterTrack.max.y + marginH,
-                  knobRad, knobRad),
-        "vel"
-    );
-    return expand(filterLab.position, filterKind, filterCutoff, filterQ,
-                  saturation, filterEnvAmount, filterTrack, filterVel);
-  }
-
-  /// Builds a ADSR section. Assumes params for ADSR are contiguous.
-  box2i _buildADSR(int x, int y, string label, Params attack) {
-    auto EnvLab = this._addLabel(label, x, y, fontMedium);
-    enum height = cast(int) (slideHeight * 2f / 5);
-    auto A = this._buildSlider(
-        _params[attack],
-        rectangle(x, EnvLab.position.max.y + marginH, slideWidth, height),
-        "A", []
-    );
-    auto D = this._buildSlider(
-        _params[attack + 1],
-        rectangle(A.max.x + marginW, A.min.y, slideWidth, height),
-        "D", []
-    );
-    auto S = this._buildSlider(
-        _params[attack + 2],
-        rectangle(D.max.x + marginW, A.min.y, slideWidth, height),
-        "S", []
-    );
-    auto R = this._buildSlider(
-        _params[attack + 3],
-        rectangle(S.max.x + marginW, A.min.y, slideWidth, height),
-        "R", []
-    );
-    return expand(EnvLab.position, A, D, S, R);
-  }
-
-  /// Build "ModEnv" section.
-  box2i _buildModEnv(int x, int y) {
-    auto menvLabel = this._addLabel("ModEnv", x, y, fontMedium);
-    auto menvDest = this._buildSlider(
-        _params[Params.menvDest],
-        rectangle(
-            menvLabel.position.min.x,
-            menvLabel.position.max.y + marginH,
-            slideWidth, slideHeight,
-        ), "dst", menvDestNames);
-    auto menvAmount = this._buildKnob(
-        typedParam!(Params.menvAmount)(_params),
-        rectangle(menvDest.max.x + marginW, menvDest.min.y, knobRad, knobRad),
-        "amt");
-    auto menvAttack = this._buildKnob(
-        typedParam!(Params.menvAttack)(_params),
-        rectangle(menvAmount.min.x, menvAmount.max.y + marginH, knobRad, knobRad),
-        "A");
-    auto menvDecay = this._buildKnob(
-        typedParam!(Params.menvDecay)(_params),
-        rectangle(menvAmount.min.x, menvAttack.max.y + marginH,
-                  knobRad, knobRad),
-        "D");
-    return expand(menvLabel.position, menvDest,
-                  menvAmount, menvAttack, menvDecay);
-  }
-
-  /// Build "Effect" section.
-  box2i _buildEffect(int x, int y) {
-    auto effectLabel = this._addLabel("Effect", x, y, fontMedium);
-    auto effectKind = this._buildSlider(
-        _params[Params.effectKind],
-        rectangle(effectLabel.position.min.x, effectLabel.position.max.y + marginH,
-                  slideWidth, slideHeight),
-        "kind", effectNames);
-    auto effectCtrl1 = this._buildKnob(
-        typedParam!(Params.effectCtrl1)(_params),
-        rectangle(effectKind.max.x + marginW, effectKind.min.y, knobRad, knobRad),
-        "ctrl1");
-    auto effectCtrl2 = this._buildKnob(
-        typedParam!(Params.effectCtrl2)(_params),
-        rectangle(effectCtrl1.min.x, effectCtrl1.max.y + marginH, knobRad, knobRad),
-        "ctrl2");
-    auto effectMix = this._buildKnob(
-        typedParam!(Params.effectMix)(_params),
-        rectangle(effectCtrl2.min.x, effectCtrl2.max.y + marginH, knobRad, knobRad),
-        "mix");
-    return expand(effectLabel.position, effectKind,
-                  effectCtrl1, effectCtrl2, effectMix);
-  }
-
-  /// Builds the "EQ" section.
-  box2i _buildEQ(int x, int y) {
-    auto label = _addLabel("EQ/Pan", x, y, fontMedium);
-    auto freq = _buildKnob(
-        typedParam!(Params.eqFreq)(_params),
-        rectangle(x, label.position.max.y + marginH, knobRad, knobRad), "freq");
-    auto level = _buildKnob(
-        typedParam!(Params.eqLevel)(_params),
-        rectangle(x, freq.max.y + marginH, knobRad, knobRad), "gain");
-    auto q = _buildKnob(
-        typedParam!(Params.eqQ)(_params),
-        rectangle(x, level.max.y + marginH, knobRad, knobRad), "Q");
-    auto tone = _buildKnob(
-        typedParam!(Params.eqTone)(_params),
-        rectangle(freq.max.x + marginW, freq.min.y, knobRad, knobRad), "tone");
-    auto pan = _buildKnob(
-        typedParam!(Params.eqPan)(_params),
-        rectangle(tone.min.x, tone.max.y + marginH, knobRad, knobRad), "L-R");
-    return expand(label.position, freq, level, q, tone, pan);
-  }
-
-  /// Build "LFO" section.
-  box2i _buildLFO(Params offset)(string label, int x, int y) {
-    auto lfo1Label = this._addLabel(label, x, y, fontMedium);
-    auto lfo1Wave = this._buildSlider(
-        _params[Params.lfo1Wave + offset],
-        rectangle(lfo1Label.position.min.x,  lfo1Label.position.max.y + marginH,
-                  slideWidth, slideHeight), "wave", waveNames);
-    auto lfo1Amount = this._buildKnob(
-        typedParam!(Params.lfo1Amount + offset)(_params),
-        rectangle(lfo1Wave.max.x + marginW, lfo1Wave.min.y, knobRad, knobRad),
-        "amt");
-    auto lfo1Speed = this._buildKnob(
-        typedParam!(Params.lfo1Speed + offset)(_params),
-        rectangle(lfo1Amount.min.x, lfo1Amount.max.y + marginH, knobRad, knobRad),
-        "spd");
-    auto lfo1Sync = this._buildSwitch(
-        typedParam!(Params.lfo1Sync + offset)(_params),
-        rectangle(lfo1Speed.min.x, lfo1Speed.max.y + marginH, knobRad, knobRad),
-        "sync");
-    auto lfo1Trigger = this._buildSwitch(
-        typedParam!(Params.lfo1Trigger + offset)(_params),
-        rectangle(lfo1Sync.max.x + marginW, lfo1Sync.min.y, knobRad, knobRad),
-        "trig");
-    auto lfo1Mul= this._buildSlider(
-        _params[Params.lfo1Mul + offset],
-        rectangle(lfo1Amount.max.x, lfo1Amount.min.y,
-                  slideWidth, knobRad * 2 + fontSmall + marginH),
-        "note", mulNames);
-    auto lfo1Dest = this._buildSlider(
-        _params[Params.lfo1Dest + offset],
-        rectangle(lfo1Mul.max.x + marginW, lfo1Mul.min.y, slideWidth, slideHeight),
-        "dst", lfoDestNames);
-    return expand(lfo1Label.position, lfo1Wave, lfo1Amount,
-                  lfo1Speed, lfo1Sync, lfo1Trigger, lfo1Mul, lfo1Dest);
-  }
-
-  box2i _buildSlider(Parameter p, box2i pos, string label, const string[] vlabels) {
-    UISlider ui = mallocNew!UISlider(this.context, p);
-    pos.width(pos.width / 2);
-    ui.position = pos;
-    ui.trailWidth = 0.5;
-    ui.handleWidthRatio = 0.5;
-    ui.handleHeightRatio = cast(float) fontSmall / pos.height;
-    ui.handleStyle = HandleStyle.shapeBlock;
-    ui.handleMaterial = RGBA(0, 0, 0, 0);  // smooth, metal, shiny, phisycal
-    ui.handleDiffuse = handleDiffuse; // RGBA(255, 255, 255, 0);
-    ui.litTrailDiffuse = litTrailDiffuse;
-    ui.litTrailDiffuseAlt = litTrailDiffuse;
-    ui.unlitTrailDiffuse = unlitTrailDiffuse;
-    this.addChild(ui);
-
-    box2i ret = ui.position;
-    if (vlabels.length > 0) {
-      const labelHeight = cast(double) pos.height / vlabels.length;
-      int maxlen = 0;
-      foreach (lab; vlabels) {
-        maxlen = max(maxlen, cast(int) lab.length);
-      }
-      foreach (i, lab; vlabels) {
-        const y = cast(uint) (pos.min.y + (vlabels.length - i - 1) * labelHeight);
-        UILabel l = _addLabel(lab, pos.max.x, y, fontSmall);
-        l.width(maxlen * fontSmallW);
-        ret = ret.expand(l.position);
-      }
-    }
-
-    if (label == "") {
-      return ret;
-    }
-    auto lab = this._addLabel(label, pos.min.x, pos.max.y + marginH, fontSmall);
-    lab.width = ret.width;
-    return ret.expand(lab.position);
-  }
-
-  box2i _buildKnob(FloatParameter p, box2i pos, string label) {
-    UIKnob knob = mallocNew!UIKnob(this.context, p);
-    this.addChild(knob);
-    knob.position(pos);
-    knob.knobDiffuse = knobDiffuse; // RGBA(70, 70, 70, 0);
-    knob.style = KnobStyle.ball;
-    knob.knobMaterial = RGBA(255, 0, 0, 0);  // smooth, metal, shiny, phisycal
-    knob.LEDDepth = 0;
-    knob.numLEDs = 0;
-    knob.knobRadius = 0.5;
-    knob.trailRadiusMin = 0.4;
-    knob.trailRadiusMax = 1;
-    knob.LEDDiffuseLit = RGBA(0, 0, 0, 0);
-    knob.LEDDiffuseUnlit = RGBA(0, 0, 0, 0);
-    knob.LEDRadiusMin = 0f;
-    knob.LEDRadiusMax = 0f;
-
-    knob.litTrailDiffuse = handleDiffuse; // litTrailDiffuse;
-    knob.unlitTrailDiffuse = unlitTrailDiffuse;
-    auto lab = this._addLabel(label, knob.position.min.x, knob.position.max.y, fontSmall);
-    // TODO: margin.
-    lab.width = knob.position.width;
-    return expand(knob.position, lab.position);
-  }
-
-  box2i _buildSwitch(BoolParameter p, box2i pos, string label) {
-    UIOnOffSwitch ui = mallocNew!UIOnOffSwitch(this.context, p);
-    ui.position = pos;
-    ui.diffuseOn = handleDiffuse;
-    ui.diffuseOff = litTrailDiffuse;
-    this.addChild(ui);
-    auto lab = this._addLabel(label, pos.min.x, pos.max.y, fontSmall);
-    lab.width = ui.width;
-    return expand(ui.position, lab.position);
-  }
-
-  UILabel _addLabel(string text, int x, int y, int fontSize) {
-    UILabel label;
-    this.addChild(label = mallocNew!UILabel(context(), _font, text));
-    label.textColor(fontColor);
-    label.textSize(fontSize);
-    label.position(rectangle(x, y, cast(int) (fontSize * text.length * 0.8),
-                             fontSize));
-    return label;
-  }
-
-
-  enum marginW = 5;
-  enum marginH = 5;
-  enum screenWidth = 640;
-  enum screenHeight = 480;
-
-  enum fontLarge = 16;
-  enum fontMedium = 12;
-  enum fontMediumW = cast(int) (fontMedium * 0.8);
-  enum fontSmall = 9;
-  enum fontSmallW = cast(int) (fontSmall * 0.8);
-
-  enum knobRad = 25;
-  enum slideWidth = 40;
-  enum slideHeight = 100;
-
-  enum litTrailDiffuse = RGBA(99, 61, 24, 20);
-  enum handleDiffuse = RGBA(240, 127, 17, 40);
-  enum unlitTrailDiffuse = RGBA(29, 29, 29, 20);
-  enum fontColor = RGBA(253, 250, 243, 0);
-  enum knobDiffuse = RGBA(65, 65, 65, 0); // RGBA(216, 216, 216, 0);
-  enum litSwitchOn = 40;
-
-  static immutable pitchLabels = ["-12", "-6", "0", "6", "12"];
-  static immutable waveNames = ["sin", "saw", "pls", "tri", "rnd"];
-
-  Font _font;
-  UILabel _tempo, _kdr, _date;
-  char[10] _tempoStr;
-  double _tempoValue;
-  UILabel _poly, _chorusMulti;
-  char[3] _polyStr, _chorusMultiStr;
+  Synth2Client _client;
   Parameter[] _params;
-  UIWindowResizer _resizerHint;
-  Vec!box2i _defaultRects;
-  Vec!float _defaultTextSize;
+  bool _hasClient = false;
+  Font _font;
+  Font _logoFont;
+  Synth2CanvasOverlay _overlay;
+  UIWindowResizer _resizer;
+
+  Stage _stage = Stage.main;
+  OscSub _oscSub = OscSub.osc1;
+  EnvSub _envSub = EnvSub.amp;
+  int _lfoSub = 0;
+  int _fxSub = 0;
+
+  PopupMenu _openMenu = PopupMenu.none;
+  DragMode _dragMode = DragMode.none;
+  int _dragParamIdx = -1;
+  int _dragEnvNode = -1;
+  double _dragStartNorm = 0.0;
+  float _dragStartY = 0.0f;
+
+  float _fltNodeX = 540.0f, _fltNodeY = 240.0f;
+  float[4] _envNodeX = [200, 420, 580, 780];
+  float[4] _envNodeY = [120, 260, 260, 460];
+
+  float _hoverX = -100.0f, _hoverY = -100.0f;
+  float _renderScale = 1.0f;
+  double _animTime = 0.0;
+
+  int _kbOctave = 1;
+  int _mouseHeldNote = -1;
+  float _meterDispL = 0.0f, _meterDispR = 0.0f;
+  float _meterHoldL = 0.0f, _meterHoldR = 0.0f;
+  float[SPEC_BINS][SPEC_COLS] _specGrid = 0.0f;
+  int _specHead = 0;
 }
 
-unittest {
-  Parameter[] ps = buildParams!Params;
-  auto gui = new Synth2GUI(ps);
-  gui.reflow();
+// =============================================================================
+// Offscreen GUI Unit Test + Preview Capture (`KDR_SYNTH2_DUMP_PREVIEW`)
+// =============================================================================
 
-  int w = 100, h = 100;
-  auto dif = new OwnedImage!RGBA(w, h);
-  auto dep = new OwnedImage!L16(w, h);
-  auto mat = new OwnedImage!RGBA(w, h);
-  gui.onDrawPBR(toRef(dif), toRef(dep), toRef(mat), [rectangle(0, 0, w, h)]);
+unittest {
+  auto client = new Synth2Client();
+  client.reset(48000.0, 32, 0, 2);
+  auto gui = mallocNew!Synth2GUI(client.params(), client);
+  scope(exit) destroyFree(gui);
+
+  // Rich supersaw + resonant LP24 + lush ADSR patch
+  gui.setIntParam(Params.osc1Waveform, Waveform.saw);
+  gui.setNormParam(Params.osc1Det, 0.45);
+  gui.setIntParam(Params.osc1Unison, 7);
+  gui.setNormParam(Params.osc1FM, 0.16);
+  gui.setIntParam(Params.osc2Waveform, Waveform.pulse);
+  gui.setNormParam(Params.oscMix, 0.36);
+  gui.setBoolParam(Params.osc2Sync, true);
+  gui.setIntParam(Params.filterKind, FilterKind.LP24);
+  gui.setNormParam(Params.filterCutoff, 0.58);
+  gui.setNormParam(Params.filterQ, 0.54);
+  gui.setNormParam(Params.filterEnvAmount, 0.68);
+  gui.setNormParam(Params.saturation, 0.28);
+  gui.setNormParam(Params.ampAttack, 0.18);
+  gui.setNormParam(Params.ampDecay, 0.44);
+  gui.setNormParam(Params.ampSustain, 0.64);
+  gui.setNormParam(Params.ampRelease, 0.38);
+  gui.setNormParam(Params.filterAttack, 0.08);
+  gui.setNormParam(Params.filterDecay, 0.58);
+  gui.setNormParam(Params.filterSustain, 0.28);
+  gui.setNormParam(Params.filterRelease, 0.24);
+  gui.setNormParam(Params.ampGain, 0.78);
+  gui.setNormParam(Params.lfo1Amount, 0.45);
+  gui.setBoolParam(Params.chorusOn, true);
+  gui.setNormParam(Params.delayMix, 0.24);
+
+  // Trigger a Cmaj7 chord via interactive GUI keyboard & pump live audio + spectrogram frames!
+  client.enqueueGuiNoteOn(48, 108); // C3
+  client.enqueueGuiNoteOn(55, 102); // G3
+  client.enqueueGuiNoteOn(59, 98);  // B3
+  client.enqueueGuiNoteOn(64, 104); // E4
+
+  import dplug.client : TimeInfo;
+  float[32] outL, outR;
+  float*[2] outPtrs = [outL.ptr, outR.ptr];
+  const(float)*[] inPtrs;
+  TimeInfo ti; ti.tempo = 128.0;
+
+  gui.testResize(BASE_WIDTH, BASE_HEIGHT);
+  // Process 54 frames with gentle resonant filter sweep so FL Harmor spectrogram blazes with real harmonics!
+  foreach (frame; 0 .. 54) {
+    const double sweep = 0.32 + 0.44 * (0.5 + 0.5 * sin(cast(double) frame * 0.11));
+    gui.setNormParam(Params.filterCutoff, sweep);
+    foreach (blk; 0 .. 4) client.processAudio(inPtrs, outPtrs[], 32, ti);
+    gui.testAnimate(0.03, 0.5 + cast(double) frame * 0.03);
+  }
+  gui.setNormParam(Params.filterCutoff, 0.56);
+
+  gui.testDraw();
+  assert(gui.testFramebuffer().w == BASE_WIDTH && gui.testFramebuffer().h == BASE_HEIGHT);
+
+  import core.stdc.stdlib : getenv;
+  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
+  void dump(const(char)* fname) {
+    if (auto dumpDir = getenv("KDR_SYNTH2_DUMP_PREVIEW")) {
+      char[256] path;
+      snprintf(path.ptr, path.length, "%s/%s", dumpDir, fname);
+      if (auto f = fopen(path.ptr, "wb")) {
+        auto fb = gui.testFramebuffer();
+        fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
+        foreach (y; 0 .. fb.h) {
+          auto row = fb.scanline(y);
+          foreach (x; 0 .. fb.w) {
+            ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
+            fwrite(rgb.ptr, 1, 3, f);
+          }
+        }
+        fclose(f);
+      }
+    }
+  }
+
+  // 1. MAIN Serum-style Signal-Chain Overview + FL Harmor Spectrogram
+  dump("synth2_main.ppm");
+
+  // 2. OSC Detail Tab (Chrome-attached tab + Harmor Spectrogram!)
+  gui.testClick(255, 22);
+  gui.testDraw();
+  dump("synth2_osc.ppm");
+
+  // 3. FILTER Detail Tab
+  gui.testClick(335, 22);
+  gui.testDraw();
+  dump("synth2_filter.ppm");
+
+  // 4. ENV Detail Tab
+  gui.testClick(410, 22);
+  gui.testDraw();
+  dump("synth2_env.ppm");
 }

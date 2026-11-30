@@ -56,9 +56,37 @@ class Synth2Client : Client {
   override IGraphics createGraphics() {
     _gui = mallocNew!Synth2GUI(
         this.params,
+        this,
     );
     return _gui;
   }
+
+  /// Queue a note-on event from the interactive GUI keyboard (lock-free SPSC ring).
+  void enqueueGuiNoteOn(int note, int velocity = 100) {
+    if (note < 0 || note > 127) return;
+    const int next = (_guiMidiHead + 1) & 31;
+    if (next == _guiMidiTail) return;
+    _guiMidiQueue[_guiMidiHead] = makeMidiMessageNoteOn(0, 0, note, velocity);
+    _guiMidiHead = next;
+    activeNotes[note] = true;
+  }
+
+  /// Queue a note-off event from the interactive GUI keyboard.
+  void enqueueGuiNoteOff(int note) {
+    if (note < 0 || note > 127) return;
+    const int next = (_guiMidiHead + 1) & 31;
+    if (next == _guiMidiTail) return;
+    _guiMidiQueue[_guiMidiHead] = makeMidiMessageNoteOff(0, 0, note);
+    _guiMidiHead = next;
+    activeNotes[note] = false;
+  }
+
+  enum int SCOPE_LEN = 256;
+  float[SCOPE_LEN] scopeRing = 0.0f;
+  int scopeWriteIdx = 0;
+  float meterPeakL = 0.0f;
+  float meterPeakR = 0.0f;
+  bool[128] activeNotes = false;
 
   override PluginInfo buildPluginInfo() {
     return PluginInfo.init;
@@ -246,8 +274,15 @@ class Synth2Client : Client {
     const saturation = readParam!float(Params.saturation);
     const satNorm = tanh(saturation);
 
-    // Setup freq by MIDI and params.
-    foreach (msg; this.getNextMidiMessages(frames)) {
+    // Helper to dispatch a MIDI message to all synth voices/modulators & track active notes.
+    void dispatchMidi(MidiMessage msg) {
+      if (msg.isNoteOn) {
+        const int n = msg.noteNumber;
+        if (n >= 0 && n < 128) activeNotes[n] = (msg.noteVelocity > 0);
+      } else if (msg.isNoteOff) {
+        const int n = msg.noteNumber;
+        if (n >= 0 && n < 128) activeNotes[n] = false;
+      }
       if (useOsc1) {
         foreach (i, ref o1; _osc1s) {
           const enabled = i == 0 || (useOsc1Det && i < osc1Unison);
@@ -261,6 +296,18 @@ class Synth2Client : Client {
       foreach (i; 0 .. nLFO) {
         if (lfoTriggers[i]) _lfos[i].setMidi(msg);
       }
+    }
+
+    // Drain interactive GUI virtual keyboard MIDI queue first
+    while (_guiMidiTail != _guiMidiHead) {
+      const auto gmsg = _guiMidiQueue[_guiMidiTail];
+      _guiMidiTail = (_guiMidiTail + 1) & 31;
+      dispatchMidi(gmsg);
+    }
+
+    // Setup freq by MIDI and params.
+    foreach (msg; this.getNextMidiMessages(frames)) {
+      dispatchMidi(msg);
     }
 
     if (useOsc1) {
@@ -425,11 +472,24 @@ class Synth2Client : Client {
       }
       _filter.popFront();
       _menv.popFront();
+
+      // Capture real-time oscilloscope & stereo peak telemetry for GUI
+      const float oL = outputs[0][frame];
+      const float oR = (outputs.length > 1) ? outputs[1][frame] : oL;
+      scopeRing[scopeWriteIdx] = 0.5f * (oL + oR);
+      scopeWriteIdx = (scopeWriteIdx + 1) & (SCOPE_LEN - 1);
+      const float aL = oL >= 0 ? oL : -oL;
+      const float aR = oR >= 0 ? oR : -oR;
+      if (aL > meterPeakL) meterPeakL = aL; else meterPeakL *= 0.9992f;
+      if (aR > meterPeakR) meterPeakR = aR; else meterPeakR *= 0.9992f;
     }
   }
 
  private:
   enum nLFO = 2;
+  MidiMessage[32] _guiMidiQueue;
+  int _guiMidiHead = 0;
+  int _guiMidiTail = 0;
   MultiChorus _chorus;
   Delay _delay;
   LFO[nLFO] _lfos;

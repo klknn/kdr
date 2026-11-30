@@ -1761,7 +1761,7 @@ public:
       }
     }
 
-    // Pass 3: Crisp high-contrast C1..C10 octave labels along bottom strip (baseline-aligned!)
+    // Pass 3: Minimal C1..C10 octave labels along bottom strip (matching analyzer typography, no boxes)
     foreach (midi; 24 .. 133) {
       if ((midi % 12) != 0) continue;
       const float fc = midiToFreq(cast(float) midi);
@@ -1771,12 +1771,9 @@ public:
       const int oct = (midi / 12) - 1;
       const int n = snprintf(cBuf.ptr, cBuf.length, "C%d", oct);
       if (n > 0) {
-        const float badgeW = (oct >= 10) ? 26.0f : 20.0f;
-        pathRoundedRect(c, xc - badgeW * 0.5f, PIANO_Y + PIANO_H - 14.5f, badgeW, 12.5f, 3.0f);
-        c.fillStyle = (midi == activeMidi) ? RGBA(255, 208, 64, 245) : RGBA(226, 234, 248, 225);
-        c.fill();
-        drawTxt(cropped, dirty, scale, cBuf[0 .. n], xc, PIANO_Y + PIANO_H - 4.5f, 12.0f,
-                RGBA(12, 16, 26, 255), HorizontalAlignment.center, VerticalAlignment.baseline);
+        const RGBA lblCol = (midi == activeMidi) ? RGBA(12, 16, 26, 235) : RGBA(24, 34, 52, 175);
+        drawTxt(cropped, dirty, scale, cBuf[0 .. n], xc, PIANO_Y + PIANO_H - 4.0f, 10.5f,
+                lblCol, HorizontalAlignment.center, VerticalAlignment.baseline);
       }
     }
   }
