@@ -55,29 +55,24 @@ private enum int BASE_HEIGHT = 660;
 private enum int DEFAULT_WIDTH  = 720;
 private enum int DEFAULT_HEIGHT = 440;
 
-// Symmetrical Left Phasegram + Right Spectrogram (86px each!) + Stereo Peak Meter
-private enum float PHASE_X = 8.0f;
-private enum float PHASE_Y = 54.0f;
-private enum float PHASE_W = 86.0f;
-private enum float PHASE_H = 530.0f;
-
-private enum float SPEC_X  = 960.0f;
+// Persistent Right-Side Frosted-Glass Spectrogram / Phasegram (click to toggle!) + Stereo Peak Meter
+private enum float SPEC_X  = 940.0f;
 private enum float SPEC_Y  = 54.0f;
-private enum float SPEC_W  = 86.0f;
+private enum float SPEC_W  = 104.0f;
 private enum float SPEC_H  = 530.0f;
-private enum int   SPEC_COLS = 44;
+private enum int   SPEC_COLS = 52;
 private enum int   SPEC_BINS = 44;
 
-// Full-bleed visualizer stage bounds (centered symmetrically between Phasegram & Spectrogram!)
-private enum float STAGE_X = 98.0f;
+// Full-bleed visualizer stage bounds (left of persistent Spectrogram/Phasegram + Meter)
+private enum float STAGE_X = 0.0f;
 private enum float STAGE_Y = 44.0f;
-private enum float STAGE_W = 858.0f;
+private enum float STAGE_W = 936.0f;
 private enum float STAGE_H = 550.0f;
 
-// Floating compact frosted-glass HUD for detail tabs (centered over 98..956!)
+// Floating compact frosted-glass HUD for detail tabs (centered over 0..936!)
 private enum float HUD_W = 680.0f;
 private enum float HUD_H = 88.0f;
-private enum float HUD_X = STAGE_X + (STAGE_W - HUD_W) * 0.5f; // 187.0
+private enum float HUD_X = (STAGE_W - HUD_W) * 0.5f; // 128.0
 private enum float HUD_Y = 492.0f;
 
 private enum float METER_X = 1054.0f;
@@ -372,8 +367,7 @@ package:
         case Stage.fx:     drawHeroFxStage(canvas, cropped, rect, scale); break;
       }
 
-      // 3. Symmetrical Persistent Left Phasegram + Right Spectrogram + Stereo Peak Meter
-      drawHarmorPhasegram(canvas, cropped, rect, scale);
+      // 3. Persistent Right-Side Frosted-Glass Spectrogram / Phasegram (click to toggle) + Stereo Peak Meter
       drawHarmorSpectrogram(canvas, cropped, rect, scale);
       drawOutputMeter(canvas, cropped, rect, scale);
 
@@ -438,130 +432,120 @@ package:
     // Live ambient stereo output wave flowing behind the glass decks (visibly refracted by frosted blur!)
     drawAmbientOutputScope(c, 326.0f, 155.0f, RGBA(182, 136, 255, 48));
 
-    const float deckX = 102.0f, deckW = 850.0f;
+    const float deckX = 12.0f, deckW = 918.0f;
     const float topY  = 54.0f, topH  = 268.0f; // Upper Deck: SUB | OSC 1 | OSC 2 | FILTER
     const float botY  = 336.0f, botH = 250.0f; // Lower Tier: ENV | LFO | FX
     const RGBA divCol = RGBA(216, 206, 255, 24);
-    const float dR    = 15.5f;
+    const float dR    = 16.0f;
     char[24] buf;
 
     // =========================================================================
-    // UPPER UNIFIED DECK (`SUB | OSC 1 | OSC 2 | FILTER`) — Satin-Matte Grey + Smoked-Glass Display Strip!
+    // UPPER UNIFIED DECK (`SUB | OSC 1 | OSC 2 | FILTER`) — Clean Satin-Matte Grey Faceplate!
     // =========================================================================
     drawDeckGlassSurface(c, cropped, dirty, scale, deckX, topY, deckW, topH, 16.0f, true);
 
-    // Flush recessed dark smoked-glass display strip set cleanly into the matte-grey faceplate!
-    const float glassStripX = deckX + 8.0f, glassStripY = topY + 37.0f;
-    const float glassStripW = deckW - 16.0f, glassStripH = 132.0f;
-    drawGlassPanel(c, glassStripX, glassStripY, glassStripW, glassStripH,
-                   RGBA(13, 14, 22, 224), RGBA(220, 214, 255, 42), 10.0f);
-    // Subtle dark-glass specular sheen along top third of the recessed display strip
-    pathRoundedRect(c, glassStripX + 1.0f, glassStripY + 1.0f, glassStripW - 2.0f, glassStripH * 0.34f, 9.0f);
-    c.fillStyle = RGBA(230, 224, 255, 9);
-    c.fill();
-
-    // Column geometry: SUB (148) | OSC 1 (234) | OSC 2 (234) | FILTER (234) -> total = 850
-    const float xSub = deckX;           const float wSub = 148.0f;
-    const float xO1  = xSub + wSub;     const float wO1  = 234.0f;
-    const float xO2  = xO1  + wO1;      const float wO2  = 234.0f;
-    const float xFlt = xO2  + wO2;      const float wFlt = 234.0f;
+    // Column geometry: SUB (166) | OSC 1 (250) | OSC 2 (250) | FILTER (252) -> total = 918
+    const float xSub = deckX;           const float wSub = 166.0f;
+    const float xO1  = xSub + wSub;     const float wO1  = 250.0f;
+    const float xO2  = xO1  + wO1;      const float wO2  = 250.0f;
+    const float xFlt = xO2  + wO2;      const float wFlt = 252.0f;
 
     // Whisper-thin 1px vertical hairlines separating modules inside the single faceplate
-    drawVLine(c, xO1,  topY + 12, topY + topH - 12, divCol);
-    drawVLine(c, xO2,  topY + 12, topY + topH - 12, divCol);
-    drawVLine(c, xFlt, topY + 12, topY + topH - 12, divCol);
+    drawVLine(c, xO1,  topY + 14, topY + topH - 14, divCol);
+    drawVLine(c, xO2,  topY + 14, topY + topH - 14, divCol);
+    drawVLine(c, xFlt, topY + 14, topY + topH - 14, divCol);
 
     const float waveY = topY + 42.0f;
-    const float waveH = 122.0f;
+    const float waveH = 126.0f;
     const float topDialY = topY + 218.0f;
 
-    // ---- 1. SUB (w=148) ----
-    drawTxt(cropped, dirty, scale, "SUB", xSub + 12, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    // ---- 1. SUB (w=166) ----
+    drawTxt(cropped, dirty, scale, "SUB", xSub + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
     const int wSubWf = getIntParam(Params.oscSubWaveform, Waveform.sine);
-    drawSoftWell(c, xSub + 68, topY + 9, 70, 22, 8.0f);
-    drawTxtFit(cropped, dirty, scale, waveformLabel(wSubWf), xSub + 103, topY + 20, 62, 10.0f, colTextBright, HorizontalAlignment.center);
-    drawFramelessOscWave(c, xSub + 14, waveY, wSub - 24, waveH, wSubWf, 1, 0.0f, 0.0f, 0.5f, false, false, 1.0f);
+    drawSoftWell(c, xSub + 78, topY + 9, 76, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, waveformLabel(wSubWf), xSub + 116, topY + 20, 66, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawFramelessOscWave(c, xSub + 14, waveY, wSub - 28, waveH, wSubWf, 1, 0.0f, 0.0f, 0.5f, false, false, 1.0f);
 
     const float subN = cast(float) getNormParam(Params.oscSubVol);
-    drawDial(c, cropped, dirty, scale, xSub + 42, topDialY, dR, subN, false, colPurple,
+    drawDial(c, cropped, dirty, scale, xSub + 46, topDialY, dR, subN, false, colPurple,
              "VOL", (subN < 0.01f) ? "OFF" : fmtPct(subN * 100.0f, buf));
-    drawLedToggle(c, cropped, dirty, scale, xSub + 78, topDialY - 12, 62, 24, "-1 OCT", getBoolParam(Params.oscSubOct, true), colPurple);
+    drawLedToggle(c, cropped, dirty, scale, xSub + 86, topDialY - 12, 68, 24, "-1 OCT", getBoolParam(Params.oscSubOct, true), colPurple);
 
-    // ---- 2. OSC 1 (w=234) ----
-    drawTxt(cropped, dirty, scale, "OSC 1", xO1 + 12, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    // ---- 2. OSC 1 (w=250) ----
+    drawTxt(cropped, dirty, scale, "OSC 1", xO1 + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
     const int w1 = getIntParam(Params.osc1Waveform, Waveform.saw);
-    drawSoftWell(c, xO1 + 144, topY + 9, 78, 22, 8.0f);
-    drawTxtFit(cropped, dirty, scale, waveformLabel(w1), xO1 + 183, topY + 20, 68, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, xO1 + 154, topY + 9, 82, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, waveformLabel(w1), xO1 + 195, topY + 20, 72, 10.0f, colTextBright, HorizontalAlignment.center);
 
     const int uni = getIntParam(Params.osc1Unison, 1);
     const float det = cast(float) getNormParam(Params.osc1Det);
     const float fm  = cast(float) getNormParam(Params.osc1FM);
     const float pw1 = 0.08f + 0.84f * cast(float) getNormParam(Params.oscPulseWidth);
-    drawFramelessOscWave(c, xO1 + 12, waveY, wO1 - 24, waveH, w1, uni, det, fm, pw1, false, false, 2.0f);
+    drawFramelessOscWave(c, xO1 + 14, waveY, wO1 - 28, waveH, w1, uni, det, fm, pw1, false, false, 2.0f);
 
-    drawDial(c, cropped, dirty, scale, xO1 + 33,  topDialY, dR, getNormParam(Params.osc1Det), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xO1 + 36,  topDialY, dR, getNormParam(Params.osc1Det), false, colPurple,
              "DETUNE", fmtPct(getFloatParam(Params.osc1Det, 0.0f) * 100.0f, buf));
-    drawDial(c, cropped, dirty, scale, xO1 + 89,  topDialY, dR, getNormParam(Params.osc1Unison), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xO1 + 95,  topDialY, dR, getNormParam(Params.osc1Unison), false, colPurple,
              "UNISON", fmtInt(uni, buf));
-    drawDial(c, cropped, dirty, scale, xO1 + 145, topDialY, dR, getNormParam(Params.osc1FM), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xO1 + 154, topDialY, dR, getNormParam(Params.osc1FM), false, colPurple,
              "FM", fmtFloat1(getFloatParam(Params.osc1FM, 0.0f), buf));
-    drawDial(c, cropped, dirty, scale, xO1 + 201, topDialY, dR, getNormParam(Params.oscPulseWidth), true, colPurple,
+    drawDial(c, cropped, dirty, scale, xO1 + 213, topDialY, dR, getNormParam(Params.oscPulseWidth), true, colPurple,
              "PW", fmtPct(getFloatParam(Params.oscPulseWidth, 0.5f) * 100.0f, buf));
 
-    // ---- 3. OSC 2 (w=234) ----
-    drawTxt(cropped, dirty, scale, "OSC 2", xO2 + 12, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    // ---- 3. OSC 2 (w=250) ----
+    drawTxt(cropped, dirty, scale, "OSC 2", xO2 + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
     const bool sy2 = getBoolParam(Params.osc2Sync, false);
     const bool rg2 = getBoolParam(Params.osc2Ring, false);
-    drawHoverBtn(c, xO2 + 58, topY + 9, 42, 22, 7.0f);
-    fillCircle(c, xO2 + 66, topY + 20, 2.0f, sy2 ? colPurple : colLedOff);
-    drawTxtFit(cropped, dirty, scale, "SYN", xO2 + 85, topY + 20, 26, 9.5f, sy2 ? colTextBright : colTextMuted, HorizontalAlignment.center);
-    drawHoverBtn(c, xO2 + 102, topY + 9, 42, 22, 7.0f);
-    fillCircle(c, xO2 + 110, topY + 20, 2.0f, rg2 ? colPurple : colLedOff);
-    drawTxtFit(cropped, dirty, scale, "RNG", xO2 + 129, topY + 20, 26, 9.5f, rg2 ? colTextBright : colTextMuted, HorizontalAlignment.center);
+    drawHoverBtn(c, xO2 + 64, topY + 9, 44, 22, 7.0f);
+    fillCircle(c, xO2 + 72, topY + 20, 2.0f, sy2 ? colPurple : colLedOff);
+    drawTxtFit(cropped, dirty, scale, "SYN", xO2 + 92, topY + 20, 28, 9.5f, sy2 ? colTextBright : colTextMuted, HorizontalAlignment.center);
+    drawHoverBtn(c, xO2 + 110, topY + 9, 44, 22, 7.0f);
+    fillCircle(c, xO2 + 118, topY + 20, 2.0f, rg2 ? colPurple : colLedOff);
+    drawTxtFit(cropped, dirty, scale, "RNG", xO2 + 138, topY + 20, 28, 9.5f, rg2 ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
     const int w2 = getIntParam(Params.osc2Waveform, Waveform.pulse);
-    drawSoftWell(c, xO2 + 148, topY + 9, 74, 22, 8.0f);
-    drawTxtFit(cropped, dirty, scale, waveformLabel(w2), xO2 + 185, topY + 20, 64, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, xO2 + 158, topY + 9, 78, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, waveformLabel(w2), xO2 + 197, topY + 20, 68, 10.0f, colTextBright, HorizontalAlignment.center);
 
-    drawFramelessOscWave(c, xO2 + 12, waveY, wO2 - 24, waveH, w2, 1, 0.0f, 0.0f, 0.5f, sy2, rg2, 2.0f);
+    drawFramelessOscWave(c, xO2 + 14, waveY, wO2 - 28, waveH, w2, 1, 0.0f, 0.0f, 0.5f, sy2, rg2, 2.0f);
 
-    drawDial(c, cropped, dirty, scale, xO2 + 33,  topDialY, dR, getNormParam(Params.osc2Pitch), true, colPurple,
+    drawDial(c, cropped, dirty, scale, xO2 + 36,  topDialY, dR, getNormParam(Params.osc2Pitch), true, colPurple,
              "PITCH", fmtSignedInt(getIntParam(Params.osc2Pitch, 0), "st", buf));
-    drawDial(c, cropped, dirty, scale, xO2 + 89,  topDialY, dR, getNormParam(Params.osc2Fine), true, colPurple,
+    drawDial(c, cropped, dirty, scale, xO2 + 95,  topDialY, dR, getNormParam(Params.osc2Fine), true, colPurple,
              "FINE", fmtSignedFloat(getFloatParam(Params.osc2Fine, 0.0f), "c", buf));
-    drawDial(c, cropped, dirty, scale, xO2 + 145, topDialY, dR, getNormParam(Params.oscMix), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xO2 + 154, topDialY, dR, getNormParam(Params.oscMix), false, colPurple,
              "MIX", fmtPct(getFloatParam(Params.oscMix, 0.35f) * 100.0f, buf));
     const float ph = getFloatParam(Params.oscPhase, 0.0f);
-    drawDial(c, cropped, dirty, scale, xO2 + 201, topDialY, dR, getNormParam(Params.oscPhase), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xO2 + 213, topDialY, dR, getNormParam(Params.oscPhase), false, colPurple,
              "PHASE", (ph < 1.0f) ? "FREE" : fmtDeg(ph, buf));
 
-    // ---- 4. FILTER (w=234) ----
-    drawTxt(cropped, dirty, scale, "FILTER", xFlt + 12, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
+    // ---- 4. FILTER (w=252) ----
+    drawTxt(cropped, dirty, scale, "FILTER", xFlt + 14, topY + 22, 11.0f, colTextBright, HorizontalAlignment.left, VerticalAlignment.baseline);
     const int fk = getIntParam(Params.filterKind, FilterKind.LP24);
-    drawSoftWell(c, xFlt + 142, topY + 9, 80, 22, 8.0f);
-    drawTxtFit(cropped, dirty, scale, filterLabel(fk), xFlt + 182, topY + 20, 70, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, xFlt + 154, topY + 9, 84, 22, 8.0f);
+    drawTxtFit(cropped, dirty, scale, filterLabel(fk), xFlt + 196, topY + 20, 74, 10.0f, colTextBright, HorizontalAlignment.center);
 
-    drawFramelessFilterCurve(c, cropped, dirty, scale, xFlt + 12, waveY, wFlt - 24, waveH);
+    drawFramelessFilterCurve(c, cropped, dirty, scale, xFlt + 14, waveY, wFlt - 28, waveH);
 
     const float cutHz = 24.0f * pow(800.0f, cast(float) getNormParam(Params.filterCutoff));
-    drawDial(c, cropped, dirty, scale, xFlt + 33,  topDialY, dR, getNormParam(Params.filterCutoff), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xFlt + 36,  topDialY, dR, getNormParam(Params.filterCutoff), false, colPurple,
              "CUTOFF", fmtFreq(cutHz, buf));
-    drawDial(c, cropped, dirty, scale, xFlt + 89,  topDialY, dR, getNormParam(Params.filterQ), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xFlt + 96,  topDialY, dR, getNormParam(Params.filterQ), false, colPurple,
              "RESO", fmtPct(cast(float) getNormParam(Params.filterQ) * 100.0f, buf));
-    drawDial(c, cropped, dirty, scale, xFlt + 145, topDialY, dR, getNormParam(Params.filterEnvAmount), true, colPurple,
+    drawDial(c, cropped, dirty, scale, xFlt + 156, topDialY, dR, getNormParam(Params.filterEnvAmount), true, colPurple,
              "ENV", fmtPct(getFloatParam(Params.filterEnvAmount, 0.0f) * 100.0f, buf));
-    drawDial(c, cropped, dirty, scale, xFlt + 201, topDialY, dR, getNormParam(Params.saturation), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xFlt + 216, topDialY, dR, getNormParam(Params.saturation), false, colPurple,
              "DRIVE", fmtPct(cast(float) getNormParam(Params.saturation) * 100.0f, buf));
 
     // =========================================================================
-    // LOWER TIER (`ENV` | `LFO` | `FX`) — Frameless on obsidian glass (850px: 286 | 282 | 282)
+    // LOWER TIER (`ENV` | `LFO` | `FX`) — Frameless on obsidian glass (918px: 312 | 304 | 302)
     // =========================================================================
     fillBox(c, deckX + 10, topY + topH, deckW - 20, 12.0f, RGBA(4, 4, 10, 145));
 
     const float gBotY = 336.0f, gBotH = 250.0f;
     const float subSeamY = gBotY + 30.0f;
 
-    const float wEnv = 286.0f, wLfo = 282.0f, wFx = 282.0f;
+    const float wEnv = 312.0f, wLfo = 304.0f, wFx = 302.0f;
     const float xEnv = deckX;
     const float xLfo = xEnv + wEnv;
     const float xFx  = xLfo + wLfo;
@@ -573,127 +557,127 @@ package:
     const float botDialY  = gBotY + 202.0f;
 
     // ---- 1. ENV (`AMP | FLT | MOD`) ----
-    drawTxt(cropped, dirty, scale, "ENV", xEnv + 10, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
+    drawTxt(cropped, dirty, scale, "ENV", xEnv + 12, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
     static immutable string[3] eTabs = ["AMP", "FLT", "MOD"];
-    const float envTabStart = xEnv + 48.0f;
-    const float envActX = envTabStart + cast(float)(cast(int) _envSub) * 48.0f;
-    drawSubTabSeam(c, xEnv + 8, xEnv + wEnv - 8, subSeamY, envActX, 44.0f);
+    const float envTabStart = xEnv + 56.0f;
+    const float envActX = envTabStart + cast(float)(cast(int) _envSub) * 54.0f;
+    drawSubTabSeam(c, xEnv + 10, xEnv + wEnv - 10, subSeamY, envActX, 50.0f);
     foreach (i; 0 .. 3) {
-      drawSubTab(c, cropped, dirty, scale, envTabStart + cast(float) i * 48.0f, gBotY + 6, 44, 24, eTabs[i], _envSub == cast(EnvSub) i);
+      drawSubTab(c, cropped, dirty, scale, envTabStart + cast(float) i * 54.0f, gBotY + 6, 50, 24, eTabs[i], _envSub == cast(EnvSub) i);
     }
     if (_envSub == EnvSub.mod) {
-      drawSoftWell(c, xEnv + 204, gBotY + 6, 72, 20, 7.0f);
-      drawTxtFit(cropped, dirty, scale, menvDestLabel(getIntParam(Params.menvDest, 0)), xEnv + 240, gBotY + 16, 62, 9.5f, colTextBright, HorizontalAlignment.center);
+      drawSoftWell(c, xEnv + 228, gBotY + 6, 72, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, menvDestLabel(getIntParam(Params.menvDest, 0)), xEnv + 264, gBotY + 16, 62, 9.5f, colTextBright, HorizontalAlignment.center);
     }
 
-    drawFramelessEnvCurve(c, cropped, dirty, scale, xEnv + 10, modCurveY, wEnv - 20, modCurveH);
+    drawFramelessEnvCurve(c, cropped, dirty, scale, xEnv + 14, modCurveY, wEnv - 28, modCurveH);
 
     if (_envSub == EnvSub.amp) {
-      drawDial(c, cropped, dirty, scale, xEnv + 38,  botDialY, dR, getNormParam(Params.ampAttack), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 42,  botDialY, dR, getNormParam(Params.ampAttack), false, colPurple,
                "ATK", fmtSec(getFloatParam(Params.ampAttack, 0.01f) - ParamBuilder.logBias, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 108, botDialY, dR, getNormParam(Params.ampDecay), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 118, botDialY, dR, getNormParam(Params.ampDecay), false, colPurple,
                "DEC", fmtSec(getFloatParam(Params.ampDecay, 0.1f) - ParamBuilder.logBias, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 178, botDialY, dR, getNormParam(Params.ampSustain), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 194, botDialY, dR, getNormParam(Params.ampSustain), false, colPurple,
                "SUS", fmtPct(cast(float) getNormParam(Params.ampSustain) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 248, botDialY, dR, getNormParam(Params.ampRelease), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 270, botDialY, dR, getNormParam(Params.ampRelease), false, colPurple,
                "REL", fmtSec(getFloatParam(Params.ampRelease, 0.05f) - ParamBuilder.logBias, buf));
     } else if (_envSub == EnvSub.filter) {
-      drawDial(c, cropped, dirty, scale, xEnv + 38,  botDialY, dR, getNormParam(Params.filterAttack), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 42,  botDialY, dR, getNormParam(Params.filterAttack), false, colPurple,
                "ATK", fmtSec(getFloatParam(Params.filterAttack, 0.01f) - ParamBuilder.logBias, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 108, botDialY, dR, getNormParam(Params.filterDecay), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 118, botDialY, dR, getNormParam(Params.filterDecay), false, colPurple,
                "DEC", fmtSec(getFloatParam(Params.filterDecay, 0.2f) - ParamBuilder.logBias, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 178, botDialY, dR, getNormParam(Params.filterSustain), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 194, botDialY, dR, getNormParam(Params.filterSustain), false, colPurple,
                "SUS", fmtPct(cast(float) getNormParam(Params.filterSustain) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 248, botDialY, dR, getNormParam(Params.filterRelease), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 270, botDialY, dR, getNormParam(Params.filterRelease), false, colPurple,
                "REL", fmtSec(getFloatParam(Params.filterRelease, 0.1f) - ParamBuilder.logBias, buf));
     } else {
-      drawDial(c, cropped, dirty, scale, xEnv + 62,  botDialY, dR, getNormParam(Params.menvAttack), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 66,  botDialY, dR, getNormParam(Params.menvAttack), false, colPurple,
                "ATK", fmtSec(getFloatParam(Params.menvAttack, 0.01f) - ParamBuilder.logBias, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 143, botDialY, dR, getNormParam(Params.menvDecay), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 156, botDialY, dR, getNormParam(Params.menvDecay), false, colPurple,
                "DEC", fmtSec(getFloatParam(Params.menvDecay, 0.1f) - ParamBuilder.logBias, buf));
-      drawDial(c, cropped, dirty, scale, xEnv + 224, botDialY, dR, getNormParam(Params.menvAmount), true, colPurple,
+      drawDial(c, cropped, dirty, scale, xEnv + 246, botDialY, dR, getNormParam(Params.menvAmount), true, colPurple,
                "AMT", fmtPct(getFloatParam(Params.menvAmount, 0.0f) * 100.0f, buf));
     }
 
     // ---- 2. LFO (`LFO 1 | LFO 2`) ----
     const bool isL1 = (_lfoSub == 0);
-    const float lfoActX = isL1 ? (xLfo + 10.0f) : (xLfo + 64.0f);
-    drawSubTabSeam(c, xLfo + 8, xLfo + wLfo - 8, subSeamY, lfoActX, 50.0f);
-    drawSubTab(c, cropped, dirty, scale, xLfo + 10, gBotY + 6, 50, 24, "LFO 1", isL1);
-    drawSubTab(c, cropped, dirty, scale, xLfo + 64, gBotY + 6, 50, 24, "LFO 2", !isL1);
+    const float lfoActX = isL1 ? (xLfo + 14.0f) : (xLfo + 74.0f);
+    drawSubTabSeam(c, xLfo + 10, xLfo + wLfo - 10, subSeamY, lfoActX, 56.0f);
+    drawSubTab(c, cropped, dirty, scale, xLfo + 14, gBotY + 6, 56, 24, "LFO 1", isL1);
+    drawSubTab(c, cropped, dirty, scale, xLfo + 74, gBotY + 6, 56, 24, "LFO 2", !isL1);
 
     const int lWf = getIntParam(isL1 ? Params.lfo1Wave : Params.lfo2Wave, 0);
     const int lDs = getIntParam(isL1 ? Params.lfo1Dest : Params.lfo2Dest, 2);
-    drawSoftWell(c, xLfo + 166, gBotY + 6, 50, 20, 7.0f);
-    drawTxtFit(cropped, dirty, scale, waveformShortLabel(lWf), xLfo + 191, gBotY + 16, 42, 9.5f, colTextBright, HorizontalAlignment.center);
-    drawSoftWell(c, xLfo + 220, gBotY + 6, 52, 20, 7.0f);
-    drawTxtFit(cropped, dirty, scale, lfoDestLabel(lDs), xLfo + 246, gBotY + 16, 44, 9.5f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, xLfo + 178, gBotY + 6, 54, 20, 7.0f);
+    drawTxtFit(cropped, dirty, scale, waveformShortLabel(lWf), xLfo + 205, gBotY + 16, 46, 9.5f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, xLfo + 236, gBotY + 6, 56, 20, 7.0f);
+    drawTxtFit(cropped, dirty, scale, lfoDestLabel(lDs), xLfo + 264, gBotY + 16, 48, 9.5f, colTextBright, HorizontalAlignment.center);
 
     const int pSpd = isL1 ? Params.lfo1Speed : Params.lfo2Speed;
     const int pAmt = isL1 ? Params.lfo1Amount : Params.lfo2Amount;
     const int pSyn = isL1 ? Params.lfo1Sync : Params.lfo2Sync;
     const int pMul = isL1 ? Params.lfo1Mul : Params.lfo2Mul;
-    drawFramelessLfoCurve(c, cropped, dirty, scale, xLfo + 10, modCurveY, wLfo - 20, modCurveH, lWf,
+    drawFramelessLfoCurve(c, cropped, dirty, scale, xLfo + 14, modCurveY, wLfo - 28, modCurveH, lWf,
                           cast(float) getNormParam(pAmt), 0.25f + 2.5f * cast(float) getNormParam(pSpd));
 
-    drawDial(c, cropped, dirty, scale, xLfo + 46,  botDialY, dR, getNormParam(pSpd), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xLfo + 52,  botDialY, dR, getNormParam(pSpd), false, colPurple,
              "SPEED", fmtPct(cast(float) getNormParam(pSpd) * 100.0f, buf));
-    drawDial(c, cropped, dirty, scale, xLfo + 120, botDialY, dR, getNormParam(pAmt), false, colPurple,
+    drawDial(c, cropped, dirty, scale, xLfo + 132, botDialY, dR, getNormParam(pAmt), false, colPurple,
              "AMT", fmtPct(cast(float) getNormParam(pAmt) * 100.0f, buf));
-    drawLedToggle(c, cropped, dirty, scale, xLfo + 176, botDialY - 14, 94, 24, "SYNC", getBoolParam(pSyn, true), colPurple);
-    drawSoftWell(c, xLfo + 176, botDialY + 13, 94, 24, 8.0f);
-    drawTxtFit(cropped, dirty, scale, mulLabel(getIntParam(pMul, 0)), xLfo + 223, botDialY + 25, 80, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawLedToggle(c, cropped, dirty, scale, xLfo + 192, botDialY - 14, 96, 24, "SYNC", getBoolParam(pSyn, true), colPurple);
+    drawSoftWell(c, xLfo + 192, botDialY + 13, 96, 24, 8.0f);
+    drawTxtFit(cropped, dirty, scale, mulLabel(getIntParam(pMul, 0)), xLfo + 240, botDialY + 25, 82, 10.0f, colTextBright, HorizontalAlignment.center);
 
     // ---- 3. FX (Power icon ⏻ + `CHR | DLY | FX`) ----
     const bool chrOn = getBoolParam(Params.chorusOn, false);
-    drawHoverBtn(c, xFx + 6, gBotY + 7, 22, 20, 6.0f);
-    drawPowerIcon(c, xFx + 17, gBotY + 17, 5.2f, chrOn ? colPurple : colTextDim);
-    drawTxt(cropped, dirty, scale, "FX", xFx + 31, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
+    drawHoverBtn(c, xFx + 8, gBotY + 7, 22, 20, 6.0f);
+    drawPowerIcon(c, xFx + 19, gBotY + 17, 5.2f, chrOn ? colPurple : colTextDim);
+    drawTxt(cropped, dirty, scale, "FX", xFx + 33, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
 
     static immutable string[3] fxT = ["CHR", "DLY", "FX"];
-    const float fxTabStart = xFx + 56.0f;
+    const float fxTabStart = xFx + 62.0f;
     const int fxIdx = (_fxSub >= 0 && _fxSub < 3) ? _fxSub : 0;
-    const float fxActX = fxTabStart + cast(float) fxIdx * 48.0f;
-    drawSubTabSeam(c, xFx + 8, xFx + wFx - 8, subSeamY, fxActX, 44.0f);
+    const float fxActX = fxTabStart + cast(float) fxIdx * 52.0f;
+    drawSubTabSeam(c, xFx + 10, xFx + wFx - 10, subSeamY, fxActX, 48.0f);
     foreach (i; 0 .. 3) {
-      drawSubTab(c, cropped, dirty, scale, fxTabStart + cast(float) i * 48.0f, gBotY + 6, 44, 24, fxT[i], fxIdx == i);
+      drawSubTab(c, cropped, dirty, scale, fxTabStart + cast(float) i * 52.0f, gBotY + 6, 48, 24, fxT[i], fxIdx == i);
     }
     if (fxIdx == 1) {
-      drawSoftWell(c, xFx + 208, gBotY + 6, 64, 20, 7.0f);
-      drawTxtFit(cropped, dirty, scale, delayLabel(getIntParam(Params.delayKind, 0)), xFx + 240, gBotY + 16, 56, 9.5f, colTextBright, HorizontalAlignment.center);
+      drawSoftWell(c, xFx + 222, gBotY + 6, 68, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, delayLabel(getIntParam(Params.delayKind, 0)), xFx + 256, gBotY + 16, 60, 9.5f, colTextBright, HorizontalAlignment.center);
     } else if (fxIdx == 2) {
-      drawSoftWell(c, xFx + 208, gBotY + 6, 64, 20, 7.0f);
-      drawTxtFit(cropped, dirty, scale, effectLabel(getIntParam(Params.effectKind, 0)), xFx + 240, gBotY + 16, 56, 9.5f, colTextBright, HorizontalAlignment.center);
+      drawSoftWell(c, xFx + 222, gBotY + 6, 68, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, effectLabel(getIntParam(Params.effectKind, 0)), xFx + 256, gBotY + 16, 60, 9.5f, colTextBright, HorizontalAlignment.center);
     }
 
-    drawFramelessFxVisualizer(c, cropped, dirty, scale, xFx + 10, modCurveY, wFx - 20, modCurveH, fxIdx);
+    drawFramelessFxVisualizer(c, cropped, dirty, scale, xFx + 14, modCurveY, wFx - 28, modCurveH, fxIdx);
 
     if (fxIdx == 0) {
-      drawDial(c, cropped, dirty, scale, xFx + 38,  botDialY, dR, getNormParam(Params.chorusDepth), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.chorusDepth), false, colPurple,
                "DEPTH", fmtPct(getFloatParam(Params.chorusDepth, 0.5f) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 107, botDialY, dR, getNormParam(Params.chorusRate), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.chorusRate), false, colPurple,
                "RATE", fmtHz1(getFloatParam(Params.chorusRate, 0.8f), buf));
-      drawDial(c, cropped, dirty, scale, xFx + 176, botDialY, dR, getNormParam(Params.chorusFeedback), true, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.chorusFeedback), true, colPurple,
                "FDBK", fmtPct(getFloatParam(Params.chorusFeedback, 0.0f) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 245, botDialY, dR, getNormParam(Params.chorusLevel), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.chorusLevel), false, colPurple,
                "LEVEL", fmtDb1(getFloatParam(Params.chorusLevel, 0.0f), buf));
     } else if (fxIdx == 1) {
-      drawDial(c, cropped, dirty, scale, xFx + 38,  botDialY, dR, getNormParam(Params.delayTime), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.delayTime), false, colPurple,
                "TIME", fmtPct(cast(float) getNormParam(Params.delayTime) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 107, botDialY, dR, getNormParam(Params.delayFeedback), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.delayFeedback), false, colPurple,
                "FDBK", fmtPct(getFloatParam(Params.delayFeedback, 0.0f) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 176, botDialY, dR, getNormParam(Params.delayTone), true, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.delayTone), true, colPurple,
                "TONE", fmtSignedFloat(getFloatParam(Params.delayTone, 0.0f) * 100.0f, "%", buf));
-      drawDial(c, cropped, dirty, scale, xFx + 245, botDialY, dR, getNormParam(Params.delayMix), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.delayMix), false, colPurple,
                "MIX", fmtPct(getFloatParam(Params.delayMix, 0.0f) * 100.0f, buf));
     } else {
-      drawDial(c, cropped, dirty, scale, xFx + 38,  botDialY, dR, getNormParam(Params.effectCtrl1), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.effectCtrl1), false, colPurple,
                "CTRL 1", fmtPct(getFloatParam(Params.effectCtrl1, 0.5f) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 107, botDialY, dR, getNormParam(Params.effectCtrl2), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.effectCtrl2), false, colPurple,
                "CTRL 2", fmtPct(getFloatParam(Params.effectCtrl2, 0.5f) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 176, botDialY, dR, getNormParam(Params.effectMix), false, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.effectMix), false, colPurple,
                "MIX", fmtPct(getFloatParam(Params.effectMix, 0.0f) * 100.0f, buf));
-      drawDial(c, cropped, dirty, scale, xFx + 245, botDialY, dR, getNormParam(Params.eqTone), true, colPurple,
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.eqTone), true, colPurple,
                "TONE", fmtSignedFloat(getFloatParam(Params.eqTone, 0.0f) * 100.0f, "%", buf));
     }
   }
@@ -1177,67 +1161,10 @@ package:
   }
 
   // ===========================================================================
-  // 2P. Persistent Left-Side Frosted-Glass Phasegram (Symmetrical Pair to Spectrogram!)
-  // ===========================================================================
-
-  private void drawHarmorPhasegram(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    pathRoundedRect(c, PHASE_X, PHASE_Y, PHASE_W, PHASE_H, 12.0f);
-    c.fillStyle = RGBA(7, 9, 16, 225);
-    c.fill();
-
-    const float pad = 2.0f;
-    const float ix = PHASE_X + pad, iy = PHASE_Y + pad;
-    const float iw = PHASE_W - pad * 2.0f, ih = PHASE_H - pad * 2.0f;
-    const float colW = iw / cast(float) SPEC_COLS;
-    const float binH = ih / cast(float) SPEC_BINS;
-
-    // Symmetrical mirrored scroll (newest on inner right edge -> aging outward to the left!)
-    foreach (ci; 0 .. SPEC_COLS) {
-      const int ringCol = (_specHead + ci) % SPEC_COLS;
-      const float cx = ix + cast(float) ci * colW;
-      const float ageFade = (ci < 8) ? (0.28f + 0.72f * (cast(float) ci / 8.0f)) : 1.0f;
-      foreach (b; 0 .. SPEC_BINS) {
-        const float mag = _specGrid[ringCol][b];
-        if (mag < 0.05f) continue;
-        // Map instantaneous phase [0..1] into the EXACT same blue->cyan->purple->pink palette, weighted by energy!
-        const float ph = _phaseGrid[ringCol][b];
-        const RGBA pc = harmorHeatColor(0.15f + ph * 0.85f, ageFade * (0.25f + 0.65f * mag));
-        if (pc.a < 4) continue;
-        const float by = iy + ih - cast(float)(b + 1) * binH;
-        c.fillStyle = pc;
-        c.fillRect(cx, by, colW + 0.55f, binH + 0.55f);
-      }
-    }
-
-    // Identical frosted-glass diffusion veil as the right-side Spectrogram!
-    applyFrostedGlassBlur(cropped, dirty, scale, ix, iy, iw, ih);
-    pathRoundedRect(c, PHASE_X, PHASE_Y, PHASE_W, PHASE_H, 12.0f);
-    c.fillStyle = RGBA(14, 14, 26, 78);
-    c.fill();
-    pathRoundedRect(c, PHASE_X + 1, PHASE_Y + 1, PHASE_W - 2, PHASE_H * 0.28f, 11.0f);
-    c.fillStyle = RGBA(230, 222, 255, 11);
-    c.fill();
-
-    // Minimal mirrored phase/freq hairlines & micro-labels
-    static immutable float[5] mFreqs = [100.0f, 400.0f, 1000.0f, 4000.0f, 12000.0f];
-    static immutable string[5] mLbls = ["-π", "-π/2", "0", "+π/2", "+π"];
-    foreach (i, f; mFreqs) {
-      const float frac = log(f / 60.0f) / log(266.0f);
-      const float ly = iy + ih * (1.0f - frac);
-      drawHLine(c, ix, ix + iw, ly, RGBA(220, 212, 255, 22));
-      drawTxt(cropped, dirty, scale, mLbls[i], ix + iw - 5.0f, ly - 2.0f, 9.0f, RGBA(198, 196, 226, 155),
-              HorizontalAlignment.center, VerticalAlignment.baseline);
-    }
-
-    drawGlassPanel(c, PHASE_X, PHASE_Y, PHASE_W, PHASE_H, RGBA(0, 0, 0, 0), RGBA(224, 214, 255, 52), 12.0f);
-  }
-
-  // ===========================================================================
-  // 2S. Persistent Right-Side Frosted-Glass Spectrogram (~6x Meter Width!)
+  // 2S. Persistent Right-Side Frosted-Glass Spectrogram / Phasegram (Click to Toggle!)
   // ===========================================================================
 
   private void drawHarmorSpectrogram(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Sleek dark obsidian recessed well right next to the Stereo Peak Meter!
     pathRoundedRect(c, SPEC_X, SPEC_Y, SPEC_W, SPEC_H, 12.0f);
     c.fillStyle = RGBA(7, 9, 16, 225);
     c.fill();
@@ -1248,15 +1175,17 @@ package:
     const float colW = iw / cast(float) SPEC_COLS;
     const float binH = ih / cast(float) SPEC_BINS;
 
-    // Render cool blue -> cyan -> purple -> pink spectrogram
+    // Render either Spectrogram (magnitude) or Phasegram (phase angle) in the same blue->cyan->purple->pink palette!
     foreach (ci; 0 .. SPEC_COLS) {
       const int ringCol = (_specHead + ci) % SPEC_COLS;
       const float cx = ix + cast(float) ci * colW;
       const float ageFade = (ci < 8) ? (0.28f + 0.72f * (cast(float) ci / 8.0f)) : 1.0f;
       foreach (b; 0 .. SPEC_BINS) {
-        const float v = _specGrid[ringCol][b];
-        if (v < 0.04f) continue;
-        const RGBA hc = harmorHeatColor(v, ageFade * 0.85f);
+        const float mag = _specGrid[ringCol][b];
+        if (mag < 0.04f) continue;
+        const RGBA hc = _showPhasegram
+          ? harmorHeatColor(0.15f + _phaseGrid[ringCol][b] * 0.85f, ageFade * (0.25f + 0.65f * mag))
+          : harmorHeatColor(mag, ageFade * 0.85f);
         if (hc.a < 4) continue;
         const float by = iy + ih - cast(float)(b + 1) * binH;
         c.fillStyle = hc;
@@ -1264,18 +1193,19 @@ package:
       }
     }
 
-    // Apply dreamy frosted-glass diffusion veil right over the spectrogram so it glows like liquid plasma!
+    // Dreamy frosted-glass diffusion veil
     applyFrostedGlassBlur(cropped, dirty, scale, ix, iy, iw, ih);
     pathRoundedRect(c, SPEC_X, SPEC_Y, SPEC_W, SPEC_H, 12.0f);
     c.fillStyle = RGBA(14, 14, 26, 78);
     c.fill();
-
-    // Subtle specular glass highlight along upper portion
     pathRoundedRect(c, SPEC_X + 1, SPEC_Y + 1, SPEC_W - 2, SPEC_H * 0.28f, 11.0f);
     c.fillStyle = RGBA(230, 222, 255, 11);
     c.fill();
 
-    // Minimal log-frequency hairlines + quiet micro-labels ON TOP of the frosted glass (razor crisp!)
+    // Minimal mode indicator at top (click anywhere on strip to toggle SPEC <-> PHASE!)
+    drawTxt(cropped, dirty, scale, _showPhasegram ? "PHASE" : "SPEC", SPEC_X + SPEC_W * 0.5f, SPEC_Y + 14.0f,
+            9.0f, RGBA(214, 206, 255, 165), HorizontalAlignment.center, VerticalAlignment.baseline);
+
     static immutable float[5] mFreqs = [100.0f, 400.0f, 1000.0f, 4000.0f, 12000.0f];
     static immutable string[5] mLbls = ["100", "400", "1k", "4k", "12k"];
     foreach (i, f; mFreqs) {
@@ -2596,6 +2526,12 @@ package:
       return Click.handled;
     }
 
+    // 3B. Right-side Spectrogram / Phasegram click toggle!
+    if (inRect(x, y, SPEC_X, SPEC_Y, SPEC_W, SPEC_H)) {
+      _showPhasegram = !_showPhasegram;
+      return Click.handled;
+    }
+
     // 4. MAIN Signal-Chain Overview clicks
     if (_stage == Stage.main) {
       return handleMainOverviewClick(x, y, isDoubleClick);
@@ -2631,94 +2567,94 @@ package:
   }
 
   private Click handleMainOverviewClick(float x, float y, bool dbl) {
-    const float deckX = 102.0f, topY = 54.0f;
-    const float xSub = deckX, xO1 = deckX + 148.0f, xO2 = xO1 + 234.0f, xFlt = xO2 + 234.0f;
+    const float deckX = 12.0f, topY = 54.0f;
+    const float xSub = deckX, xO1 = deckX + 166.0f, xO2 = xO1 + 250.0f, xFlt = xO2 + 250.0f;
     const float topDialY = topY + 218.0f;
-    const float xEnv = deckX, xLfo2 = xEnv + 286.0f, xFx2 = xLfo2 + 282.0f;
+    const float xEnv = deckX, xLfo2 = xEnv + 312.0f, xFx2 = xLfo2 + 304.0f;
     const float gBotY = 336.0f, gBotDialY = 538.0f;
 
     // Upper Deck: SUB
-    if (inRect(x, y, xSub + 68, topY + 9, 70, 22)) { _oscSub = OscSub.sub; _openMenu = PopupMenu.oscWave; return Click.handled; }
-    if (hitDial(x, y, xSub + 42, topDialY)) return startParamDrag(Params.oscSubVol, y, dbl);
-    if (inRect(x, y, xSub + 78, topDialY - 12, 62, 24)) { toggleBool(Params.oscSubOct); return Click.handled; }
+    if (inRect(x, y, xSub + 78, topY + 9, 76, 22)) { _oscSub = OscSub.sub; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (hitDial(x, y, xSub + 46, topDialY)) return startParamDrag(Params.oscSubVol, y, dbl);
+    if (inRect(x, y, xSub + 86, topDialY - 12, 68, 24)) { toggleBool(Params.oscSubOct); return Click.handled; }
 
     // Upper Deck: OSC 1
-    if (inRect(x, y, xO1 + 144, topY + 9, 78, 22)) { _oscSub = OscSub.osc1; _openMenu = PopupMenu.oscWave; return Click.handled; }
-    if (hitDial(x, y, xO1 + 33,  topDialY)) return startParamDrag(Params.osc1Det, y, dbl);
-    if (hitDial(x, y, xO1 + 89,  topDialY)) return startParamDrag(Params.osc1Unison, y, dbl);
-    if (hitDial(x, y, xO1 + 145, topDialY)) return startParamDrag(Params.osc1FM, y, dbl);
-    if (hitDial(x, y, xO1 + 201, topDialY)) return startParamDrag(Params.oscPulseWidth, y, dbl);
+    if (inRect(x, y, xO1 + 154, topY + 9, 82, 22)) { _oscSub = OscSub.osc1; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (hitDial(x, y, xO1 + 36,  topDialY)) return startParamDrag(Params.osc1Det, y, dbl);
+    if (hitDial(x, y, xO1 + 95,  topDialY)) return startParamDrag(Params.osc1Unison, y, dbl);
+    if (hitDial(x, y, xO1 + 154, topDialY)) return startParamDrag(Params.osc1FM, y, dbl);
+    if (hitDial(x, y, xO1 + 213, topDialY)) return startParamDrag(Params.oscPulseWidth, y, dbl);
 
     // Upper Deck: OSC 2
-    if (inRect(x, y, xO2 + 58, topY + 9, 42, 22)) { toggleBool(Params.osc2Sync); return Click.handled; }
-    if (inRect(x, y, xO2 + 102, topY + 9, 42, 22)) { toggleBool(Params.osc2Ring); return Click.handled; }
-    if (inRect(x, y, xO2 + 148, topY + 9, 74, 22)) { _oscSub = OscSub.osc2; _openMenu = PopupMenu.oscWave; return Click.handled; }
-    if (hitDial(x, y, xO2 + 33,  topDialY)) return startParamDrag(Params.osc2Pitch, y, dbl);
-    if (hitDial(x, y, xO2 + 89,  topDialY)) return startParamDrag(Params.osc2Fine, y, dbl);
-    if (hitDial(x, y, xO2 + 145, topDialY)) return startParamDrag(Params.oscMix, y, dbl);
-    if (hitDial(x, y, xO2 + 201, topDialY)) return startParamDrag(Params.oscPhase, y, dbl);
+    if (inRect(x, y, xO2 + 64, topY + 9, 44, 22)) { toggleBool(Params.osc2Sync); return Click.handled; }
+    if (inRect(x, y, xO2 + 110, topY + 9, 44, 22)) { toggleBool(Params.osc2Ring); return Click.handled; }
+    if (inRect(x, y, xO2 + 158, topY + 9, 78, 22)) { _oscSub = OscSub.osc2; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (hitDial(x, y, xO2 + 36,  topDialY)) return startParamDrag(Params.osc2Pitch, y, dbl);
+    if (hitDial(x, y, xO2 + 95,  topDialY)) return startParamDrag(Params.osc2Fine, y, dbl);
+    if (hitDial(x, y, xO2 + 154, topDialY)) return startParamDrag(Params.oscMix, y, dbl);
+    if (hitDial(x, y, xO2 + 213, topDialY)) return startParamDrag(Params.oscPhase, y, dbl);
 
     // Upper Deck: FILTER
-    if (inRect(x, y, xFlt + 142, topY + 9, 80, 22)) { _openMenu = PopupMenu.filterKind; return Click.handled; }
-    if (hitDial(x, y, xFlt + 33,  topDialY)) return startParamDrag(Params.filterCutoff, y, dbl);
-    if (hitDial(x, y, xFlt + 89,  topDialY)) return startParamDrag(Params.filterQ, y, dbl);
-    if (hitDial(x, y, xFlt + 145, topDialY)) return startParamDrag(Params.filterEnvAmount, y, dbl);
-    if (hitDial(x, y, xFlt + 201, topDialY)) return startParamDrag(Params.saturation, y, dbl);
+    if (inRect(x, y, xFlt + 154, topY + 9, 84, 22)) { _openMenu = PopupMenu.filterKind; return Click.handled; }
+    if (hitDial(x, y, xFlt + 36,  topDialY)) return startParamDrag(Params.filterCutoff, y, dbl);
+    if (hitDial(x, y, xFlt + 96,  topDialY)) return startParamDrag(Params.filterQ, y, dbl);
+    if (hitDial(x, y, xFlt + 156, topDialY)) return startParamDrag(Params.filterEnvAmount, y, dbl);
+    if (hitDial(x, y, xFlt + 216, topDialY)) return startParamDrag(Params.saturation, y, dbl);
 
     // Lower Tier: ENV
     foreach (i; 0 .. 3) {
-      if (inRect(x, y, xEnv + 48.0f + cast(float) i * 48.0f, gBotY + 6, 44, 24)) { _envSub = cast(EnvSub) i; return Click.handled; }
+      if (inRect(x, y, xEnv + 56.0f + cast(float) i * 54.0f, gBotY + 6, 50, 24)) { _envSub = cast(EnvSub) i; return Click.handled; }
     }
-    if (_envSub == EnvSub.mod && inRect(x, y, xEnv + 204, gBotY + 6, 72, 20)) { _openMenu = PopupMenu.menvDest; return Click.handled; }
+    if (_envSub == EnvSub.mod && inRect(x, y, xEnv + 228, gBotY + 6, 72, 20)) { _openMenu = PopupMenu.menvDest; return Click.handled; }
     if (_envSub == EnvSub.amp) {
-      if (hitDial(x, y, xEnv + 38,  gBotDialY)) return startParamDrag(Params.ampAttack, y, dbl);
-      if (hitDial(x, y, xEnv + 108, gBotDialY)) return startParamDrag(Params.ampDecay, y, dbl);
-      if (hitDial(x, y, xEnv + 178, gBotDialY)) return startParamDrag(Params.ampSustain, y, dbl);
-      if (hitDial(x, y, xEnv + 248, gBotDialY)) return startParamDrag(Params.ampRelease, y, dbl);
+      if (hitDial(x, y, xEnv + 42,  gBotDialY)) return startParamDrag(Params.ampAttack, y, dbl);
+      if (hitDial(x, y, xEnv + 118, gBotDialY)) return startParamDrag(Params.ampDecay, y, dbl);
+      if (hitDial(x, y, xEnv + 194, gBotDialY)) return startParamDrag(Params.ampSustain, y, dbl);
+      if (hitDial(x, y, xEnv + 270, gBotDialY)) return startParamDrag(Params.ampRelease, y, dbl);
     } else if (_envSub == EnvSub.filter) {
-      if (hitDial(x, y, xEnv + 38,  gBotDialY)) return startParamDrag(Params.filterAttack, y, dbl);
-      if (hitDial(x, y, xEnv + 108, gBotDialY)) return startParamDrag(Params.filterDecay, y, dbl);
-      if (hitDial(x, y, xEnv + 178, gBotDialY)) return startParamDrag(Params.filterSustain, y, dbl);
-      if (hitDial(x, y, xEnv + 248, gBotDialY)) return startParamDrag(Params.filterRelease, y, dbl);
+      if (hitDial(x, y, xEnv + 42,  gBotDialY)) return startParamDrag(Params.filterAttack, y, dbl);
+      if (hitDial(x, y, xEnv + 118, gBotDialY)) return startParamDrag(Params.filterDecay, y, dbl);
+      if (hitDial(x, y, xEnv + 194, gBotDialY)) return startParamDrag(Params.filterSustain, y, dbl);
+      if (hitDial(x, y, xEnv + 270, gBotDialY)) return startParamDrag(Params.filterRelease, y, dbl);
     } else {
-      if (hitDial(x, y, xEnv + 62,  gBotDialY)) return startParamDrag(Params.menvAttack, y, dbl);
-      if (hitDial(x, y, xEnv + 143, gBotDialY)) return startParamDrag(Params.menvDecay, y, dbl);
-      if (hitDial(x, y, xEnv + 224, gBotDialY)) return startParamDrag(Params.menvAmount, y, dbl);
+      if (hitDial(x, y, xEnv + 66,  gBotDialY)) return startParamDrag(Params.menvAttack, y, dbl);
+      if (hitDial(x, y, xEnv + 156, gBotDialY)) return startParamDrag(Params.menvDecay, y, dbl);
+      if (hitDial(x, y, xEnv + 246, gBotDialY)) return startParamDrag(Params.menvAmount, y, dbl);
     }
 
     // Lower Tier: LFO
-    if (inRect(x, y, xLfo2 + 10, gBotY + 6, 50, 24)) { _lfoSub = 0; return Click.handled; }
-    if (inRect(x, y, xLfo2 + 64, gBotY + 6, 50, 24)) { _lfoSub = 1; return Click.handled; }
-    if (inRect(x, y, xLfo2 + 166, gBotY + 6, 50, 20)) { _openMenu = PopupMenu.lfoWave; return Click.handled; }
-    if (inRect(x, y, xLfo2 + 220, gBotY + 6, 52, 20)) { _openMenu = PopupMenu.lfoDest; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 14, gBotY + 6, 56, 24)) { _lfoSub = 0; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 74, gBotY + 6, 56, 24)) { _lfoSub = 1; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 178, gBotY + 6, 54, 20)) { _openMenu = PopupMenu.lfoWave; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 236, gBotY + 6, 56, 20)) { _openMenu = PopupMenu.lfoDest; return Click.handled; }
     const bool isL1 = (_lfoSub == 0);
-    if (hitDial(x, y, xLfo2 + 46,  gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Speed : Params.lfo2Speed, y, dbl);
-    if (hitDial(x, y, xLfo2 + 120, gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Amount : Params.lfo2Amount, y, dbl);
-    if (inRect(x, y, xLfo2 + 176, gBotDialY - 14, 94, 24)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
-    if (inRect(x, y, xLfo2 + 176, gBotDialY + 13, 94, 24)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
+    if (hitDial(x, y, xLfo2 + 52,  gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Speed : Params.lfo2Speed, y, dbl);
+    if (hitDial(x, y, xLfo2 + 132, gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Amount : Params.lfo2Amount, y, dbl);
+    if (inRect(x, y, xLfo2 + 192, gBotDialY - 14, 96, 24)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
+    if (inRect(x, y, xLfo2 + 192, gBotDialY + 13, 96, 24)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
 
     // Lower Tier: FX
-    if (inRect(x, y, xFx2 + 6, gBotY + 7, 22, 20)) { toggleBool(Params.chorusOn); return Click.handled; }
+    if (inRect(x, y, xFx2 + 8, gBotY + 7, 22, 20)) { toggleBool(Params.chorusOn); return Click.handled; }
     foreach (i; 0 .. 3) {
-      if (inRect(x, y, xFx2 + 56.0f + cast(float) i * 48.0f, gBotY + 6, 44, 24)) { _fxSub = i; return Click.handled; }
+      if (inRect(x, y, xFx2 + 62.0f + cast(float) i * 52.0f, gBotY + 6, 48, 24)) { _fxSub = i; return Click.handled; }
     }
     if (_fxSub == 0) {
-      if (hitDial(x, y, xFx2 + 38,  gBotDialY)) return startParamDrag(Params.chorusDepth, y, dbl);
-      if (hitDial(x, y, xFx2 + 107, gBotDialY)) return startParamDrag(Params.chorusRate, y, dbl);
-      if (hitDial(x, y, xFx2 + 176, gBotDialY)) return startParamDrag(Params.chorusFeedback, y, dbl);
-      if (hitDial(x, y, xFx2 + 245, gBotDialY)) return startParamDrag(Params.chorusLevel, y, dbl);
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.chorusDepth, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.chorusRate, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.chorusFeedback, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.chorusLevel, y, dbl);
     } else if (_fxSub == 1) {
-      if (inRect(x, y, xFx2 + 208, gBotY + 6, 64, 20)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
-      if (hitDial(x, y, xFx2 + 38,  gBotDialY)) return startParamDrag(Params.delayTime, y, dbl);
-      if (hitDial(x, y, xFx2 + 107, gBotDialY)) return startParamDrag(Params.delayFeedback, y, dbl);
-      if (hitDial(x, y, xFx2 + 176, gBotDialY)) return startParamDrag(Params.delayTone, y, dbl);
-      if (hitDial(x, y, xFx2 + 245, gBotDialY)) return startParamDrag(Params.delayMix, y, dbl);
+      if (inRect(x, y, xFx2 + 222, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.delayTime, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.delayFeedback, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.delayTone, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.delayMix, y, dbl);
     } else {
-      if (inRect(x, y, xFx2 + 208, gBotY + 6, 64, 20)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
-      if (hitDial(x, y, xFx2 + 38,  gBotDialY)) return startParamDrag(Params.effectCtrl1, y, dbl);
-      if (hitDial(x, y, xFx2 + 107, gBotDialY)) return startParamDrag(Params.effectCtrl2, y, dbl);
-      if (hitDial(x, y, xFx2 + 176, gBotDialY)) return startParamDrag(Params.effectMix, y, dbl);
-      if (hitDial(x, y, xFx2 + 245, gBotDialY)) return startParamDrag(Params.eqTone, y, dbl);
+      if (inRect(x, y, xFx2 + 222, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.effectCtrl1, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.effectCtrl2, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.effectMix, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.eqTone, y, dbl);
     }
     return Click.handled;
   }
@@ -3460,6 +3396,7 @@ private:
   float[SPEC_BINS][SPEC_COLS] _specGrid = 0.0f;
   float[SPEC_BINS][SPEC_COLS] _phaseGrid = 0.0f;
   int _specHead = 0;
+  bool _showPhasegram = false;
 }
 
 // =============================================================================
