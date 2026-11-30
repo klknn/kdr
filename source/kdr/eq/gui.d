@@ -478,11 +478,10 @@ public:
     const RGBA sepCol = RGBA(200, 220, 255, 22);
 
     // === ROW 1 (y=10..34, cy=22): Branding, Presets, Undo/Redo, A/B, Sketch, 3D, Character, Range, Power ===
-    // Branding (x=18..106) using signature FORCED SQUARE display logo font
-    fillCircle(c, 23, 22, 4.2f, colGold);
+    // Branding (x=22..106) using signature FORCED SQUARE display logo font
     if (_logoFont !is null) {
-      const float lPx = snapF(17.0f * scale);
-      const float lx = snapF(34.0f * scale - cast(float) dirty.min.x);
+      const float lPx = snapF(17.5f * scale);
+      const float lx = snapF(22.0f * scale - cast(float) dirty.min.x);
       const float ly = snapF(22.0f * scale - cast(float) dirty.min.y);
       cropped.fillText(_logoFont, "KDR/EQ", lPx, 0.5f * scale, colTextBright,
                        lx, ly, HorizontalAlignment.left, VerticalAlignment.center);
