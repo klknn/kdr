@@ -42,7 +42,7 @@ import kdr.eq.fft : SPECTRUM_POINTS;
 import kdr.eq.presets : NUM_EQ_PRESETS, eqPresetNames;
 import kdr.eq.client : EqClient;
 
-private static string fontRaw = import("FORCED SQUARE.ttf");
+private static string fontRaw = import("Inter-Medium.ttf");
 
 // =============================================================================
 // Layout Constants & Pro-Q 4 Dark Palette
@@ -3047,11 +3047,12 @@ public:
       HorizontalAlignment hAlign,
       VerticalAlignment vAlign = VerticalAlignment.center) {
     if (_font is null || text.length == 0) return;
-    const float effPx = (sizePx < 12.0f) ? 12.0f : sizePx;
+    const float effPx = (sizePx < 11.5f) ? 11.5f : sizePx;
     const float scaledPx = snapF(effPx * scale);
+    const float letterSp = 0.25f * scale;
     const float px = snapF(lx * scale - cast(float) dirty.min.x);
     const float py = snapF(ly * scale - cast(float) dirty.min.y);
-    cropped.fillText(_font, text, scaledPx, 0.0f, col, px, py, hAlign, vAlign);
+    cropped.fillText(_font, text, scaledPx, letterSp, col, px, py, hAlign, vAlign);
   }
 
   /// Auto-fitting text helper: guarantees text never overflows `maxWidthLogical` by
@@ -3070,17 +3071,18 @@ public:
     if (_font is null || text.length == 0) return;
     float effPx = (sizePx < 11.0f) ? 11.0f : sizePx;
     float scaledPx = snapF(effPx * scale);
+    const float letterSp = 0.25f * scale;
     const float maxPhysW = maxWidthLogical * scale;
     if (maxPhysW > 4.0f) {
-      const box2i bounds = _font.measureText(text, scaledPx, 0.0f);
+      const box2i bounds = _font.measureText(text, scaledPx, letterSp);
       if (bounds.width > maxPhysW && bounds.width > 0) {
         scaledPx = snapF(scaledPx * (maxPhysW / cast(float) bounds.width));
-        if (scaledPx < 9.0f) scaledPx = 9.0f;
+        if (scaledPx < 9.5f) scaledPx = 9.5f;
       }
     }
     const float px = snapF(lx * scale - cast(float) dirty.min.x);
     const float py = snapF(ly * scale - cast(float) dirty.min.y);
-    cropped.fillText(_font, text, scaledPx, 0.0f, col, px, py, hAlign, VerticalAlignment.center);
+    cropped.fillText(_font, text, scaledPx, letterSp, col, px, py, hAlign, VerticalAlignment.center);
   }
 
   private static bool inRect(float px, float py, float x, float y, float w, float h) pure @safe {
