@@ -43,6 +43,7 @@ import kdr.eq.presets : NUM_EQ_PRESETS, eqPresetNames;
 import kdr.eq.client : EqClient;
 
 private static string fontRaw = import("Inter-Medium.ttf");
+private static string logoFontRaw = import("FORCED SQUARE.ttf");
 
 // =============================================================================
 // Layout Constants & Pro-Q 4 Dark Palette
@@ -228,6 +229,7 @@ public:
     _params = params;
     _hasClient = (client !is null) && (client.hostCommand() !is null);
     _font = mallocNew!Font(cast(ubyte[]) fontRaw);
+    _logoFont = mallocNew!Font(cast(ubyte[]) logoFontRaw);
 
     foreach (p; _params) {
       if (p !is null) p.addListener(this);
@@ -260,6 +262,10 @@ public:
     if (_font !is null) {
       _font.destroyFree();
       _font = null;
+    }
+    if (_logoFont !is null) {
+      _logoFont.destroyFree();
+      _logoFont = null;
     }
   }
 
@@ -441,9 +447,15 @@ public:
     const RGBA ghostRim = RGBA(200, 220, 255, 34);
 
     // === ROW 1 (y=10..34, cy=22): Branding, Presets, Undo/Redo, A/B, Sketch, 3D, Character, Range, Power ===
-    // Branding (x=18..104)
-    fillCircle(c, 24, 22, 5.0f, colGold);
-    drawTxt(cropped, dirty, scale, "kdr-eq", 36, 22, 16.0f, colTextBright, HorizontalAlignment.left);
+    // Branding (x=18..106) using signature FORCED SQUARE display logo font
+    fillCircle(c, 23, 22, 4.6f, colGold);
+    if (_logoFont !is null) {
+      const float lPx = snapF(17.0f * scale);
+      const float lx = snapF(34.0f * scale - cast(float) dirty.min.x);
+      const float ly = snapF(22.0f * scale - cast(float) dirty.min.y);
+      cropped.fillText(_logoFont, "KDR/EQ", lPx, 0.5f * scale, colTextBright,
+                       lx, ly, HorizontalAlignment.left, VerticalAlignment.center);
+    }
 
     // Preset Selector (x=114..382, borderless glass capsule)
     drawGlassPanel(c, 114, 10, 24, 24, inRect(_hoverX, _hoverY, 114, 10, 24, 24) ? ghostHover : ghostBtn, ghostRim, 12.0f);
@@ -3213,6 +3225,7 @@ private:
   Parameter[] _params;
   bool _hasClient = false;
   Font _font;
+  Font _logoFont;
   EqCanvasOverlay _overlay;
   UIWindowResizer _resizer;
 
