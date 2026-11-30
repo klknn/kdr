@@ -29,14 +29,21 @@ All floating containers (top dock, band HUD, inspector drawers) must share the *
 ### State Indication: Tiny `◯` LED Dots Over Glowing Buttons
 - Avoid filling or outlining entire buttons in bright colors when active—it breaks cohesion and looks dated.
 - Communicate active states using a **tiny `2.5–2.6px` radius `◯` LED indicator dot** (`RGBA(130, 145, 175, 78)` when off, accent color when on) paired with subtle text/icon brightness (`colTextMuted` → `colTextBright`).
+- **No Decorative-Only Dots**: Reserve indicator dots strictly for functional state (on/off, mode, placement). Never place meaningless decorative dots beside logos or static titles.
+
+### Frosted-Glass Auto Dropdown / Drop-Up Menus (`computePopupGeometry` / `drawPopupMenu`)
+- For multi-option selectors (Presets, Filter Shapes, Slopes, Stereo Placement), render a floating frosted-glass popup menu at the top Z-layer using the exact same `drawCockpitGlassSurface` materiality plus a slightly deeper smoked backing (`RGBA(10, 14, 24, 96)`) for crisp legibility over busy waveforms.
+- **Automatic Direction Flip**: Prefer dropping **down** below the anchor; when insufficient vertical space remains near the bottom edge (e.g., controls inside a bottom-floating HUD), automatically flip to a **drop-up** menu above the anchor and clamp cleanly within window bounds.
+- Pair filter shape rows with live vector curve icons (`drawFilterShapeIcon`), highlight the hovered row via `drawHoverBtn`, mark the active selection with a tiny `◯` LED dot, and close immediately on selection or any outside click.
 
 ---
 
 ## 3. Typography & Alignment Rules
 
-### Font Pairing
+### Font Pairing & Concise Naming
 - **UI Labels & Numeric Readouts**: Use a clean, modern sans-serif engineered for small-size legibility such as **`Inter Medium`** (SIL OFL, `resource/Inter-Medium.ttf`) with `letterSpacing = 0.25f * scale`.
 - **Brand Wordmark Only**: Pair the neutral UI font with a distinctive geometric display font exclusively for the top-left wordmark (e.g., `FORCED SQUARE.ttf` rendering **`KDR/EQ`**).
+- **Concise Original Terminology**: Prefer crisp, original single-word labels (e.g., `FAST` / `ANALOG` / `LINEAR`) over verbose or derivative phase-mode names.
 
 ### Strict Horizontal Alignment
 - **Uniform Dial Radii**: Never give one dial in a horizontal row (e.g., `FREQ`, `GAIN`, `Q`, `DEPTH`) a different radius—offset radii immediately misalign labels and values above/below.
