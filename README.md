@@ -140,6 +140,19 @@ A production-grade audio effect plugin cloning iZotope Stutter Edit 2, built wit
   - [x] Left Module Rack: 14 module slots with color-coded accent bars, power toggles, and click-to-select focus
   - [x] Center/Right Workspace: Selected module parameter panel and large TVM curve editor with 12 preset shape bar
 
+## kdr-eq
+
+Versatile 24-band Dynamic, Spectral & Spatial Equalizer inspired by FabFilter Pro-Q 4 and psychoacoustic Depth Spatial EQ.
+
+- [x] Up to 24 independent double-precision EQ bands with 9 filter shapes (Bell, Low/High Shelf, Low/High Cut, Notch, Band Pass, Tilt Shelf, Flat Tilt) and 8 slopes (`6`–`96 dB/oct` Brickwall)
+- [x] Per-band Stereo Placement (`Stereo`, `Left`, `Right`, `Mid`, `Side`) with color-coded curves and Band Solo/Audition
+- [x] Per-band **Dynamic EQ**: sidechain bandpass detector, bipolar dynamic range (`-30`..`+30 dB`), manual & Auto-Threshold, explicit Attack/Release (`1–250 ms` / `10–2000 ms`), and live animated dynamic response curve
+- [x] Per-band **Spectral Dynamics** (1024-pt 4x overlap-add STFT): frequency-selective per-bin dynamics with Spectral Density, 3 dB/oct Spectral Tilt, and real-time heatmap visualization
+- [x] Per-band **Psychoacoustic Depth Spatial EQ** (`-100%` Close to `+100%` Far): ISO 9613-1 atmospheric air absorption, Wallach et al. (1949) Haas precedence early reflections, Zahorik et al. (2005) Direct-to-Reverberant Ratio distance cues, and Blauert & Lindemann (1986) IACC interaural decorrelation
+- [x] **EQ Sketch**: freehand curve drawing directly on the EQ graph with automatic multi-band fitting
+- [x] Character Modes (`Clean`, `Subtle`, `Warm`), Zero Latency & Natural Phase (Nyquist cramping compensation), Auto Gain, Gain Scale, Undo/Redo, A/B comparison, and 9 factory presets
+- [x] Reactive HiDPI vector GUI (`1080x620`, scalable `0.75x`–`2.0x`) with 2048-pt Pre/Post FFT spectrum analyzer, interactive logarithmic Piano Roll, and stereo peak metering
+
 ## History
 
 - 18 Oct 2026: Add kdr-stutter (iZotope Stutter Edit 2 clone)
