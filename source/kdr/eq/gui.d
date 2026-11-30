@@ -640,6 +640,11 @@ public:
       }
     }
 
+    // 3b. FL-EQ2-style Phase Color Gradient Backdrop (behind spectrum & EQ curves!)
+    if (_showPhase && _client !is null) {
+      drawPhaseBackdrop(c, cropped, dirty, scale);
+    }
+
     // 4. Real-Time Pre/Post FFT Spectrum Analyzer
     const int anaMode = getIntParam(GlobalParam.analyzerMode, AnalyzerMode.prePost);
     if (_client !is null && anaMode != AnalyzerMode.off) {
@@ -728,11 +733,6 @@ public:
           drawColorfulCombinedCurve(c, StereoPlacement.stereo, false, 2.6f, 255);
         }
       }
-    }
-
-    // 7b. Frequency-Phase Response Overlay Viewer (Zero/Natural Phase distortion vs Linear Phase 0 deg!)
-    if (_showPhase && _client !is null) {
-      drawPhaseOverlay(c, cropped, dirty, scale);
     }
 
     // 8. Interactive Band Nodes + Dynamic Range Halos
@@ -1167,67 +1167,165 @@ public:
     return midY - (deg / 180.0f) * (usableH * 0.5f);
   }
 
-  /// Draw the Frequency-Phase response overlay on top of the EQ graph.
-  /// Shows exact minimum-phase / All-Pass phase rotation in Zero/Natural Phase mode,
-  /// and in Linear Phase mode plots the 0-deg flat line alongside a ghost of the
-  /// minimum-phase curve so the phase distortion reduction is immediately visible!
-  private void drawPhaseOverlay(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    enum int N = 320;
+  /// Smooth FL-EQ2-style cyclic color mapping for phase angle in [-180..+180] deg.
+  ///   0 deg -> calm dark (zero distortion = blends cleanly into canvas)
+  ///  +90 deg -> electric cyan-blue
+  ///  -90 deg -> warm coral-amber
+  /// +-180 deg -> vivid violet-magenta
+  private static RGBA phaseAngleColor(float deg, ubyte alpha) pure @nogc nothrow @safe {
+    // Map deg in [-180..180] to 4 smooth cardinal stops
+    // -180: Violet (168, 72, 255)
+    //  -90: Warm Rose/Amber (255, 112, 92)
+    //    0: Calm Indigo-Teal (44, 148, 220) (used at very low alpha so 0 deg stays quiet)
+    //  +90: Electric Cyan (48, 214, 248)
+    // +180: Violet (168, 72, 255)
+    float r, g, b;
+    if (deg < -90.0f) {
+      const float t = (deg + 180.0f) / 90.0f; // 0 (-180) .. 1 (-90)
+      r = 168.0f + t * (255.0f - 168.0f);
+      g =  72.0f + t * (112.0f -  72.0f);
+      b = 255.0f + t * ( 92.0f - 255.0f);
+    } else if (deg < 0.0f) {
+      const float t = (deg + 90.0f) / 90.0f; // 0 (-90) .. 1 (0)
+      r = 255.0f + t * ( 44.0f - 255.0f);
+      g = 112.0f + t * (148.0f - 112.0f);
+      b =  92.0f + t * (220.0f -  92.0f);
+    } else if (deg < 90.0f) {
+      const float t = deg / 90.0f; // 0 (0) .. 1 (+90)
+      r =  44.0f + t * ( 48.0f -  44.0f);
+      g = 148.0f + t * (214.0f - 148.0f);
+      b = 220.0f + t * (248.0f - 220.0f);
+    } else {
+      const float t = (deg - 90.0f) / 90.0f; // 0 (+90) .. 1 (+180)
+      r =  48.0f + t * (168.0f -  48.0f);
+      g = 214.0f + t * ( 72.0f - 214.0f);
+      b = 248.0f + t * (255.0f - 248.0f);
+    }
+    return RGBA(cast(ubyte) r, cast(ubyte) g, cast(ubyte) b, alpha);
+  }
+
+  /// Draw an FL-Studio-EQ2-inspired atmospheric Phase Color Gradient Backdrop
+  /// directly behind the FFT spectrum & EQ curves!
+  /// - Zero phase distortion (0 deg) stays calm and transparent.
+  /// - Phase shifts glow smoothly in color (Cyan +90°, Coral -90°, Violet ±180°),
+  ///   and high group-delay regions (All-Pass Disperser / steep cuts) shimmer gently.
+  /// - In Linear Phase mode the distortion aurora clears away, leaving a serene
+  ///   0° cyan center glow + a subtle dashed-feel minimum-phase comparison trace!
+  private void drawPhaseBackdrop(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    enum int COLS = 220;
+    enum int V_SLICES = 18;
     const bool isLin = (_client.cachedGlobal.processMode == ProcessMode.linearPhase);
 
-    // 1. Left-edge phase scale labels (+180°, +90°, 0°, -90°, -180°) — clear of right-edge dB labels!
-    static immutable float[5] degTicks = [180.0f, 90.0f, 0.0f, -90.0f, -180.0f];
-    static immutable string[5] degLabels = ["+180", "+90", "0 deg", "-90", "-180"];
-    foreach (ti, d; degTicks) {
-      const float gy = phaseDegToGraphY(d);
-      drawTxt(cropped, dirty, scale, degLabels[ti], GRAPH_X + 24.0f, gy, 9.0f,
-              RGBA(186, 152, 255, 200), HorizontalAlignment.center);
+    const float topY = cast(float)(GRAPH_Y + GRAPH_PAD_TOP - 8);
+    const float botY = cast(float)(PIANO_Y + 6);
+    const float spanH = botY - topY;
+    const float colW = cast(float) GRAPH_W / cast(float) COLS;
+    const float sliceH = spanH / cast(float) V_SLICES;
+
+    // Pre-sample unwrapped phase across frequency so we can measure both angle & group-delay density
+    double[COLS] rawRad;
+    foreach (i; 0 .. COLS) {
+      const float gx = cast(float) GRAPH_X + (cast(float) i + 0.5f) * colW;
+      const float f = graphXToFreq(gx);
+      rawRad[i] = _client.engine.evaluateCombinedPhaseRad(
+        f, _client.cachedBands, _client.cachedGlobal, true, StereoPlacement.stereo, false);
     }
 
-    // Helper lambda-like loop for wrapped phase curve drawing (breaks at +-180 wrap seams!)
-    void plotPhaseCurve(bool forceMinPhase, RGBA glowCol, RGBA strokeCol, float lineW) {
-      float prevX = 0.0f;
-      float prevDeg = 0.0f;
-      float prevY = 0.0f;
-      foreach (i; 0 .. N) {
-        const float t = cast(float) i / cast(float)(N - 1);
-        const float gx = cast(float) GRAPH_X + t * cast(float) GRAPH_W;
-        const float f = graphXToFreq(gx);
-        const double rad = _client.engine.evaluateCombinedPhaseRad(
-          f, _client.cachedBands, _client.cachedGlobal, true, StereoPlacement.stereo, forceMinPhase);
-        const float deg = wrapPhaseDeg(rad);
-        const float gy = phaseDegToGraphY(deg);
+    if (isLin) {
+      // Serene horizontal cyan zero-phase sheen around the 0 dB axis (proving 0° phase distortion!)
+      const float midY = phaseDegToGraphY(0.0f);
+      foreach (s; 0 .. V_SLICES) {
+        const float vt = (cast(float) s + 0.5f) / cast(float) V_SLICES; // 0..1
+        const float bell = sin(vt * PI_F); // 0 at top/bottom, 1 at center
+        const ubyte a = cast(ubyte)(bell * bell * 22.0f);
+        if (a > 0) {
+          c.fillStyle = RGBA(56, 216, 255, a);
+          c.fillRect(GRAPH_X, topY + s * sliceH, GRAPH_W, sliceH + 0.6f);
+        }
+      }
+      drawThickLine(c, GRAPH_X, midY, GRAPH_X + GRAPH_W, midY, 1.4f, RGBA(56, 216, 255, 115));
 
-        if (i > 0 && fabs(deg - prevDeg) < 170.0f) {
-          if (glowCol.a > 0) {
-            drawThickLine(c, prevX, prevY, gx, gy, lineW + 3.0f, glowCol);
-          }
-          drawThickLine(c, prevX, prevY, gx, gy, lineW, strokeCol);
+      // Subtle ghost trace of what Zero Latency phase would look like
+      float prevX = 0.0f, prevDeg = 0.0f, prevY = 0.0f;
+      foreach (i; 0 .. COLS) {
+        const float gx = cast(float) GRAPH_X + (cast(float) i + 0.5f) * colW;
+        const float f = graphXToFreq(gx);
+        const double gRad = _client.engine.evaluateCombinedPhaseRad(
+          f, _client.cachedBands, _client.cachedGlobal, true, StereoPlacement.stereo, true);
+        const float deg = wrapPhaseDeg(gRad);
+        const float gy = phaseDegToGraphY(deg);
+        if (i > 0 && fabs(deg - prevDeg) < 165.0f) {
+          drawThickLine(c, prevX, prevY, gx, gy, 1.1f, RGBA(255, 130, 178, 56));
         }
         prevX = gx;
         prevDeg = deg;
         prevY = gy;
       }
-    }
 
-    if (isLin) {
-      // Ghost minimum-phase curve so user can directly see how much phase distortion Linear Phase eliminates!
-      plotPhaseCurve(true, RGBA(0, 0, 0, 0), RGBA(255, 118, 168, 110), 1.5f);
-      // Actual Linear Phase response (flat 0 deg or +-180 deg if inverted)
-      plotPhaseCurve(false, RGBA(56, 216, 255, 64), colCyan, 2.4f);
       drawTxtFit(cropped, dirty, scale,
-                 "PHASE VIEW  |  LINEAR PHASE (0 DEG)  vs  MIN-PHASE GHOST",
+                 "PHASE  |  LINEAR PHASE (0 DEG CLEAR)  vs  MIN-PHASE GHOST",
                  GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + GRAPH_PAD_TOP + 10.0f,
-                 460, 10.5f, colCyan, HorizontalAlignment.center);
+                 430, 10.5f, colCyan, HorizontalAlignment.center);
     } else {
-      // Exact minimum-phase / All-Pass phase distortion curve
-      plotPhaseCurve(false, RGBA(148, 120, 255, 62), RGBA(196, 146, 255, 245), 2.2f);
+      // 1. Atmospheric FL-EQ2-style vertical gradient columns colored by phase angle & group delay!
+      foreach (i; 0 .. COLS) {
+        const float gx = cast(float) GRAPH_X + cast(float) i * colW;
+        const float deg = wrapPhaseDeg(rawRad[i]);
+        const float absNorm = fabs(deg) / 180.0f; // 0 at 0 deg -> 1 at +-180 deg
+
+        // Local phase slope (group delay density) makes All-Pass Disperser focal zones glow warmly
+        const double dRad = (i > 0) ? fabs(rawRad[i] - rawRad[i - 1]) : 0.0;
+        float gdBoost = cast(float)(dRad * 0.45);
+        if (gdBoost > 1.0f) gdBoost = 1.0f;
+
+        // Intensity: 0 deg with low group delay stays nearly invisible; distorted bands glow richly
+        float intensity = absNorm * 0.72f + gdBoost * 0.58f;
+        if (intensity > 1.0f) intensity = 1.0f;
+        if (intensity < 0.03f) continue;
+
+        foreach (s; 0 .. V_SLICES) {
+          const float vt = (cast(float) s + 0.5f) / cast(float) V_SLICES;
+          // Smooth vertical vignette (fades softly toward top dock & bottom piano roll)
+          const float vEnv = sin(vt * PI_F);
+          const float vShape = vEnv * (0.35f + 0.65f * vEnv);
+          const ubyte alpha = cast(ubyte)(intensity * vShape * 68.0f);
+          if (alpha < 2) continue;
+          c.fillStyle = phaseAngleColor(deg, alpha);
+          c.fillRect(gx, topY + s * sliceH, colW + 0.7f, sliceH + 0.6f);
+        }
+      }
+
+      // 2. Delicate translucent phase contour whisper (subtle enough never to clutter the EQ curve!)
+      float prevX = 0.0f, prevDeg = 0.0f, prevY = 0.0f;
+      foreach (i; 0 .. COLS) {
+        const float gx = cast(float) GRAPH_X + (cast(float) i + 0.5f) * colW;
+        const float deg = wrapPhaseDeg(rawRad[i]);
+        const float gy = phaseDegToGraphY(deg);
+        if (i > 0 && fabs(deg - prevDeg) < 165.0f) {
+          drawThickLine(c, prevX, prevY, gx, gy, 1.15f, phaseAngleColor(deg, 92));
+        }
+        prevX = gx;
+        prevDeg = deg;
+        prevY = gy;
+      }
+
+      // 3. Compact color-keyed legend & mode pill tucked cleanly at top center
       const string mLbl = (_client.cachedGlobal.processMode == ProcessMode.naturalPhase)
-        ? "PHASE VIEW  |  NATURAL PHASE (WRAPPED +-180 DEG)"
-        : "PHASE VIEW  |  ZERO LATENCY (WRAPPED +-180 DEG)";
+        ? "PHASE  |  NATURAL PHASE   (+90 CYAN  /  +-180 VIOLET  /  -90 CORAL)"
+        : "PHASE  |  ZERO LATENCY   (+90 CYAN  /  +-180 VIOLET  /  -90 CORAL)";
       drawTxtFit(cropped, dirty, scale, mLbl,
                  GRAPH_X + GRAPH_W * 0.5f, GRAPH_Y + GRAPH_PAD_TOP + 10.0f,
-                 420, 10.5f, colViolet, HorizontalAlignment.center);
+                 520, 10.0f, RGBA(196, 212, 240, 185), HorizontalAlignment.center);
+    }
+
+    // Subtle color-coded left-edge phase ticks
+    static immutable float[5] degTicks = [180.0f, 90.0f, 0.0f, -90.0f, -180.0f];
+    static immutable string[5] degLabels = ["+180", "+90", "0 deg", "-90", "-180"];
+    foreach (ti, d; degTicks) {
+      const float gy = phaseDegToGraphY(d);
+      const RGBA tCol = (fabs(d) < 1.0f) ? RGBA(160, 180, 210, 150) : phaseAngleColor(d, 195);
+      drawTxt(cropped, dirty, scale, degLabels[ti], GRAPH_X + 24.0f, gy, 9.0f,
+              tCol, HorizontalAlignment.center);
     }
   }
 
