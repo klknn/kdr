@@ -37,6 +37,7 @@ jobs:
           - envtool
           - epiano2
           - stutter
+          - eq
         compiler:
           - 'ldc-latest'
     steps:
