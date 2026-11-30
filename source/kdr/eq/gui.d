@@ -52,20 +52,20 @@ private static string logoFontRaw = import("FORCED SQUARE.ttf");
 enum int BASE_WIDTH  = 1080;
 enum int BASE_HEIGHT = 620;
 
-// Regions (Full-Bleed Automotive Cockpit Glass Canvas: Graph fills 0..620!)
+// Regions (100% Full-Bleed Automotive Cockpit Glass Canvas: Graph fills 0..1080 x 0..620!)
 enum int TOP_BAR_H       = 72;
 enum int GRAPH_X         = 0;
 enum int GRAPH_Y         = 0;
-enum int GRAPH_W         = 1044;
+enum int GRAPH_W         = BASE_WIDTH;
 enum int GRAPH_H         = BASE_HEIGHT;
 enum int GRAPH_PAD_TOP   = 84;
 enum int GRAPH_PAD_BOT   = 44;
 enum int PIANO_Y         = 584;
 enum int PIANO_H         = 36;
 enum int METER_X         = 1048;
-enum int METER_Y         = 10;
-enum int METER_W         = 28;
-enum int METER_H         = BASE_HEIGHT - 20;
+enum int METER_Y         = 76;
+enum int METER_W         = 26;
+enum int METER_H         = 502;
 enum int HUD_COMPACT_W   = 560;
 enum int HUD_EXPANDED_W  = 880;
 enum int HUD_H           = 92;
@@ -466,10 +466,10 @@ public:
   }
 
   private void drawTopBar(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Unified 2-row Automotive-Cockpit Frosted Glass Top Dock (identical glass material to Floating HUD!)
+    // Unified 2-row Automotive-Cockpit Frosted Glass Top Dock (symmetric 8px margins edge-to-edge!)
     const float barX = 8.0f;
     const float barY = 6.0f;
-    const float barW = 1032.0f;
+    const float barW = 1064.0f;
     const float barH = 62.0f;
 
     drawCockpitGlassSurface(c, cropped, dirty, scale, barX, barY, barW, barH, 16.0f);
@@ -556,11 +556,11 @@ public:
 
     drawVLine(c, 948, 15, 29, sepCol);
 
-    // Power / Bypass (x=952..1030) — borderless + subtle power icon tint
+    // Power / Bypass (x=952..1064) — borderless + subtle power icon tint
     const bool byp = getBoolParam(GlobalParam.bypass, false);
-    drawHoverBtn(c, 952, 10, 78, 24, 10.0f);
-    drawPowerIcon(c, 972, 22, byp ? colRedAlert : colMint, 0.88f);
-    drawTxtFit(cropped, dirty, scale, byp ? "OFF" : "ON", 1004, 22, 36, 10.5f,
+    drawHoverBtn(c, 952, 10, 110, 24, 10.0f);
+    drawPowerIcon(c, 986, 22, byp ? colRedAlert : colMint, 0.88f);
+    drawTxtFit(cropped, dirty, scale, byp ? "OFF" : "ON", 1020, 22, 40, 10.5f,
                byp ? colTextDim : colTextBright, HorizontalAlignment.center);
 
     // === ROW 2 (y=40..64, cy=52): Analyzer, Freeze, Tilt, Process Mode, Piano, Auto-Gain, Scale, Phase, Output, Bands ===
@@ -640,14 +640,14 @@ public:
     drawTxtFit(cropped, dirty, scale, "PHASE", 882, cy2, 52, 10.5f,
                _showPhase ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    // Active Band Counter Badge (x=920..1030) — quiet borderless telemetry
+    // Active Band Counter Badge (x=920..1064) — quiet borderless telemetry
     int usedCnt = 0;
     if (_client !is null) {
       foreach (b; 0 .. MAX_BANDS) if (_client.cachedBands[b].used) usedCnt++;
     }
     char[24] cntBuf;
     const int cn = snprintf(cntBuf.ptr, cntBuf.length, "BANDS %d/%d", usedCnt, MAX_BANDS);
-    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 975, cy2, 94, 10.5f, colTextDim, HorizontalAlignment.center);
+    if (cn > 0) drawTxtFit(cropped, dirty, scale, cntBuf[0 .. cn], 992, cy2, 120, 10.5f, colTextDim, HorizontalAlignment.center);
   }
 
   // ===========================================================================
@@ -688,7 +688,7 @@ public:
         char[12] dBuf;
         const int n = snprintf(dBuf.ptr, dBuf.length, "%+.0f", cast(double) db);
         if (n > 0) {
-          drawTxt(cropped, dirty, scale, dBuf[0 .. n], GRAPH_X + GRAPH_W - 18, gy, 8.5f, colTextDim, HorizontalAlignment.center);
+          drawTxt(cropped, dirty, scale, dBuf[0 .. n], METER_X - 18, gy, 8.5f, colTextDim, HorizontalAlignment.center);
         }
       }
     }
@@ -1786,9 +1786,26 @@ public:
   // ===========================================================================
 
   private void drawOutputMeter(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Seamless slim meter channels (no clunky outer box!)
-    drawMeterBar(c, METER_X + 6, METER_Y + 6, 7, METER_H - 12, _meterDispL, _meterHoldL);
-    drawMeterBar(c, METER_X + 17, METER_Y + 6, 7, METER_H - 12, _meterDispR, _meterHoldR);
+    // Peak dB numeric readout cleanly anchored above the integrated meter bars
+    const float peakHold = (_meterHoldL > _meterHoldR) ? _meterHoldL : _meterHoldR;
+    const float peakDb = (peakHold > 1e-5f) ? (20.0f * log10(peakHold)) : -99.0f;
+    char[16] dbBuf;
+    const(char)[] dbTxt;
+    if (peakDb <= -60.0f) {
+      dbTxt = "-inf";
+    } else {
+      const int n = snprintf(dbBuf.ptr, dbBuf.length, "%+.1f", cast(double) peakDb);
+      dbTxt = (n > 0) ? dbBuf[0 .. n] : "-inf";
+    }
+    const RGBA dbCol = (peakDb > -0.3f) ? colRedAlert : ((peakDb > -60.0f) ? colTextBright : colTextDim);
+    drawTxtFit(cropped, dirty, scale, dbTxt, METER_X + METER_W * 0.5f, METER_Y + 8.0f, 32.0f, 10.0f,
+               dbCol, HorizontalAlignment.center);
+
+    // Seamless slim stereo gradient bars integrated directly over the full-bleed analyzer!
+    const float barTop = METER_Y + 20.0f;
+    const float barH = METER_H - 22.0f;
+    drawMeterBar(c, METER_X + 5.0f, barTop, 6.0f, barH, _meterDispL, _meterHoldL);
+    drawMeterBar(c, METER_X + 14.0f, barTop, 6.0f, barH, _meterDispR, _meterHoldR);
   }
 
   /// Smooth Blue -> Cyan -> Green -> Yellow -> Orange -> Red level meter gradient color!
@@ -2092,7 +2109,7 @@ public:
           setIntParam(GlobalParam.displayRange, (cur + 1) % 4);
           return Click.handled;
         }
-        if (inRect(x, y, 952, 10, 78, 24)) {
+        if (inRect(x, y, 952, 10, 110, 24)) {
           setBoolParam(GlobalParam.bypass, !getBoolParam(GlobalParam.bypass, false));
           return Click.handled;
         }
