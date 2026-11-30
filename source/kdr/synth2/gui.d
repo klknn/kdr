@@ -79,10 +79,10 @@ private enum float METER_X = 1054.0f;
 private enum float METER_Y = 74.0f;
 private enum float METER_H = 510.0f;
 
-// Bottom interactive fade-in gradient keyboard (full-bleed 8-octave C1..C9 strip like KDR/EQ!)
+// Bottom interactive fade-in gradient keyboard + PB/MOD wheels (8-octave C1..C9!)
 private enum float KB_Y = 604.0f;
 private enum float KB_H = 56.0f;
-private enum float KB_OCT_W = 0.0f;
+private enum float KB_WHEEL_W = 48.0f;
 private enum int   KB_WHITES = 57; // 8 full octaves + top C (C1..C9, MIDI 24..120)
 
 // =============================================================================
@@ -640,26 +640,28 @@ package:
     drawSoftWell(c, xLfo + 192, botDialY + 13, 96, 24, 8.0f);
     drawTxtFit(cropped, dirty, scale, mulLabel(getIntParam(pMul, 0)), xLfo + 240, botDialY + 25, 82, 10.0f, colTextBright, HorizontalAlignment.center);
 
-    // ---- 3. FX (Power icon ⏻ + `CHR | DLY | FX`) ----
-    const bool chrOn = getBoolParam(Params.chorusOn, false);
-    drawHoverBtn(c, xFx + 8, gBotY + 7, 22, 20, 6.0f);
-    drawPowerIcon(c, xFx + 19, gBotY + 17, 5.2f, chrOn ? colPurple : colTextDim);
-    drawTxt(cropped, dirty, scale, "FX", xFx + 33, gBotY + 20, 11.0f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
+    // ---- 3. FX (Per-tab Power icon ⏻ + `CHR | DLY | FX | EQ` Chrome tabs + dedicated FX/EQ visuals!) ----
+    const int fxIdx = (_fxSub >= 0 && _fxSub < 4) ? _fxSub : 0;
+    const bool fxActive = isFxSubActive(fxIdx);
+    drawHoverBtn(c, xFx + 6, gBotY + 7, 20, 20, 6.0f);
+    drawPowerIcon(c, xFx + 16, gBotY + 17, 5.0f, fxActive ? colPurple : colTextDim);
+    drawTxt(cropped, dirty, scale, "FX", xFx + 29, gBotY + 20, 10.5f, colTextMuted, HorizontalAlignment.left, VerticalAlignment.baseline);
 
-    static immutable string[3] fxT = ["CHR", "DLY", "FX"];
-    const float fxTabStart = xFx + 62.0f;
-    const int fxIdx = (_fxSub >= 0 && _fxSub < 3) ? _fxSub : 0;
-    const float fxActX = fxTabStart + cast(float) fxIdx * 52.0f;
-    drawSubTabSeam(c, xFx + 10, xFx + wFx - 10, subSeamY, fxActX, 48.0f);
-    foreach (i; 0 .. 3) {
-      drawSubTab(c, cropped, dirty, scale, fxTabStart + cast(float) i * 52.0f, gBotY + 6, 48, 24, fxT[i], fxIdx == i);
+    static immutable string[4] fxT = ["CHR", "DLY", "FX", "EQ"];
+    const float fxTabStart = xFx + 50.0f;
+    const float fxTabW = 40.0f;
+    const float fxTabStep = 42.0f;
+    const float fxActX = fxTabStart + cast(float) fxIdx * fxTabStep;
+    drawSubTabSeam(c, xFx + 8, xFx + wFx - 8, subSeamY, fxActX, fxTabW);
+    foreach (i; 0 .. 4) {
+      drawSubTab(c, cropped, dirty, scale, fxTabStart + cast(float) i * fxTabStep, gBotY + 6, fxTabW, 24, fxT[i], fxIdx == i);
     }
     if (fxIdx == 1) {
-      drawSoftWell(c, xFx + 222, gBotY + 6, 68, 20, 7.0f);
-      drawTxtFit(cropped, dirty, scale, delayLabel(getIntParam(Params.delayKind, 0)), xFx + 256, gBotY + 16, 60, 9.5f, colTextBright, HorizontalAlignment.center);
+      drawSoftWell(c, xFx + 224, gBotY + 6, 68, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, delayLabel(getIntParam(Params.delayKind, 0)), xFx + 258, gBotY + 16, 60, 9.5f, colTextBright, HorizontalAlignment.center);
     } else if (fxIdx == 2) {
-      drawSoftWell(c, xFx + 222, gBotY + 6, 68, 20, 7.0f);
-      drawTxtFit(cropped, dirty, scale, effectLabel(getIntParam(Params.effectKind, 0)), xFx + 256, gBotY + 16, 60, 9.5f, colTextBright, HorizontalAlignment.center);
+      drawSoftWell(c, xFx + 224, gBotY + 6, 68, 20, 7.0f);
+      drawTxtFit(cropped, dirty, scale, effectLabel(getIntParam(Params.effectKind, 0)), xFx + 258, gBotY + 16, 60, 9.5f, colTextBright, HorizontalAlignment.center);
     }
 
     drawFramelessFxVisualizer(c, cropped, dirty, scale, xFx + 14, modCurveY, wFx - 28, modCurveH, fxIdx);
@@ -682,13 +684,22 @@ package:
                "TONE", fmtSignedFloat(getFloatParam(Params.delayTone, 0.0f) * 100.0f, "%", buf));
       drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.delayMix), false, colPurple,
                "MIX", fmtPct(getFloatParam(Params.delayMix, 0.0f) * 100.0f, buf));
-    } else {
+    } else if (fxIdx == 2) {
       drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.effectCtrl1), false, colPurple,
                "CTRL 1", fmtPct(getFloatParam(Params.effectCtrl1, 0.5f) * 100.0f, buf));
       drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.effectCtrl2), false, colPurple,
                "CTRL 2", fmtPct(getFloatParam(Params.effectCtrl2, 0.5f) * 100.0f, buf));
       drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.effectMix), false, colPurple,
                "MIX", fmtPct(getFloatParam(Params.effectMix, 0.0f) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.eqTone), true, colPurple,
+               "TONE", fmtSignedFloat(getFloatParam(Params.eqTone, 0.0f) * 100.0f, "%", buf));
+    } else {
+      drawDial(c, cropped, dirty, scale, xFx + 42,  botDialY, dR, getNormParam(Params.eqFreq), false, colPurple,
+               "FREQ", fmtPct(cast(float) getNormParam(Params.eqFreq) * 100.0f, buf));
+      drawDial(c, cropped, dirty, scale, xFx + 116, botDialY, dR, getNormParam(Params.eqLevel), true, colPurple,
+               "GAIN", fmtSignedFloat(getFloatParam(Params.eqLevel, 0.0f) * 100.0f, "%", buf));
+      drawDial(c, cropped, dirty, scale, xFx + 190, botDialY, dR, getNormParam(Params.eqQ), false, colPurple,
+               "Q", fmtPct(cast(float) getNormParam(Params.eqQ) * 100.0f, buf));
       drawDial(c, cropped, dirty, scale, xFx + 264, botDialY, dR, getNormParam(Params.eqTone), true, colPurple,
                "TONE", fmtSignedFloat(getFloatParam(Params.eqTone, 0.0f) * 100.0f, "%", buf));
     }
@@ -818,7 +829,7 @@ package:
         fillCircle(c, tx, baseY - th, 3.6f, tCol);
         amp *= decay;
       }
-    } else {
+    } else if (fxIdx == 2) {
       // ---- MULTI-FX: Transfer Curve (Waveshaper/Bitcrush/Comp) or Phaser Comb ----
       const int ek = getIntParam(Params.effectKind, 0);
       const float c1 = cast(float) getNormParam(Params.effectCtrl1);
@@ -853,6 +864,39 @@ package:
         px[i] = x + t * w;
         py[i] = midY - outv * ampY;
       }
+      foreach (i; 1 .. N) {
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 4.2f, RGBA(colPurple.r, colPurple.g, colPurple.b, 30));
+        drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.7f, colPurple);
+      }
+    } else {
+      // ---- EQ: Parametric Bell + Tilt Tone Curve Visualizer ----
+      const float fN = cast(float) getNormParam(Params.eqFreq);
+      const float gN = cast(float) getNormParam(Params.eqLevel) * 2.0f - 1.0f;
+      const float qN = 0.15f + 0.85f * cast(float) getNormParam(Params.eqQ);
+      const float tN = cast(float) getNormParam(Params.eqTone) * 2.0f - 1.0f;
+
+      drawHLine(c, x, x + w, midY, RGBA(214, 200, 255, 24));
+      static immutable string[3] eqLbls = ["100", "1k", "10k"];
+      foreach (k; 0 .. 3) {
+        const float gx = x + (0.20f + cast(float) k * 0.30f) * w;
+        drawVLine(c, gx, y + 6, y + h - 14, RGBA(214, 200, 255, 16));
+        drawTxt(cropped, dirty, scale, eqLbls[k], gx, y + h - 2, 9.0f, colTextDim, HorizontalAlignment.center, VerticalAlignment.baseline);
+      }
+
+      enum int N = 72;
+      float[N] px, py;
+      const float sigma = 0.24f - qN * 0.16f;
+      foreach (i; 0 .. N) {
+        const float t = cast(float) i / cast(float)(N - 1);
+        const float d = (t - fN) / (sigma > 0.04f ? sigma : 0.04f);
+        const float bell = gN * exp(-d * d * 0.8f);
+        const float tilt = tN * (t - 0.5f) * 0.85f;
+        float v = bell + tilt;
+        if (v < -1.0f) v = -1.0f; if (v > 1.0f) v = 1.0f;
+        px[i] = x + t * w;
+        py[i] = midY - v * (h * 0.36f);
+      }
+      drawGradientCurveFill(c, px[], py[], midY, colPurple, 54.0f);
       foreach (i; 1 .. N) {
         drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 4.2f, RGBA(colPurple.r, colPurple.g, colPurple.b, 30));
         drawThickLine(c, px[i - 1], py[i - 1], px[i], py[i], 1.7f, colPurple);
@@ -1939,9 +1983,9 @@ package:
     // 6 Chrome-Style Attached Tabs (`MAIN | OSC | FILTER | ENV | LFO | FX`)
     static immutable string[6] stNames = ["MAIN", "OSC", "FILTER", "ENV", "LFO", "FX"];
     static immutable RGBA[6] stCols = [colCyan, colCyan, colGold, colCyan, colEmerald, colViolet];
-    const float tabStartX = 148.0f;
-    const float tabW = 73.0f;
-    const float tabGap = 3.0f;
+    const float tabStartX = 138.0f;
+    const float tabW = 58.0f;
+    const float tabGap = 2.0f;
     const int actIdx = cast(int) _stage;
     const float actX = tabStartX + cast(float) actIdx * (tabW + tabGap);
 
@@ -1954,7 +1998,7 @@ package:
       const bool act = (i == actIdx);
       if (act) {
         // Chrome-style attached tab: rounded top corners, open bottom merging into stage below!
-        const float ty = 7.0f, th = barH - ty + 2.0f, r = 9.0f;
+        const float ty = 7.0f, r = 9.0f;
         const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
         const float bw = physBorder(sc);
 
@@ -1990,60 +2034,114 @@ package:
         // Glowing colored top accent hairline ONLY (zero redundant dot!)
         drawThickLine(c, bx + r + 2.0f, ty + 1.5f, bx + tabW - r - 2.0f, ty + 1.5f, 1.8f, stCols[i]);
 
-        drawTxtFit(cropped, dirty, scale, stNames[i], bx + tabW * 0.5f, ty + 19.0f, tabW - 12.0f, 10.5f,
+        drawTxtFit(cropped, dirty, scale, stNames[i], bx + tabW * 0.5f, ty + 19.0f, tabW - 8.0f, 10.0f,
                    colTextBright, HorizontalAlignment.center);
       } else {
         drawHoverBtn(c, bx, py, tabW, ph, 8.0f);
-        drawTxtFit(cropped, dirty, scale, stNames[i], bx + tabW * 0.5f, cy, tabW - 12.0f, 10.5f,
+        drawTxtFit(cropped, dirty, scale, stNames[i], bx + tabW * 0.5f, cy, tabW - 8.0f, 10.0f,
                    colTextMuted, HorizontalAlignment.center);
       }
     }
 
-    drawVLine(c, 608, 12, barH - 10, sepCol);
+    drawVLine(c, 500, 12, barH - 10, sepCol);
 
-    // Compact Voice Mode dropdown (x=618..696)
+    // Factory Preset Browser (`<  Preset Name  >`, x=506..658)
+    drawSoftWell(c, 506, py, 18, ph, 7.0f);
+    drawTxt(cropped, dirty, scale, "<", 515, cy, 10.5f, colTextMuted, HorizontalAlignment.center, VerticalAlignment.center);
+    drawSoftWell(c, 526, py, 112, ph, 8.0f);
+    drawTxtFit(cropped, dirty, scale, presetLabel(_currentPreset), 582, cy, 102, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, 640, py, 18, ph, 7.0f);
+    drawTxt(cropped, dirty, scale, ">", 649, cy, 10.5f, colTextMuted, HorizontalAlignment.center, VerticalAlignment.center);
+
+    drawVLine(c, 662, 12, barH - 10, sepCol);
+
+    // Compact Voice Mode dropdown (x=668..728)
     const int vk = getIntParam(Params.voiceKind, 0);
-    const string vkStr = (vk == 2) ? "LEGATO" : ((vk == 1) ? "MONO" : "POLY");
-    drawSoftWell(c, 618, py, 78, ph, 9.0f);
-    drawTxtFit(cropped, dirty, scale, vkStr, 657, cy, 66, 10.5f, colTextBright, HorizontalAlignment.center);
+    const string vkStr = (vk == 2) ? "LEG" : ((vk == 1) ? "MONO" : "POLY");
+    drawSoftWell(c, 668, py, 60, ph, 8.0f);
+    drawTxtFit(cropped, dirty, scale, vkStr, 698, cy, 52, 10.0f, colTextBright, HorizontalAlignment.center);
 
-    // Polyphony with sleek vector ♪ music note icon (x=702..776)
+    // Live Active Voice Counter + Polyphony (`♪ 4/16`, x=732..800)
     const int poly = getIntParam(Params.voicePoly, 16);
+    const int actV = countActiveVoices();
     char[16] pBuf;
-    const int pn = snprintf(pBuf.ptr, pBuf.length, "%d", poly);
-    drawSoftWell(c, 702, py, 74, ph, 9.0f);
-    drawNoteIcon(c, 722, cy, colTextMuted);
-    if (pn > 0) drawTxtFit(cropped, dirty, scale, pBuf[0 .. pn], 748, cy, 38, 10.5f, colTextBright, HorizontalAlignment.center);
+    const int pn = snprintf(pBuf.ptr, pBuf.length, "%d/%d", actV, poly);
+    drawSoftWell(c, 732, py, 68, ph, 8.0f);
+    drawNoteIcon(c, 745, cy, (actV > 0) ? colPurple : colTextMuted);
+    if (pn > 0) drawTxtFit(cropped, dirty, scale, pBuf[0 .. pn], 774, cy, 42, 10.0f,
+                           (actV > 0) ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    // Glide with vector portamento curve icon (x=782..864)
+    // Glide with vector portamento curve icon (x=804..876)
     const float porta = getFloatParam(Params.voicePortament, 0.001f) - ParamBuilder.logBias;
     char[20] gBuf;
     const int gn = (porta < 0.002f)
       ? snprintf(gBuf.ptr, gBuf.length, "OFF")
       : snprintf(gBuf.ptr, gBuf.length, "%.0fms", cast(double)(porta * 1000.0f));
-    drawSoftWell(c, 782, py, 82, ph, 9.0f);
-    drawGlideIcon(c, 800, cy, (porta >= 0.002f) ? colPurple : colTextMuted);
-    if (gn > 0) drawTxtFit(cropped, dirty, scale, gBuf[0 .. gn], 834, cy, 48, 10.5f,
+    drawSoftWell(c, 804, py, 72, ph, 8.0f);
+    drawGlideIcon(c, 819, cy, (porta >= 0.002f) ? colPurple : colTextMuted);
+    if (gn > 0) drawTxtFit(cropped, dirty, scale, gBuf[0 .. gn], 850, cy, 44, 10.0f,
                            (porta >= 0.002f) ? colTextBright : colTextMuted, HorizontalAlignment.center);
 
-    // Master Gain with sleek KDR/EQ-style vector speaker icon 🔊 (x=870..968)
+    // Master Gain with sleek KDR/EQ-style vector speaker icon 🔊 (x=880..976)
     const float mGain = getFloatParam(Params.ampGain, 0.0f);
     char[20] mgBuf;
     const int mgn = snprintf(mgBuf.ptr, mgBuf.length, "%+.1f dB", cast(double) mGain);
-    drawSoftWell(c, 870, py, 98, ph, 9.0f);
-    drawSpeakerIcon(c, 886, cy, colTextBright);
-    if (mgn > 0) drawTxtFit(cropped, dirty, scale, mgBuf[0 .. mgn], 928, cy, 62, 10.5f, colTextBright, HorizontalAlignment.center);
+    drawSoftWell(c, 880, py, 96, ph, 8.0f);
+    drawSpeakerIcon(c, 895, cy, colTextBright);
+    if (mgn > 0) drawTxtFit(cropped, dirty, scale, mgBuf[0 .. mgn], 937, cy, 62, 10.0f, colTextBright, HorizontalAlignment.center);
 
-    // Master Pan (x=974..1068)
+    // Master Pan (x=980..1070)
     const float mPan = getFloatParam(Params.eqPan, 0.0f);
     char[20] mpBuf;
     const int mpn = (fabs(mPan) < 0.02f)
       ? snprintf(mpBuf.ptr, mpBuf.length, "C")
       : ((mPan < 0) ? snprintf(mpBuf.ptr, mpBuf.length, "%.0fL", cast(double)(-mPan * 100.0f))
                     : snprintf(mpBuf.ptr, mpBuf.length, "%.0fR", cast(double)(mPan * 100.0f)));
-    drawSoftWell(c, 974, py, 94, ph, 9.0f);
-    drawTxt(cropped, dirty, scale, "L·R", 996, cy, 9.5f, colTextDim, HorizontalAlignment.center, VerticalAlignment.center);
-    if (mpn > 0) drawTxtFit(cropped, dirty, scale, mpBuf[0 .. mpn], 1036, cy, 46, 10.5f, colTextMuted, HorizontalAlignment.center);
+    drawSoftWell(c, 980, py, 90, ph, 8.0f);
+    drawTxt(cropped, dirty, scale, "L·R", 1000, cy, 9.5f, colTextDim, HorizontalAlignment.center, VerticalAlignment.center);
+    if (mpn > 0) drawTxtFit(cropped, dirty, scale, mpBuf[0 .. mpn], 1039, cy, 44, 10.0f, colTextMuted, HorizontalAlignment.center);
+  }
+
+  /// Counts currently active MIDI/GUI notes for the real-time voice readout (`♪ 4/16`).
+  private int countActiveVoices() const {
+    int cnt = 0;
+    if (_client !is null) {
+      foreach (i; 0 .. 128) {
+        if (_client.activeNotes[i]) ++cnt;
+      }
+    }
+    if (_mouseHeldNote >= 0 && (_client is null || !_client.activeNotes[_mouseHeldNote])) ++cnt;
+    const int poly = getIntParam(Params.voicePoly, 16);
+    return (cnt > poly) ? poly : cnt;
+  }
+
+  private bool isFxSubActive(int fxIdx) {
+    if (fxIdx == 0) return getBoolParam(Params.chorusOn, false);
+    if (fxIdx == 1) return getNormParam(Params.delayMix) > 0.005;
+    if (fxIdx == 2) return getNormParam(Params.effectMix) > 0.005;
+    return fabs(getFloatParam(Params.eqLevel, 0.0f)) > 0.02f || fabs(getFloatParam(Params.eqTone, 0.0f)) > 0.02f;
+  }
+
+  private void toggleFxSubPower(int fxIdx) {
+    if (fxIdx == 0) {
+      toggleBool(Params.chorusOn);
+    } else if (fxIdx == 1) {
+      const double m = getNormParam(Params.delayMix);
+      if (m > 0.005) { _savedDelayMix = m; setNormParam(Params.delayMix, 0.0); }
+      else setNormParam(Params.delayMix, (_savedDelayMix > 0.02) ? _savedDelayMix : 0.24);
+    } else if (fxIdx == 2) {
+      const double m = getNormParam(Params.effectMix);
+      if (m > 0.005) { _savedFxMix = m; setNormParam(Params.effectMix, 0.0); }
+      else setNormParam(Params.effectMix, (_savedFxMix > 0.02) ? _savedFxMix : 0.35);
+    } else {
+      if (isFxSubActive(3)) {
+        _savedEqLevel = getNormParam(Params.eqLevel);
+        setNormParam(Params.eqLevel, 0.5);
+        setNormParam(Params.eqTone, 0.5);
+      } else {
+        setNormParam(Params.eqLevel, (fabs(_savedEqLevel - 0.5) > 0.05) ? _savedEqLevel : 0.72);
+      }
+    }
   }
 
   /// Minimal vector ♪ music note icon for Polyphony readout.
@@ -2427,8 +2525,38 @@ package:
       c.fillRect(0, KB_Y + s * bgSliceH, BASE_WIDTH, bgSliceH + 0.6f);
     }
 
-    const float keysX = 0.0f;
-    const float keysW = cast(float) BASE_WIDTH;
+    // ---- Left Pitch Bend (PB) & Mod Wheel (MOD) vertical glass wheels (`x = 0 .. 48`) ----
+    const float trkY = KB_Y + 4.0f;
+    const float trkH = KB_H - 16.0f; // 40px vertical travel + 12px micro label below
+    const float trkMidY = trkY + trkH * 0.5f;
+    const float pbVal  = (_client !is null) ? _client.guiPitchBend : 0.0f; // -1..+1
+    const float modVal = (_client !is null) ? _client.guiModWheel  : 0.0f; //  0..+1
+
+    // Pitch Bend wheel (`x = 6..22`)
+    drawGlassPanel(c, 6.0f, trkY, 16.0f, trkH, RGBA(12, 13, 24, 215), RGBA(214, 206, 255, 42), 4.0f);
+    drawHLine(c, 8.0f, 20.0f, trkMidY, RGBA(214, 206, 255, 58));
+    const float pbY = trkMidY - pbVal * (trkH * 0.44f);
+    if (fabs(pbVal) > 0.02f) {
+      const float fy0 = (pbY < trkMidY) ? pbY : trkMidY;
+      const float fh  = fabs(pbY - trkMidY);
+      fillBox(c, 8.5f, fy0, 11.0f, fh, RGBA(colPurple.r, colPurple.g, colPurple.b, 128));
+    }
+    fillBox(c, 7.5f, pbY - 2.0f, 13.0f, 4.0f, (fabs(pbVal) > 0.02f) ? colTextBright : colPurple);
+    drawTxt(cropped, dirty, scale, "PB", 14.0f, KB_Y + KB_H - 2.5f, 8.5f, colTextDim,
+            HorizontalAlignment.center, VerticalAlignment.baseline);
+
+    // Mod Wheel (`x = 26..42`)
+    drawGlassPanel(c, 26.0f, trkY, 16.0f, trkH, RGBA(12, 13, 24, 215), RGBA(214, 206, 255, 42), 4.0f);
+    const float modY = trkY + trkH - 3.0f - modVal * (trkH - 6.0f);
+    if (modVal > 0.02f) {
+      fillBox(c, 28.5f, modY, 11.0f, (trkY + trkH - 2.0f) - modY, RGBA(colPurple.r, colPurple.g, colPurple.b, 132));
+    }
+    fillBox(c, 27.5f, modY - 2.0f, 13.0f, 4.0f, (modVal > 0.02f) ? colTextBright : colPurpleSoft);
+    drawTxt(cropped, dirty, scale, "MD", 34.0f, KB_Y + KB_H - 2.5f, 8.5f, colTextDim,
+            HorizontalAlignment.center, VerticalAlignment.baseline);
+
+    const float keysX = KB_WHEEL_W;
+    const float keysW = cast(float) BASE_WIDTH - KB_WHEEL_W;
     const float wkW = keysW / cast(float) KB_WHITES;
     const int baseMidi = (_kbOctave + 1) * 12; // _kbOctave=1 -> C1 (MIDI 24)
 
@@ -2486,8 +2614,9 @@ package:
   }
 
   private int hitTestKeyboardNote(float x, float y) const {
-    if (y < KB_Y || y > BASE_HEIGHT || x < 0.0f || x > BASE_WIDTH) return -1;
-    const float wkW = cast(float) BASE_WIDTH / cast(float) KB_WHITES;
+    if (y < KB_Y || y > BASE_HEIGHT || x < KB_WHEEL_W || x > BASE_WIDTH) return -1;
+    const float lx = x - KB_WHEEL_W;
+    const float wkW = (cast(float) BASE_WIDTH - KB_WHEEL_W) / cast(float) KB_WHITES;
     const int baseMidi = (_kbOctave + 1) * 12;
     static immutable int[7] whitePc = [0, 2, 4, 5, 7, 9, 11];
     static immutable int[7] blackAfter = [1, 3, -1, 6, 8, 10, -1];
@@ -2497,10 +2626,10 @@ package:
       foreach (wi; 0 .. KB_WHITES - 1) {
         if (blackAfter[wi % 7] < 0) continue;
         const float bx = (cast(float) wi + 1.0f) * wkW - bkW * 0.5f;
-        if (x >= bx && x <= bx + bkW) return baseMidi + (wi / 7) * 12 + blackAfter[wi % 7];
+        if (lx >= bx && lx <= bx + bkW) return baseMidi + (wi / 7) * 12 + blackAfter[wi % 7];
       }
     }
-    const int wi = cast(int)(x / wkW);
+    const int wi = cast(int)(lx / wkW);
     if (wi >= 0 && wi < KB_WHITES) return baseMidi + (wi / 7) * 12 + whitePc[wi % 7];
     return -1;
   }
@@ -2516,7 +2645,7 @@ package:
   // ===========================================================================
 
   private enum PopupMenu {
-    none, voice, oscWave, filterKind, menvDest, lfoWave, lfoDest, lfoMul, delayKind, effectKind
+    none, preset, voice, oscWave, filterKind, menvDest, lfoWave, lfoDest, lfoMul, delayKind, effectKind
   }
 
   private struct PopupGeo {
@@ -2534,8 +2663,10 @@ package:
 
     final switch (m) {
       case PopupMenu.none: return g;
+      case PopupMenu.preset:
+        ax = 526; ay = 10; aw = 112; ah = 24; mw = 166; cnt = PRESET_COUNT; pid = -1; break;
       case PopupMenu.voice:
-        ax = 614; ay = 13; aw = 80; ah = 24; mw = 112; cnt = cast(int) EnumMembers!VoiceKind.length; pid = Params.voiceKind; break;
+        ax = 668; ay = 10; aw = 60; ah = 24; mw = 112; cnt = cast(int) EnumMembers!VoiceKind.length; pid = Params.voiceKind; break;
       case PopupMenu.oscWave:
         ax = HUD_X + 12; ay = HUD_Y + 46; aw = 158; ah = 26; mw = 158; cnt = cast(int) EnumMembers!Waveform.length;
         pid = (_oscSub == OscSub.osc1) ? Params.osc1Waveform : ((_oscSub == OscSub.osc2) ? Params.osc2Waveform : Params.oscSubWaveform); break;
@@ -2581,7 +2712,7 @@ package:
     c.fillStyle = RGBA(10, 14, 24, 112);
     c.fill();
 
-    const int cur = getIntParam(g.paramIdx, 0);
+    const int cur = (_openMenu == PopupMenu.preset) ? _currentPreset : getIntParam(g.paramIdx, 0);
     foreach (i; 0 .. g.count) {
       const float ry = g.y + 6.0f + cast(float) i * g.rowH;
       const float rcy = ry + g.rowH * 0.5f;
@@ -2591,6 +2722,7 @@ package:
       string lbl = "";
       final switch (_openMenu) {
         case PopupMenu.none: break;
+        case PopupMenu.preset: lbl = presetLabel(i); break;
         case PopupMenu.voice: lbl = (i == 2) ? "LEGATO" : ((i == 1) ? "MONO" : "POLY"); break;
         case PopupMenu.oscWave: case PopupMenu.lfoWave: lbl = waveformLabel(i); break;
         case PopupMenu.filterKind: lbl = filterLabel(i); break;
@@ -2617,7 +2749,10 @@ package:
       const auto g = computePopupGeo(_openMenu);
       if (g.valid && inRect(x, y, g.x, g.y, g.w, g.h)) {
         const int idx = cast(int)((y - (g.y + 6.0f)) / g.rowH);
-        if (idx >= 0 && idx < g.count) setIntParam(g.paramIdx, idx);
+        if (idx >= 0 && idx < g.count) {
+          if (_openMenu == PopupMenu.preset) applyPreset(idx);
+          else setIntParam(g.paramIdx, idx);
+        }
         _openMenu = PopupMenu.none;
         return Click.handled;
       }
@@ -2628,22 +2763,42 @@ package:
     // 2. Chrome-Style Attached Top Tab Bar clicks (y=0..44)
     if (y >= 0 && y <= 44) {
       foreach (i; 0 .. 6) {
-        const float bx = 148.0f + cast(float) i * 76.0f;
-        if (inRect(x, y, bx, 6, 73, 38)) {
+        const float bx = 138.0f + cast(float) i * 60.0f;
+        if (inRect(x, y, bx, 6, 58, 38)) {
           _stage = cast(Stage) i;
           return Click.handled;
         }
       }
-      if (inRect(x, y, 618, 10, 78, 24)) { _openMenu = PopupMenu.voice; return Click.handled; }
-      if (inRect(x, y, 702, 10, 74, 24)) return startParamDrag(Params.voicePoly, y, isDoubleClick);
-      if (inRect(x, y, 782, 10, 82, 24)) return startParamDrag(Params.voicePortament, y, isDoubleClick);
-      if (inRect(x, y, 870, 10, 98, 24)) return startParamDrag(Params.ampGain, y, isDoubleClick);
-      if (inRect(x, y, 974, 10, 94, 24)) return startParamDrag(Params.eqPan, y, isDoubleClick);
+      // Factory Preset Browser (`<` | dropdown | `>`)
+      if (inRect(x, y, 506, 10, 18, 24)) {
+        applyPreset((_currentPreset + PRESET_COUNT - 1) % PRESET_COUNT);
+        return Click.handled;
+      }
+      if (inRect(x, y, 526, 10, 112, 24)) { _openMenu = PopupMenu.preset; return Click.handled; }
+      if (inRect(x, y, 640, 10, 18, 24)) {
+        applyPreset((_currentPreset + 1) % PRESET_COUNT);
+        return Click.handled;
+      }
+      if (inRect(x, y, 668, 10, 60, 24)) { _openMenu = PopupMenu.voice; return Click.handled; }
+      if (inRect(x, y, 732, 10, 68, 24)) return startParamDrag(Params.voicePoly, y, isDoubleClick);
+      if (inRect(x, y, 804, 10, 72, 24)) return startParamDrag(Params.voicePortament, y, isDoubleClick);
+      if (inRect(x, y, 880, 10, 96, 24)) return startParamDrag(Params.ampGain, y, isDoubleClick);
+      if (inRect(x, y, 980, 10, 90, 24)) return startParamDrag(Params.eqPan, y, isDoubleClick);
       return Click.handled;
     }
 
-    // 3. Bottom Interactive Keyboard (full-bleed 8-octave C1..C9!)
+    // 3. Bottom Interactive Keyboard + PB / MOD Wheels (`y >= KB_Y`)
     if (y >= KB_Y) {
+      if (x < KB_WHEEL_W) {
+        if (x < 24.0f) {
+          _dragMode = DragMode.pitchWheel;
+          applyPitchWheelDrag(y);
+        } else {
+          _dragMode = DragMode.modWheel;
+          applyModWheelDrag(y);
+        }
+        return Click.handled;
+      }
       const int note = hitTestKeyboardNote(x, y);
       if (note >= 0) {
         _dragMode = DragMode.keyboard;
@@ -2761,10 +2916,10 @@ package:
     if (inRect(x, y, xLfo2 + 192, gBotDialY - 14, 96, 24)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
     if (inRect(x, y, xLfo2 + 192, gBotDialY + 13, 96, 24)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
 
-    // Lower Tier: FX
-    if (inRect(x, y, xFx2 + 8, gBotY + 7, 22, 20)) { toggleBool(Params.chorusOn); return Click.handled; }
-    foreach (i; 0 .. 3) {
-      if (inRect(x, y, xFx2 + 62.0f + cast(float) i * 52.0f, gBotY + 6, 48, 24)) { _fxSub = i; return Click.handled; }
+    // Lower Tier: FX (Per-tab Power icon ⏻ + `CHR | DLY | FX | EQ` Chrome tabs)
+    if (inRect(x, y, xFx2 + 6, gBotY + 7, 20, 20)) { toggleFxSubPower(_fxSub); return Click.handled; }
+    foreach (i; 0 .. 4) {
+      if (inRect(x, y, xFx2 + 50.0f + cast(float) i * 42.0f, gBotY + 6, 40, 24)) { _fxSub = i; return Click.handled; }
     }
     if (_fxSub == 0) {
       if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.chorusDepth, y, dbl);
@@ -2772,16 +2927,21 @@ package:
       if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.chorusFeedback, y, dbl);
       if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.chorusLevel, y, dbl);
     } else if (_fxSub == 1) {
-      if (inRect(x, y, xFx2 + 222, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
+      if (inRect(x, y, xFx2 + 224, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
       if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.delayTime, y, dbl);
       if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.delayFeedback, y, dbl);
       if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.delayTone, y, dbl);
       if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.delayMix, y, dbl);
-    } else {
-      if (inRect(x, y, xFx2 + 222, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
+    } else if (_fxSub == 2) {
+      if (inRect(x, y, xFx2 + 224, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
       if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.effectCtrl1, y, dbl);
       if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.effectCtrl2, y, dbl);
       if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.effectMix, y, dbl);
+      if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.eqTone, y, dbl);
+    } else {
+      if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.eqFreq, y, dbl);
+      if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.eqLevel, y, dbl);
+      if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.eqQ, y, dbl);
       if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.eqTone, y, dbl);
     }
     return Click.handled;
@@ -2915,6 +3075,10 @@ package:
       applyFilterXY(x, y);
     } else if (_dragMode == DragMode.envNode) {
       applyEnvNodeDrag(x, y);
+    } else if (_dragMode == DragMode.pitchWheel) {
+      applyPitchWheelDrag(y);
+    } else if (_dragMode == DragMode.modWheel) {
+      applyModWheelDrag(y);
     } else if (_dragMode == DragMode.keyboard) {
       const int note = hitTestKeyboardNote(x, y);
       if (note != _mouseHeldNote) {
@@ -2929,9 +3093,32 @@ package:
     if (_dragMode == DragMode.keyboard && _mouseHeldNote >= 0) {
       if (_client !is null) _client.enqueueGuiNoteOff(_mouseHeldNote);
       _mouseHeldNote = -1;
+    } else if (_dragMode == DragMode.pitchWheel) {
+      // Classic synth spring-return to center on Pitch Bend release!
+      if (_client !is null) _client.enqueueGuiPitchBend(0.0f);
     }
     _dragMode = DragMode.none;
     _dragParamIdx = -1;
+  }
+
+  private void applyPitchWheelDrag(float y) {
+    const float trkY = KB_Y + 4.0f;
+    const float trkH = KB_H - 16.0f;
+    const float midY = trkY + trkH * 0.5f;
+    float pb = (midY - y) / (trkH * 0.44f);
+    if (pb < -1.0f) pb = -1.0f;
+    if (pb >  1.0f) pb =  1.0f;
+    if (_client !is null) _client.enqueueGuiPitchBend(pb);
+  }
+
+  private void applyModWheelDrag(float y) {
+    const float trkY = KB_Y + 4.0f;
+    const float trkH = KB_H - 16.0f;
+    float mw = ((trkY + trkH - 3.0f) - y) / (trkH - 6.0f);
+    if (mw < 0.0f) mw = 0.0f;
+    if (mw > 1.0f) mw = 1.0f;
+    if (_client !is null) _client.guiModWheel = mw;
+    setNormParam(Params.lfo1Amount, cast(double) mw);
   }
 
   void handleMouseExit() { _hoverX = -100.0f; _hoverY = -100.0f; }
@@ -3403,6 +3590,177 @@ package:
     p.setFromHost(norm);
   }
 
+  private enum int PRESET_COUNT = 8;
+  private static string presetLabel(int i) pure @nogc nothrow @safe {
+    static immutable string[PRESET_COUNT] lbls = [
+      "Init Saw", "Hyper Supersaw", "Acid 303 Bass", "Dream Pad",
+      "Pluck Bell", "PWM Strings", "Sub Reese Bass", "Cyber Arp Lead"
+    ];
+    return (i >= 0 && i < PRESET_COUNT) ? lbls[i] : "Init Saw";
+  }
+
+  private void applyPreset(int idx) {
+    if (idx < 0 || idx >= PRESET_COUNT) return;
+    _currentPreset = idx;
+    // Reset all parameters to clean defaults before applying curated sound patch
+    foreach (pIdx; 0 .. cast(int) _params.length) {
+      setNormParam(pIdx, _params[pIdx].getNormalizedDefault());
+    }
+    switch (idx) {
+      case 0: // Init Saw
+        setIntParam(Params.osc1Waveform, Waveform.saw);
+        setIntParam(Params.osc1Unison, 1);
+        setNormParam(Params.oscMix, 0.0);
+        setIntParam(Params.filterKind, FilterKind.LP24);
+        setNormParam(Params.filterCutoff, 0.85);
+        setNormParam(Params.filterQ, 0.12);
+        setNormParam(Params.ampGain, 0.75);
+        break;
+      case 1: // Hyper Supersaw
+        setIntParam(Params.osc1Waveform, Waveform.saw);
+        setNormParam(Params.osc1Det, 0.45);
+        setIntParam(Params.osc1Unison, 7);
+        setNormParam(Params.osc1FM, 0.16);
+        setIntParam(Params.osc2Waveform, Waveform.pulse);
+        setNormParam(Params.oscMix, 0.36);
+        setBoolParam(Params.osc2Sync, true);
+        setIntParam(Params.filterKind, FilterKind.LP24);
+        setNormParam(Params.filterCutoff, 0.56);
+        setNormParam(Params.filterQ, 0.54);
+        setNormParam(Params.filterEnvAmount, 0.68);
+        setNormParam(Params.saturation, 0.28);
+        setNormParam(Params.ampAttack, 0.18);
+        setNormParam(Params.ampDecay, 0.44);
+        setNormParam(Params.ampSustain, 0.64);
+        setNormParam(Params.ampRelease, 0.38);
+        setNormParam(Params.lfo1Amount, 0.45);
+        setBoolParam(Params.chorusOn, true);
+        setNormParam(Params.delayMix, 0.24);
+        setNormParam(Params.ampGain, 0.78);
+        break;
+      case 2: // Acid 303 Bass
+        setIntParam(Params.voiceKind, 1); // MONO
+        setNormParam(Params.voicePortament, 0.28);
+        setIntParam(Params.osc1Waveform, Waveform.saw);
+        setIntParam(Params.osc1Unison, 1);
+        setNormParam(Params.oscSubVol, 0.55);
+        setBoolParam(Params.oscSubOct, true);
+        setIntParam(Params.filterKind, FilterKind.LP24);
+        setNormParam(Params.filterCutoff, 0.26);
+        setNormParam(Params.filterQ, 0.78);
+        setNormParam(Params.filterEnvAmount, 0.84);
+        setNormParam(Params.filterAttack, 0.01);
+        setNormParam(Params.filterDecay, 0.34);
+        setNormParam(Params.filterSustain, 0.10);
+        setNormParam(Params.saturation, 0.62);
+        setNormParam(Params.ampAttack, 0.01);
+        setNormParam(Params.ampDecay, 0.38);
+        setNormParam(Params.ampSustain, 0.45);
+        setNormParam(Params.ampRelease, 0.14);
+        setNormParam(Params.ampGain, 0.78);
+        break;
+      case 3: // Dream Pad
+        setIntParam(Params.osc1Waveform, Waveform.triangle);
+        setNormParam(Params.osc1Det, 0.62);
+        setIntParam(Params.osc1Unison, 5);
+        setIntParam(Params.osc2Waveform, Waveform.saw);
+        setIntParam(Params.osc2Pitch, 12);
+        setNormParam(Params.oscMix, 0.42);
+        setIntParam(Params.filterKind, FilterKind.LP12);
+        setNormParam(Params.filterCutoff, 0.48);
+        setNormParam(Params.filterQ, 0.24);
+        setNormParam(Params.filterEnvAmount, 0.62);
+        setNormParam(Params.ampAttack, 0.62);
+        setNormParam(Params.ampDecay, 0.55);
+        setNormParam(Params.ampSustain, 0.82);
+        setNormParam(Params.ampRelease, 0.72);
+        setNormParam(Params.lfo1Speed, 0.22);
+        setNormParam(Params.lfo1Amount, 0.38);
+        setBoolParam(Params.chorusOn, true);
+        setNormParam(Params.delayMix, 0.36);
+        setNormParam(Params.delayFeedback, 0.48);
+        setNormParam(Params.ampGain, 0.74);
+        break;
+      case 4: // Pluck Bell
+        setIntParam(Params.osc1Waveform, Waveform.sine);
+        setNormParam(Params.osc1FM, 0.52);
+        setIntParam(Params.osc2Waveform, Waveform.triangle);
+        setIntParam(Params.osc2Pitch, 12);
+        setNormParam(Params.oscMix, 0.38);
+        setIntParam(Params.filterKind, FilterKind.LP12);
+        setNormParam(Params.filterCutoff, 0.34);
+        setNormParam(Params.filterQ, 0.36);
+        setNormParam(Params.filterEnvAmount, 0.82);
+        setNormParam(Params.filterAttack, 0.01);
+        setNormParam(Params.filterDecay, 0.32);
+        setNormParam(Params.filterSustain, 0.04);
+        setNormParam(Params.ampAttack, 0.01);
+        setNormParam(Params.ampDecay, 0.42);
+        setNormParam(Params.ampSustain, 0.0);
+        setNormParam(Params.ampRelease, 0.46);
+        setNormParam(Params.delayMix, 0.32);
+        setNormParam(Params.ampGain, 0.80);
+        break;
+      case 5: // PWM Strings
+        setIntParam(Params.osc1Waveform, Waveform.pulse);
+        setNormParam(Params.oscPulseWidth, 0.34);
+        setNormParam(Params.osc1Det, 0.38);
+        setIntParam(Params.osc1Unison, 5);
+        setIntParam(Params.osc2Waveform, Waveform.pulse);
+        setNormParam(Params.oscMix, 0.45);
+        setIntParam(Params.filterKind, FilterKind.LP12);
+        setNormParam(Params.filterCutoff, 0.64);
+        setNormParam(Params.filterQ, 0.18);
+        setNormParam(Params.ampAttack, 0.48);
+        setNormParam(Params.ampSustain, 0.88);
+        setNormParam(Params.ampRelease, 0.56);
+        setIntParam(Params.lfo1Dest, 4); // PW
+        setNormParam(Params.lfo1Speed, 0.30);
+        setNormParam(Params.lfo1Amount, 0.55);
+        setBoolParam(Params.chorusOn, true);
+        setNormParam(Params.ampGain, 0.74);
+        break;
+      case 6: // Sub Reese Bass
+        setIntParam(Params.voiceKind, 2); // LEGATO
+        setNormParam(Params.voicePortament, 0.36);
+        setIntParam(Params.osc1Waveform, Waveform.saw);
+        setNormParam(Params.osc1Det, 0.58);
+        setIntParam(Params.osc1Unison, 5);
+        setNormParam(Params.oscSubVol, 0.82);
+        setBoolParam(Params.oscSubOct, true);
+        setIntParam(Params.filterKind, FilterKind.LP24);
+        setNormParam(Params.filterCutoff, 0.32);
+        setNormParam(Params.filterQ, 0.38);
+        setNormParam(Params.saturation, 0.46);
+        setNormParam(Params.ampAttack, 0.06);
+        setNormParam(Params.ampSustain, 0.90);
+        setNormParam(Params.ampRelease, 0.22);
+        setNormParam(Params.ampGain, 0.80);
+        break;
+      case 7: // Cyber Arp Lead
+        setIntParam(Params.osc1Waveform, Waveform.saw);
+        setNormParam(Params.osc1Det, 0.26);
+        setIntParam(Params.osc1Unison, 3);
+        setIntParam(Params.osc2Waveform, Waveform.pulse);
+        setBoolParam(Params.osc2Sync, true);
+        setBoolParam(Params.osc2Ring, true);
+        setNormParam(Params.oscMix, 0.48);
+        setIntParam(Params.filterKind, FilterKind.BP12);
+        setNormParam(Params.filterCutoff, 0.58);
+        setNormParam(Params.filterQ, 0.56);
+        setNormParam(Params.filterEnvAmount, 0.76);
+        setNormParam(Params.ampAttack, 0.01);
+        setNormParam(Params.ampDecay, 0.28);
+        setNormParam(Params.ampSustain, 0.24);
+        setNormParam(Params.ampRelease, 0.20);
+        setNormParam(Params.delayMix, 0.34);
+        setNormParam(Params.effectMix, 0.28);
+        setNormParam(Params.ampGain, 0.78);
+        break;
+      default: break;
+    }
+  }
+
   private static string waveformLabel(int i) pure @nogc nothrow @safe {
     static immutable string[5] lbls = ["Sine", "Saw", "Pulse", "Triangle", "Noise"];
     return (i >= 0 && i < 5) ? lbls[i] : "Sine";
@@ -3486,7 +3844,7 @@ private:
   enum Stage    { main, osc, filter, env, lfo, fx }
   enum OscSub   { osc1, osc2, sub }
   enum EnvSub   { amp, filter, mod }
-  enum DragMode { none, param, filterXY, envNode, keyboard }
+  enum DragMode { none, param, filterXY, envNode, keyboard, pitchWheel, modWheel }
 
   Synth2Client _client;
   Parameter[] _params;
@@ -3525,6 +3883,8 @@ private:
   float[SPEC_BINS][SPEC_COLS] _phaseGrid = 0.0f;
   int _specHead = 0;
   bool _showPhasegram = false;
+  int _currentPreset = 1; // Default showcase: Hyper Supersaw
+  double _savedDelayMix = 0.24, _savedFxMix = 0.35, _savedEqLevel = 0.72;
 }
 
 // =============================================================================
@@ -3609,21 +3969,23 @@ unittest {
     }
   }
 
-  // 1. MAIN Serum-style Signal-Chain Overview + Symmetrical Phasegram & Spectrogram (at compact 720x440!)
+  // 1. MAIN Serum-style Signal-Chain Overview + Preset Browser + PB/MOD Wheels + Live Voice Counter (at compact 720x440!)
+  client.guiModWheel = 0.36f;
+  gui.testDraw();
   dump("synth2_main.ppm");
 
-  // 2. OSC Detail Tab
-  gui.testClick(170, 15);
+  // 2. OSC Detail Tab (logical x=227 -> physical x=151 at 720x440)
+  gui.testClick(151, 15);
   gui.testDraw();
   dump("synth2_osc.ppm");
 
-  // 3. FILTER Detail Tab
-  gui.testClick(224, 15);
+  // 3. FILTER Detail Tab (logical x=287 -> physical x=191 at 720x440)
+  gui.testClick(191, 15);
   gui.testDraw();
   dump("synth2_filter.ppm");
 
-  // 4. ENV Detail Tab
-  gui.testClick(274, 15);
+  // 4. ENV Detail Tab (logical x=347 -> physical x=231 at 720x440)
+  gui.testClick(231, 15);
   gui.testDraw();
   dump("synth2_env.ppm");
 }

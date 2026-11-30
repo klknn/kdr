@@ -17,7 +17,7 @@ import dplug.core.vec : makeVec, Vec;
 import dplug.client.client : Client, LegalIO, parsePluginInfo, PluginInfo, TimeInfo;
 import dplug.client.graphics : IGraphics;
 import dplug.client.params : Parameter;
-import dplug.client.midi : MidiMessage, makeMidiMessageNoteOn, makeMidiMessageNoteOff;
+import dplug.client.midi : MidiMessage, makeMidiMessageNoteOn, makeMidiMessageNoteOff, makeMidiMessagePitchWheel;
 import mir.math : exp2, log, sqrt, PI, fastmath;
 
 import kdr.chorus : MultiChorus;
@@ -81,12 +81,25 @@ class Synth2Client : Client {
     activeNotes[note] = false;
   }
 
+  /// Queue a pitch-bend event (-1..+1) from the interactive GUI pitch wheel.
+  void enqueueGuiPitchBend(float val) {
+    if (val < -1.0f) val = -1.0f;
+    if (val >  1.0f) val =  1.0f;
+    guiPitchBend = val;
+    const int next = (_guiMidiHead + 1) & 31;
+    if (next == _guiMidiTail) return;
+    _guiMidiQueue[_guiMidiHead] = makeMidiMessagePitchWheel(0, 0, val);
+    _guiMidiHead = next;
+  }
+
   enum int SCOPE_LEN = 256;
   float[SCOPE_LEN] scopeRing = 0.0f;
   int scopeWriteIdx = 0;
   float meterPeakL = 0.0f;
   float meterPeakR = 0.0f;
   bool[128] activeNotes = false;
+  float guiPitchBend = 0.0f; // -1..+1
+  float guiModWheel = 0.0f;  //  0..+1
 
   override PluginInfo buildPluginInfo() {
     return PluginInfo.init;
@@ -282,6 +295,10 @@ class Synth2Client : Client {
       } else if (msg.isNoteOff) {
         const int n = msg.noteNumber;
         if (n >= 0 && n < 128) activeNotes[n] = false;
+      } else if (msg.isPitchBend) {
+        guiPitchBend = msg.pitchBend;
+      } else if (msg.isControlChange && msg.controlChangeControl == 1) {
+        guiModWheel = msg.controlChangeValue;
       }
       if (useOsc1) {
         foreach (i, ref o1; _osc1s) {
