@@ -130,6 +130,7 @@ enum Params : int {
 
   // Keep new parameters at the end so existing automation IDs remain stable.
   osc1Unison,
+  presetIndex,
 }
 
 static immutable paramNames = [__traits(allMembers, Params)];
@@ -563,5 +564,10 @@ struct ParamBuilder {
   static chorusWidth() {
     return mallocNew!LinearFloatParameter(
         Params.chorusWidth, "Chorus/Width", "", 0, 1, 0);
+  }
+
+  static presetIndex() {
+    return mallocNew!IntegerParameter(
+        Params.presetIndex, "Preset", "", 0, 7, 0).nonAutomatable();
   }
 }

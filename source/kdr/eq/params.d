@@ -256,7 +256,10 @@ enum BandParam : int {
 }
 
 enum int PARAMS_PER_BAND = 16;
-enum int TOTAL_EQ_PARAMS = NUM_GLOBAL_PARAMS + MAX_BANDS * PARAMS_PER_BAND;
+/// Trailing non-automatable parameter persisting the active factory preset index
+/// across DAW project save/reload (kept at the end so existing automation IDs never shift).
+enum int EQ_PRESET_PARAM_IDX = NUM_GLOBAL_PARAMS + MAX_BANDS * PARAMS_PER_BAND;
+enum int TOTAL_EQ_PARAMS = EQ_PRESET_PARAM_IDX + 1;
 
 /// Compute the flat parameter index for a given band (0..23) and field.
 @nogc nothrow pure @safe
@@ -362,6 +365,10 @@ Parameter[] buildEqParameters() nothrow @nogc {
       bandParamIdx(b, BandParam.depth), bandParamLabels[BandParam.depth][b], "%",
       -100.0f, 100.0f, 0.0f);
   }
+
+  // Persisted factory preset index (non-automatable, appended at end for compatibility)
+  params[EQ_PRESET_PARAM_IDX] = mallocNew!IntegerParameter(
+    EQ_PRESET_PARAM_IDX, "Preset", "", 0, 9, 0).nonAutomatable();
 
   return params.releaseData();
 }
@@ -517,7 +524,9 @@ unittest {
   assert(ps.length == TOTAL_EQ_PARAMS);
   assert(ps[GlobalParam.outputGain].index == GlobalParam.outputGain);
   assert(ps[bandParamIdx(0, BandParam.freq)].index == bandParamIdx(0, BandParam.freq));
-  assert(ps[bandParamIdx(23, BandParam.depth)].index == TOTAL_EQ_PARAMS - 1);
+  assert(ps[bandParamIdx(23, BandParam.depth)].index == EQ_PRESET_PARAM_IDX - 1);
+  assert(ps[EQ_PRESET_PARAM_IDX].index == TOTAL_EQ_PARAMS - 1);
+  assert(!ps[EQ_PRESET_PARAM_IDX].isAutomatable());
 
   assert(fabs(freqToMidi(440.0f) - 69.0f) < 1e-4f);
   assert(fabs(midiToFreq(69.0f) - 440.0f) < 1e-3f);

@@ -140,6 +140,7 @@ public:
     cachedGlobal.displayRange = cast(DisplayRange) readInt(ps[GlobalParam.displayRange]);
     cachedGlobal.showPiano = readBool(ps[GlobalParam.showPiano]);
     cachedGlobal.spectralTilt = readBool(ps[GlobalParam.spectralTilt]);
+    currentPresetIdx = readInt(ps[EQ_PRESET_PARAM_IDX]);
 
     foreach (b; 0 .. MAX_BANDS) {
       cachedBands[b].used = readBool(ps[bandParamIdx(b, BandParam.used)]);
@@ -282,6 +283,10 @@ public:
     if (presetIdx >= NUM_EQ_PRESETS) presetIdx = 0;
     pushUndoSnapshot();
     currentPresetIdx = presetIdx;
+    Parameter[] ps = params();
+    if (ps.length > EQ_PRESET_PARAM_IDX) {
+      writeInt(ps[EQ_PRESET_PARAM_IDX], presetIdx);
+    }
     EqStateSnapshot snap;
     loadFactoryPreset(presetIdx, snap.globalCfg, snap.bands);
     applySnapshot(snap);
@@ -434,4 +439,39 @@ public:
     if (v > hi) return hi;
     return v;
   }
+}
+
+/// Regression test: selecting a preset, tweaking a parameter, saving DAW state chunk
+/// (as REAPER does on project/plugin close), and reloading into a fresh client must
+/// preserve both the selected preset index and the tweaked parameter values.
+unittest {
+  import core.stdc.stdlib : free;
+  import std.math : fabs;
+
+  auto client1 = new EqClient();
+  client1.reset(48000.0, 256, 2, 2);
+
+  // 1. Select Factory Preset #2 ("Master Glue & Silk Air")
+  client1.applyFactoryPreset(2);
+  assert(client1.currentPresetIdx == 2);
+
+  // 2. Tweak Band 2 gain after selecting the preset
+  auto band2 = client1.cachedBands[2];
+  band2.gainDb = 4.5f;
+  client1.writeBandConfig(2, band2);
+  client1.syncConfigsFromParams();
+
+  // 3. Serialize state chunk (REAPER close/save) and restore into a brand-new EqClient (REAPER reopen)
+  ubyte[] chunk = client1.presetBank().getStateChunkFromCurrentState();
+  scope(exit) free(chunk.ptr);
+
+  auto client2 = new EqClient();
+  client2.reset(48000.0, 256, 2, 2);
+  client2.presetBank().loadStateChunk(chunk);
+  client2.syncConfigsFromParams();
+
+  assert(client2.currentPresetIdx == 2,
+    "Regression: preset index reset to default after DAW state save/reload");
+  assert(fabs(client2.cachedBands[2].gainDb - 4.5f) < 0.05f,
+    "Tweaked band gain must be preserved after DAW state save/reload");
 }

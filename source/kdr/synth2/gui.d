@@ -2049,7 +2049,7 @@ package:
     drawSoftWell(c, 506, py, 18, ph, 7.0f);
     drawTxt(cropped, dirty, scale, "<", 515, cy, 10.5f, colTextMuted, HorizontalAlignment.center, VerticalAlignment.center);
     drawSoftWell(c, 526, py, 112, ph, 8.0f);
-    drawTxtFit(cropped, dirty, scale, presetLabel(_currentPreset), 582, cy, 102, 10.0f, colTextBright, HorizontalAlignment.center);
+    drawTxtFit(cropped, dirty, scale, presetLabel(currentPresetIdx()), 582, cy, 102, 10.0f, colTextBright, HorizontalAlignment.center);
     drawSoftWell(c, 640, py, 18, ph, 7.0f);
     drawTxt(cropped, dirty, scale, ">", 649, cy, 10.5f, colTextMuted, HorizontalAlignment.center, VerticalAlignment.center);
 
@@ -2712,7 +2712,7 @@ package:
     c.fillStyle = RGBA(10, 14, 24, 112);
     c.fill();
 
-    const int cur = (_openMenu == PopupMenu.preset) ? _currentPreset : getIntParam(g.paramIdx, 0);
+    const int cur = (_openMenu == PopupMenu.preset) ? currentPresetIdx() : getIntParam(g.paramIdx, 0);
     foreach (i; 0 .. g.count) {
       const float ry = g.y + 6.0f + cast(float) i * g.rowH;
       const float rcy = ry + g.rowH * 0.5f;
@@ -2771,12 +2771,12 @@ package:
       }
       // Factory Preset Browser (`<` | dropdown | `>`)
       if (inRect(x, y, 506, 10, 18, 24)) {
-        applyPreset((_currentPreset + PRESET_COUNT - 1) % PRESET_COUNT);
+        applyPreset((currentPresetIdx() + PRESET_COUNT - 1) % PRESET_COUNT);
         return Click.handled;
       }
       if (inRect(x, y, 526, 10, 112, 24)) { _openMenu = PopupMenu.preset; return Click.handled; }
       if (inRect(x, y, 640, 10, 18, 24)) {
-        applyPreset((_currentPreset + 1) % PRESET_COUNT);
+        applyPreset((currentPresetIdx() + 1) % PRESET_COUNT);
         return Click.handled;
       }
       if (inRect(x, y, 668, 10, 60, 24)) { _openMenu = PopupMenu.voice; return Click.handled; }
@@ -3591,6 +3591,7 @@ package:
   }
 
   private enum int PRESET_COUNT = 8;
+  package int currentPresetIdx() const { return getIntParam(Params.presetIndex, 0); }
   private static string presetLabel(int i) pure @nogc nothrow @safe {
     static immutable string[PRESET_COUNT] lbls = [
       "Init Saw", "Hyper Supersaw", "Acid 303 Bass", "Dream Pad",
@@ -3601,11 +3602,12 @@ package:
 
   private void applyPreset(int idx) {
     if (idx < 0 || idx >= PRESET_COUNT) return;
-    _currentPreset = idx;
-    // Reset all parameters to clean defaults before applying curated sound patch
+    // Reset all sound parameters to clean defaults before applying curated sound patch
     foreach (pIdx; 0 .. cast(int) _params.length) {
+      if (pIdx == Params.presetIndex) continue;
       setNormParam(pIdx, _params[pIdx].getNormalizedDefault());
     }
+    setIntParam(Params.presetIndex, idx);
     switch (idx) {
       case 0: // Init Saw
         setIntParam(Params.osc1Waveform, Waveform.saw);
@@ -3883,7 +3885,6 @@ private:
   float[SPEC_BINS][SPEC_COLS] _phaseGrid = 0.0f;
   int _specHead = 0;
   bool _showPhasegram = false;
-  int _currentPreset = 1; // Default showcase: Hyper Supersaw
   double _savedDelayMix = 0.24, _savedFxMix = 0.35, _savedEqLevel = 0.72;
 }
 
@@ -3898,6 +3899,7 @@ unittest {
   scope(exit) destroyFree(gui);
 
   // Rich supersaw + resonant LP24 + lush ADSR patch
+  gui.setIntParam(Params.presetIndex, 1);
   gui.setIntParam(Params.osc1Waveform, Waveform.saw);
   gui.setNormParam(Params.osc1Det, 0.45);
   gui.setIntParam(Params.osc1Unison, 7);
@@ -3988,4 +3990,44 @@ unittest {
   gui.testClick(231, 15);
   gui.testDraw();
   dump("synth2_env.ppm");
+}
+
+/// Regression test: selecting a preset in Synth2, tweaking a parameter, closing and reopening
+/// the GUI window OR saving/reloading DAW state chunk (REAPER close/reopen) must preserve
+/// both the selected preset index and the tweaked parameter values.
+unittest {
+  import core.stdc.stdlib : free;
+  import std.math : fabs;
+
+  auto client1 = new Synth2Client();
+  client1.reset(48000.0, 32, 0, 2);
+  auto gui1 = mallocNew!Synth2GUI(client1.params(), client1);
+
+  // 1. Select Factory Preset #2 ("Acid 303 Bass") and tweak filter cutoff
+  gui1.applyPreset(2);
+  gui1.setNormParam(Params.filterCutoff, 0.73);
+  assert(gui1.currentPresetIdx() == 2);
+
+  // 2. Close & reopen GUI window on the same client (REAPER FX window close/open)
+  destroyFree(gui1);
+  auto gui2 = mallocNew!Synth2GUI(client1.params(), client1);
+  scope(exit) destroyFree(gui2);
+  assert(gui2.currentPresetIdx() == 2,
+    "Regression: Synth2 preset reset to default after closing and reopening GUI window");
+  assert(fabs(gui2.getNormParam(Params.filterCutoff) - 0.73) < 0.01);
+
+  // 3. Save DAW state chunk & restore into a brand-new Synth2Client + Synth2GUI (REAPER project close/reopen)
+  ubyte[] chunk = client1.presetBank().getStateChunkFromCurrentState();
+  scope(exit) free(chunk.ptr);
+
+  auto client2 = new Synth2Client();
+  client2.reset(48000.0, 32, 0, 2);
+  client2.presetBank().loadStateChunk(chunk);
+
+  auto gui3 = mallocNew!Synth2GUI(client2.params(), client2);
+  scope(exit) destroyFree(gui3);
+  assert(gui3.currentPresetIdx() == 2,
+    "Regression: Synth2 preset reset to default after DAW state save/reload");
+  assert(fabs(gui3.getNormParam(Params.filterCutoff) - 0.73) < 0.01,
+    "Tweaked Synth2 filter cutoff must be preserved after DAW state save/reload");
 }
