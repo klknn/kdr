@@ -210,6 +210,8 @@ nothrow @nogc:
   override void onBeginParameterHover(Parameter sender) {}
   override void onEndParameterHover(Parameter sender) {}
 
+  void setTempo(double tempo) { _tempo = tempo; }
+
   float currentScale() {
     const int w = position.width;
     return (w > 0) ? (cast(float) w / cast(float) BASE_WIDTH) : 1.0f;
@@ -3876,6 +3878,7 @@ private:
   float _hoverX = -100.0f, _hoverY = -100.0f;
   float _renderScale = 1.0f;
   double _animTime = 0.0;
+  double _tempo = 120.0;
 
   int _kbOctave = 1;
   int _mouseHeldNote = -1;
