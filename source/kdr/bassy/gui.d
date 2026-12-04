@@ -191,10 +191,12 @@ package:
       const float oR = _client.engine.meterOutR;
       const float mH = _client.engine.meterHarm;
       const float mS = _client.engine.meterSub;
+      const float mT = _client.engine.meterSat;
       _dispOutL = (oL > _dispOutL) ? oL : (_dispOutL * 0.86f + oL * 0.14f);
       _dispOutR = (oR > _dispOutR) ? oR : (_dispOutR * 0.86f + oR * 0.14f);
       _dispHarm = (mH > _dispHarm) ? mH : (_dispHarm * 0.86f + mH * 0.14f);
       _dispSub  = (mS > _dispSub)  ? mS : (_dispSub  * 0.86f + mS * 0.14f);
+      _dispSat  = (mT > _dispSat)  ? mT : (_dispSat  * 0.86f + mT * 0.14f);
       if (oL >= _holdOutL) _holdOutL = oL; else _holdOutL *= 0.992f;
       if (oR >= _holdOutR) _holdOutR = oR; else _holdOutR *= 0.992f;
       computeSpectra();
@@ -439,77 +441,52 @@ package:
       drawTxt(cropped, dirty, scale, noteLbl[i], nx, GRAPH_Y + GRAPH_H - 9.0f, 9.0f, colTextDim, HorizontalAlignment.center);
     }
 
+    // 0. KDR/EQ-style Cyclic Color-Gradient Phase Shift Backdrop (drawn BEHIND FFT & curves, ON by default!)
+    if (getBoolParam(BassyParam.showPhase, true)) {
+      drawPhaseColorBackdrop(c, cropped, dirty, scale, gx0, gw, gy0 + 14.0f, baseY);
+    }
+
     // 1. Pre (Dry) FFT Spectrum (subtle slate-blue fill + hairline)
     drawSpectrumTrace(c, _preSpec[], gx0, gw, gy0 + 18.0f, baseY, colPreSlate, false);
 
     // 2. Post (Wet) FFT Spectrum (luminous KDR Purple with distance-fade gradient!)
     drawSpectrumTrace(c, _postSpec[], gx0, gw, gy0 + 18.0f, baseY, colPurple, true);
 
-    // 2B. KDR/EQ-style Wrapped Phase Response View (`-180° .. +180°`, ON by default!)
-    if (getBoolParam(BassyParam.showPhase, true)) {
-      BassyConfig pCfg;
-      if (_client !is null) pCfg = _client.cachedCfg;
-      else {
-        pCfg.xoverFreq = getFloatParam(BassyParam.xoverFreq, 68.0f);
-        pCfg.subFreq   = getFloatParam(BassyParam.subFreq, 45.0f);
-        pCfg.subReso   = getFloatParam(BassyParam.subReso, 52.0f);
-        pCfg.subAmount = getFloatParam(BassyParam.subAmount, 38.0f);
-        pCfg.subHpf    = cast(SubHpfMode) getIntParam(BassyParam.subHpf, 2);
-      }
-      const float phTop = gy0 + 22.0f;
-      const float phBot = baseY - 6.0f;
-      const float phMid = (phTop + phBot) * 0.5f;
-      const float phHalf = (phBot - phTop) * 0.48f;
-
-      // Subtle 0° phase reference hairline + right-side degree markers
-      drawHLine(c, gx0, gx1, phMid, RGBA(colPhaseCyan.r, colPhaseCyan.g, colPhaseCyan.b, 32));
-      drawTxt(cropped, dirty, scale, "+180°", gx1 - 18.0f, phTop + 4.0f, 8.5f, RGBA(colPhaseCyan.r, colPhaseCyan.g, colPhaseCyan.b, 140), HorizontalAlignment.center);
-      drawTxt(cropped, dirty, scale, "0°",    gx1 - 14.0f, phMid - 6.0f, 8.5f, RGBA(colPhaseCyan.r, colPhaseCyan.g, colPhaseCyan.b, 140), HorizontalAlignment.center);
-      drawTxt(cropped, dirty, scale, "-180°", gx1 - 18.0f, phBot - 4.0f, 8.5f, RGBA(colPhaseCyan.r, colPhaseCyan.g, colPhaseCyan.b, 140), HorizontalAlignment.center);
-
-      enum int PN = 160;
-      float prevX = 0.0f, prevY = 0.0f, prevDeg = 0.0f;
-      foreach (i; 0 .. PN) {
-        const float frac = cast(float) i / cast(float)(PN - 1);
-        const float hz = GRAPH_MIN_HZ * pow(GRAPH_MAX_HZ / GRAPH_MIN_HZ, frac);
-        const float deg = BassyEngine.evalPhaseDeg(hz, pCfg);
-        const float px = gx0 + frac * gw;
-        const float py = phMid - (deg / 180.0f) * phHalf;
-        if (i > 0 && fabs(deg - prevDeg) < 170.0f) {
-          drawThickLine(c, prevX, prevY, px, py, 4.2f, RGBA(colPhaseCyan.r, colPhaseCyan.g, colPhaseCyan.b, 38));
-          drawThickLine(c, prevX, prevY, px, py, 1.5f, RGBA(colPhaseCyan.r, colPhaseCyan.g, colPhaseCyan.b, 205));
-        }
-        prevX = px; prevY = py; prevDeg = deg;
-      }
-    }
-
-    // 3. Analytic Resonant Sub-Bass Curve (Rose-Red) & Upper Harmonics Curve (Amber-Gold)
+    // 3. Analytic Resonant Sub-Bass Curve (Rose-Red) & Upper Harmonics Curve (Amber-Gold) + Dynamic EQ Ribbon!
     const bool subOn     = getBoolParam(BassyParam.subEnabled, true);
     const bool harmOn    = getBoolParam(BassyParam.harmEnabled, true);
     const float subHz    = getFloatParam(BassyParam.subFreq, 45.0f);
     const float subReso  = getFloatParam(BassyParam.subReso, 52.0f);
     const float subAmt   = getFloatParam(BassyParam.subAmount, 38.0f);
+    const float subDyn   = getFloatParam(BassyParam.subDyn, 0.0f);
     const float xoverHz  = getFloatParam(BassyParam.xoverFreq, 68.0f);
     const float harmInt  = getFloatParam(BassyParam.harmIntensity, 42.0f);
     const float harmDec  = getFloatParam(BassyParam.harmDecay, 55.0f);
+    const float harmDyn  = getFloatParam(BassyParam.harmDyn, 0.0f);
+    const float liveSubM  = (_client !is null) ? _client.engine.liveSubDynMul  : 1.0f;
+    const float liveHarmM = (_client !is null) ? _client.engine.liveHarmDynMul : 1.0f;
 
     enum int CN = 128;
-    float[CN] cx, subY, harmY;
+    float[CN] cx, subY, subDynY, harmY, harmDynY;
     foreach (i; 0 .. CN) {
       const float frac = cast(float) i / cast(float)(CN - 1);
       const float hz = GRAPH_MIN_HZ * pow(GRAPH_MAX_HZ / GRAPH_MIN_HZ, frac);
       cx[i] = gx0 + frac * gw;
       const float sDb = subOn ? BassyEngine.evalSubResonatorCurveDb(hz, subHz, subReso, subAmt) : 0.0f;
       const float hDb = harmOn ? BassyEngine.evalHarmBandCurveDb(hz, xoverHz, harmDec, harmInt) : 0.0f;
-      subY[i]  = baseY - (sDb / 18.0f) * (gh * 0.72f);
-      harmY[i] = baseY - (hDb / 18.0f) * (gh * 0.72f);
+      subY[i]     = baseY - (sDb / 18.0f) * (gh * 0.72f);
+      subDynY[i]  = baseY - (clampF(sDb * liveSubM,  0.0f, 22.0f) / 18.0f) * (gh * 0.72f);
+      harmY[i]    = baseY - (hDb / 18.0f) * (gh * 0.72f);
+      harmDynY[i] = baseY - (clampF(hDb * liveHarmM, 0.0f, 22.0f) / 18.0f) * (gh * 0.72f);
     }
 
-    // Distance-fade gradient fills + crisp glowing strokes
+    // Distance-fade gradient fills + crisp glowing strokes + Dynamic-EQ live modulation ribbon!
     if (subOn && subAmt > 0.5f) {
+      if (fabs(subDyn) > 1.0f) drawDynamicRibbon(c, cx[], subY[], subDynY[], colSubRed);
       drawCurveDistanceFade(c, cx[], subY[], baseY, colSubRed);
     }
     if (harmOn && harmInt > 0.5f) {
+      if (fabs(harmDyn) > 1.0f) drawDynamicRibbon(c, cx[], harmY[], harmDynY[], colHarmGold);
       drawCurveDistanceFade(c, cx[], harmY[], baseY, colHarmGold);
     }
 
@@ -600,115 +577,244 @@ package:
     }
   }
 
+  /// Dynamic-EQ-style shaded modulation ribbon between static curve and live dynamic excursion!
+  private void drawDynamicRibbon(ref Canvas c, const(float)[] xs, const(float)[] baseYs, const(float)[] dynYs, RGBA col) const {
+    const int N = cast(int) xs.length;
+    if (N < 2) return;
+    c.beginPath();
+    foreach (i; 0 .. N) {
+      if (i == 0) c.moveTo(xs[i], baseYs[i]); else c.lineTo(xs[i], baseYs[i]);
+    }
+    for (int i = N - 1; i >= 0; --i) {
+      c.lineTo(xs[i], dynYs[i]);
+    }
+    c.closePath();
+    c.fillStyle = RGBA(col.r, col.g, col.b, 56);
+    c.fill();
+    foreach (i; 1 .. N) {
+      drawThickLine(c, xs[i - 1], dynYs[i - 1], xs[i], dynYs[i], 1.4f, RGBA(255, 240, 248, 175));
+    }
+  }
+
+  /// Smooth KDR/EQ-style cyclic color mapping for phase angle in [-180..+180] deg.
+  /// -180° Violet -> -90° Warm Coral -> 0° Calm Indigo-Teal -> +90° Electric Cyan -> +180° Violet.
+  private static RGBA phaseAngleColor(float deg, ubyte alpha) pure @nogc nothrow @safe {
+    float r, g, b;
+    if (deg < -90.0f) {
+      const float t = (deg + 180.0f) / 90.0f;
+      r = 168.0f + t * (255.0f - 168.0f); g =  72.0f + t * (112.0f -  72.0f); b = 255.0f + t * ( 92.0f - 255.0f);
+    } else if (deg < 0.0f) {
+      const float t = (deg + 90.0f) / 90.0f;
+      r = 255.0f + t * ( 44.0f - 255.0f); g = 112.0f + t * (148.0f - 112.0f); b =  92.0f + t * (220.0f -  92.0f);
+    } else if (deg < 90.0f) {
+      const float t = deg / 90.0f;
+      r =  44.0f + t * ( 48.0f -  44.0f); g = 148.0f + t * (214.0f - 148.0f); b = 220.0f + t * (248.0f - 220.0f);
+    } else {
+      const float t = (deg - 90.0f) / 90.0f;
+      r =  48.0f + t * (168.0f -  48.0f); g = 214.0f + t * ( 72.0f - 214.0f); b = 248.0f + t * (255.0f - 248.0f);
+    }
+    return RGBA(cast(ubyte) r, cast(ubyte) g, cast(ubyte) b, alpha);
+  }
+
+  /// KDR/EQ-style atmospheric Phase Color Gradient Backdrop + delicate cyclic-colored phase contour!
+  private void drawPhaseColorBackdrop(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+                                      float gx0, float gw, float topY, float botY) {
+    BassyConfig pCfg;
+    if (_client !is null) pCfg = _client.cachedCfg;
+    else {
+      pCfg.xoverFreq  = getFloatParam(BassyParam.xoverFreq, 68.0f);
+      pCfg.subFreq    = getFloatParam(BassyParam.subFreq, 45.0f);
+      pCfg.subReso    = getFloatParam(BassyParam.subReso, 52.0f);
+      pCfg.subAmount  = getFloatParam(BassyParam.subAmount, 38.0f);
+      pCfg.subHpf     = cast(SubHpfMode) getIntParam(BassyParam.subHpf, 2);
+      pCfg.subEnabled = getBoolParam(BassyParam.subEnabled, true);
+    }
+
+    enum int COLS = 160;
+    enum int V_SLICES = 14;
+    const float colW = gw / cast(float) COLS;
+    const float spanH = botY - topY;
+    const float sliceH = spanH / cast(float) V_SLICES;
+    const float phMid = (topY + botY) * 0.5f;
+    const float phHalf = spanH * 0.46f;
+
+    float[COLS] rawRad;
+    float[COLS] degs;
+    foreach (i; 0 .. COLS) {
+      const float frac = (cast(float) i + 0.5f) / cast(float) COLS;
+      const float hz = GRAPH_MIN_HZ * pow(GRAPH_MAX_HZ / GRAPH_MIN_HZ, frac);
+      rawRad[i] = BassyEngine.evalUnwrappedPhaseRad(hz, pCfg);
+      float d = rawRad[i] * (180.0f / PI_F);
+      while (d >  180.0f) d -= 360.0f;
+      while (d < -180.0f) d += 360.0f;
+      degs[i] = d;
+    }
+
+    // 1. Atmospheric vertical gradient aurora columns colored by phase angle & group-delay density
+    foreach (i; 0 .. COLS) {
+      const float gx = gx0 + cast(float) i * colW;
+      const float absNorm = fabs(degs[i]) / 180.0f;
+      const float dRad = (i > 0) ? fabs(rawRad[i] - rawRad[i - 1]) : 0.0f;
+      float gdBoost = dRad * 0.55f;
+      if (gdBoost > 1.0f) gdBoost = 1.0f;
+      float intensity = absNorm * 0.72f + gdBoost * 0.62f;
+      if (intensity > 1.0f) intensity = 1.0f;
+      if (intensity < 0.03f) continue;
+
+      foreach (s; 0 .. V_SLICES) {
+        const float vt = (cast(float) s + 0.5f) / cast(float) V_SLICES;
+        const float vEnv = sin(vt * PI_F);
+        const float vShape = vEnv * (0.35f + 0.65f * vEnv);
+        const ubyte alpha = cast(ubyte)(intensity * vShape * 74.0f);
+        if (alpha < 2) continue;
+        c.fillStyle = phaseAngleColor(degs[i], alpha);
+        c.fillRect(gx, topY + s * sliceH, colW + 0.7f, sliceH + 0.6f);
+      }
+    }
+
+    // 2. Delicate cyclic-colored phase contour trace + right-edge degree markers
+    drawHLine(c, gx0, gx0 + gw, phMid, RGBA(118, 212, 255, 28));
+    drawTxt(cropped, dirty, scale, "+180°", gx0 + gw - 18.0f, topY + 6.0f, 8.5f, RGBA(186, 134, 255, 165), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "0°",    gx0 + gw - 14.0f, phMid - 6.0f, 8.5f, RGBA(118, 212, 255, 150), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-180°", gx0 + gw - 18.0f, botY - 5.0f, 8.5f, RGBA(186, 134, 255, 165), HorizontalAlignment.center);
+
+    float prevX = 0.0f, prevY = 0.0f;
+    foreach (i; 0 .. COLS) {
+      const float px = gx0 + (cast(float) i + 0.5f) * colW;
+      const float py = phMid - (degs[i] / 180.0f) * phHalf;
+      if (i > 0 && fabs(degs[i] - degs[i - 1]) < 165.0f) {
+        drawThickLine(c, prevX, prevY, px, py, 1.35f, phaseAngleColor(degs[i], 145));
+      }
+      prevX = px; prevY = py;
+    }
+  }
+
   // ===========================================================================
-  // 4. Compact Single-Row Tabbed Satin-Matte Deck (`RESONATOR` | `HARMONIZER`)
+  // 4. Compact Single-Row Tabbed Satin-Matte Deck (`RESONATOR` | `HARMONIZER` | `SATURATOR`)
   // ===========================================================================
 
   private void drawLowerDecks(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const float x0 = GRAPH_X;
     const float w  = GRAPH_W;
     const float tabH = 28.0f;
-    const float tabW = 128.0f;
     const float bodyY = DECK_Y + tabH;
     const float bodyH = DECK_H - tabH;
     const float dialY = bodyY + 56.0f;
-    const float dR = 20.0f;
+    const float dR = 19.0f;
     char[24] buf;
     char[16] nBuf;
 
-    const bool isSub = (_activeTab == 0);
-    const RGBA activeCol = isSub ? colSubRed : colHarmGold;
-    const float actTabX = x0 + (isSub ? 0.0f : (tabW + 4.0f));
+    const bool subOn  = getBoolParam(BassyParam.subEnabled, true);
+    const bool harmOn = getBoolParam(BassyParam.harmEnabled, true);
+    const bool satOn  = getBoolParam(BassyParam.satEnabled, true);
+    static immutable string[3] tabNames = ["RESONATOR", "HARMONIZER", "SATURATOR"];
+    static immutable RGBA[3] tabCols = [colSubRed, colHarmGold, colPurple];
+    const bool[3] tabOn = [subOn, harmOn, satOn];
+    const RGBA activeCol = tabCols[clampI(_activeTab, 0, 2)];
 
     // Elevated satin-matte faceplate body (single sleek 1-row deck!)
     drawGlassPanel(c, x0, bodyY + 3.0f, w, bodyH, RGBA(2, 3, 7, 130), RGBA(0, 0, 0, 0), 14.0f);
     drawGlassPanel(c, x0, bodyY, w, bodyH, RGBA(44, 46, 56, 244), RGBA(198, 200, 218, 56), 14.0f);
 
-    // Chrome-style open-bottom attached tabs (`⏻ RESONATOR` | `⏻ HARMONIZER`)
-    // Color immediately shows whether each module is active even when unselected!
-    const bool subOn  = getBoolParam(BassyParam.subEnabled, true);
-    const bool harmOn = getBoolParam(BassyParam.harmEnabled, true);
-    static immutable string[2] tabNames = ["RESONATOR", "HARMONIZER"];
-    static immutable RGBA[2] tabCols = [colSubRed, colHarmGold];
-    const bool[2] tabOn = [subOn, harmOn];
-    const float tabW2 = 148.0f;
-    foreach (i; 0 .. 2) {
+    // 3 Chrome-style open-bottom attached tabs (`⏻ RESONATOR` | `⏻ HARMONIZER` | `⏻ SATURATOR`)
+    const float tabW2 = 138.0f;
+    foreach (i; 0 .. 3) {
       const float tx = x0 + cast(float) i * (tabW2 + 6.0f);
       const bool sel = (_activeTab == i);
       const bool on  = tabOn[i];
       const RGBA tc  = tabCols[i];
       if (sel) {
-        // Active selected tab fuses seamlessly into the matte faceplate below!
         drawGlassPanel(c, tx, DECK_Y, tabW2, tabH + 8.0f, RGBA(44, 46, 56, 248), RGBA(198, 200, 218, 56), 10.0f);
         fillBox(c, tx + 1.5f, bodyY - 1.0f, tabW2 - 3.0f, 10.0f, RGBA(44, 46, 56, 250));
-        if (on) {
-          drawThickLine(c, tx + 10.0f, DECK_Y + 1.5f, tx + tabW2 - 10.0f, DECK_Y + 1.5f, 2.2f, tc);
-        }
-        drawPowerIcon(c, tx + 18.0f, DECK_Y + 14.5f, 5.2f, on ? tc : colTextDim);
-        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 32.0f + (tabW2 - 40.0f) * 0.5f, DECK_Y + 14.5f, tabW2 - 40.0f, 11.0f,
+        if (on) drawThickLine(c, tx + 10.0f, DECK_Y + 1.5f, tx + tabW2 - 10.0f, DECK_Y + 1.5f, 2.2f, tc);
+        drawPowerIcon(c, tx + 17.0f, DECK_Y + 14.5f, 5.0f, on ? tc : colTextDim);
+        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 30.0f + (tabW2 - 36.0f) * 0.5f, DECK_Y + 14.5f, tabW2 - 38.0f, 10.5f,
                    on ? colTextBright : colTextMuted, HorizontalAlignment.center);
       } else {
-        // Unselected tab still shows active color tint & glowing ⏻ power icon at a glance!
         drawGlassPanel(c, tx, DECK_Y + 3.0f, tabW2, tabH - 4.0f,
                        on ? RGBA(tc.r, tc.g, tc.b, 26) : RGBA(20, 22, 32, 185),
                        on ? RGBA(tc.r, tc.g, tc.b, 115) : RGBA(180, 184, 210, 28), 8.0f);
-        drawPowerIcon(c, tx + 18.0f, DECK_Y + 15.0f, 5.0f, on ? tc : colTextDim);
-        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 32.0f + (tabW2 - 40.0f) * 0.5f, DECK_Y + 15.0f, tabW2 - 40.0f, 10.5f,
+        drawPowerIcon(c, tx + 17.0f, DECK_Y + 15.0f, 4.8f, on ? tc : colTextDim);
+        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 30.0f + (tabW2 - 36.0f) * 0.5f, DECK_Y + 15.0f, tabW2 - 38.0f, 10.0f,
                    on ? tc : colTextDim, HorizontalAlignment.center);
       }
     }
 
-    // Header right strip (above the deck body, right of tabs): Live energy meter + HPF / MODE selector
-    const float barX = x0 + tabW2 * 2.0f + 22.0f;
-    const float barW = 434.0f;
+    // Header right strip: Live energy meter + HPF / MODE selector
+    const float barX = x0 + 3.0f * (tabW2 + 6.0f) + 10.0f;
+    const float selX = x0 + w - 118.0f;
+    const float barW = selX - barX - 14.0f;
     fillBox(c, barX, DECK_Y + 11.0f, barW, 5.0f, RGBA(14, 15, 24, 195));
-    const float energy = isSub ? (subOn ? _dispSub : 0.0f) : (harmOn ? _dispHarm : 0.0f);
+    const float energy = (_activeTab == 0) ? (subOn ? _dispSub : 0.0f)
+      : ((_activeTab == 1) ? (harmOn ? _dispHarm : 0.0f) : (satOn ? _dispSat : 0.0f));
     const float fillW = clampF(energy * 1.4f, 0.0f, 1.0f) * barW;
     if (fillW > 1.0f) fillBox(c, barX, DECK_Y + 11.0f, fillW, 5.0f, activeCol);
 
-    const float selX = x0 + w - 118.0f;
-    if (isSub) {
+    if (_activeTab == 0) {
       const int hpfIdx = getIntParam(BassyParam.subHpf, 2);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
       drawTxt(cropped, dirty, scale, "HPF", selX + 20.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
       drawTxtFit(cropped, dirty, scale, subHpfModeNames[clampI(hpfIdx, 0, 4)], selX + 74.0f, DECK_Y + 13.0f, 64.0f, 10.0f, colTextBright, HorizontalAlignment.center);
-    } else {
+    } else if (_activeTab == 1) {
       const int hmIdx = getIntParam(BassyParam.harmMode, 0);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
       drawTxt(cropped, dirty, scale, "MODE", selX + 24.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
       drawTxtFit(cropped, dirty, scale, harmonicModeNames[clampI(hmIdx, 0, 3)], selX + 80.0f, DECK_Y + 13.0f, 58.0f, 10.0f, colHarmGold, HorizontalAlignment.center);
+    } else {
+      const int smIdx = getIntParam(BassyParam.satMode, 0);
+      drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
+      drawTxt(cropped, dirty, scale, "MODE", selX + 24.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
+      drawTxtFit(cropped, dirty, scale, satModeNames[clampI(smIdx, 0, 3)], selX + 80.0f, DECK_Y + 13.0f, 58.0f, 10.0f, colPurple, HorizontalAlignment.center);
     }
 
-    // Single crisp horizontal row of 6 evenly-spaced dials!
-    static immutable float[6] dOff = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
-    if (isSub) {
+    // Single crisp horizontal row of dials!
+    static immutable float[7] d7 = [66.0f, 192.0f, 318.0f, 444.0f, 570.0f, 696.0f, 822.0f];
+    static immutable float[6] d6 = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
+    if (_activeTab == 0) {
       const float sHz = getFloatParam(BassyParam.subFreq, 45.0f);
-      drawDial(c, cropped, dirty, scale, x0 + dOff[0], dialY, dR, getNormParam(BassyParam.subFreq), false, colSubRed,
+      drawDial(c, cropped, dirty, scale, x0 + d7[0], dialY, dR, getNormParam(BassyParam.subFreq), false, colSubRed,
                "SUB FREQ", fmtHzNote(sHz, nBuf, buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[1], dialY, dR, getNormParam(BassyParam.subReso), false, colSubRed,
+      drawDial(c, cropped, dirty, scale, x0 + d7[1], dialY, dR, getNormParam(BassyParam.subReso), false, colSubRed,
                "RESONANCE", fmtPct(getFloatParam(BassyParam.subReso, 52.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[2], dialY, dR, getNormParam(BassyParam.subAmount), false, colSubRed,
+      drawDial(c, cropped, dirty, scale, x0 + d7[2], dialY, dR, getNormParam(BassyParam.subAmount), false, colSubRed,
                "SUB LEVEL", fmtPct(getFloatParam(BassyParam.subAmount, 38.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[3], dialY, dR, getNormParam(BassyParam.subAttackMs), false, colSubRed,
+      drawDial(c, cropped, dirty, scale, x0 + d7[3], dialY, dR, getNormParam(BassyParam.subDyn), true, colSubRed,
+               "DYN", fmtSignedPct(getFloatParam(BassyParam.subDyn, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[4], dialY, dR, getNormParam(BassyParam.subAttackMs), false, colSubRed,
                "ATTACK", fmtMs1(getFloatParam(BassyParam.subAttackMs, 4.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[4], dialY, dR, getNormParam(BassyParam.subDecayMs), false, colSubRed,
+      drawDial(c, cropped, dirty, scale, x0 + d7[5], dialY, dR, getNormParam(BassyParam.subDecayMs), false, colSubRed,
                "DECAY", fmtMs(getFloatParam(BassyParam.subDecayMs, 140.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[5], dialY, dR, getNormParam(BassyParam.subOctBlend), false, colSubRed,
+      drawDial(c, cropped, dirty, scale, x0 + d7[6], dialY, dR, getNormParam(BassyParam.subOctBlend), false, colSubRed,
                "OCT BLEND", fmtPct(getFloatParam(BassyParam.subOctBlend, 55.0f), buf));
-    } else {
-      drawDial(c, cropped, dirty, scale, x0 + dOff[0], dialY, dR, getNormParam(BassyParam.xoverFreq), false, colHarmGold,
+    } else if (_activeTab == 1) {
+      drawDial(c, cropped, dirty, scale, x0 + d7[0], dialY, dR, getNormParam(BassyParam.xoverFreq), false, colHarmGold,
                "HARM FREQ", fmtHz(getFloatParam(BassyParam.xoverFreq, 68.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[1], dialY, dR, getNormParam(BassyParam.harmIntensity), false, colHarmGold,
+      drawDial(c, cropped, dirty, scale, x0 + d7[1], dialY, dR, getNormParam(BassyParam.harmIntensity), false, colHarmGold,
                "INTENSITY", fmtPct(getFloatParam(BassyParam.harmIntensity, 42.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[2], dialY, dR, getNormParam(BassyParam.harmDecay), false, colHarmGold,
+      drawDial(c, cropped, dirty, scale, x0 + d7[2], dialY, dR, getNormParam(BassyParam.harmDecay), false, colHarmGold,
                "DECAY", fmtPct(getFloatParam(BassyParam.harmDecay, 55.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[3], dialY, dR, getNormParam(BassyParam.harmAttackMs), false, colHarmGold,
+      drawDial(c, cropped, dirty, scale, x0 + d7[3], dialY, dR, getNormParam(BassyParam.harmDyn), true, colHarmGold,
+               "DYN", fmtSignedPct(getFloatParam(BassyParam.harmDyn, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[4], dialY, dR, getNormParam(BassyParam.harmAttackMs), false, colHarmGold,
                "ATTACK", fmtMs1(getFloatParam(BassyParam.harmAttackMs, 2.5f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + dOff[4], dialY, dR, getNormParam(BassyParam.harmPunch), false, colHarmGold,
+      drawDial(c, cropped, dirty, scale, x0 + d7[5], dialY, dR, getNormParam(BassyParam.harmPunch), false, colHarmGold,
                "PUNCH", fmtPct(getFloatParam(BassyParam.harmPunch, 35.0f), buf));
       const float obDb = getFloatParam(BassyParam.origBassDb, 0.0f);
-      drawDial(c, cropped, dirty, scale, x0 + dOff[5], dialY, dR, getNormParam(BassyParam.origBassDb), true, colPurple,
+      drawDial(c, cropped, dirty, scale, x0 + d7[6], dialY, dR, getNormParam(BassyParam.origBassDb), true, colPurple,
                "ORIG BASS", (obDb <= -23.5f) ? "OFF" : fmtDb1(obDb, buf));
+    } else {
+      drawDial(c, cropped, dirty, scale, x0 + d6[0], dialY, dR, getNormParam(BassyParam.satDrive), false, colPurple,
+               "DRIVE", fmtPct(getFloatParam(BassyParam.satDrive, 28.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[1], dialY, dR, getNormParam(BassyParam.satBias), true, colPurple,
+               "BIAS", fmtSignedPct(getFloatParam(BassyParam.satBias, 15.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[2], dialY, dR, getNormParam(BassyParam.satTone), true, colPurple,
+               "TONE", fmtSignedPct(getFloatParam(BassyParam.satTone, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[3], dialY, dR, getNormParam(BassyParam.satDyn), true, colPurple,
+               "DYN", fmtSignedPct(getFloatParam(BassyParam.satDyn, 25.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[4], dialY, dR, getNormParam(BassyParam.satMix), false, colPurple,
+               "MIX", fmtPct(getFloatParam(BassyParam.satMix, 45.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[5], dialY, dR, getNormParam(BassyParam.satTrimDb), true, colPurple,
+               "TRIM", fmtDb1(getFloatParam(BassyParam.satTrimDb, 0.0f), buf));
     }
   }
 
@@ -767,7 +873,7 @@ package:
   // 6. Frosted-Glass Popup Menus (Preset, Sub HPF, Harmonic Mode)
   // ===========================================================================
 
-  private enum PopupMenu { none, preset, subHpf, harmMode }
+  private enum PopupMenu { none, preset, subHpf, harmMode, satMode }
 
   private struct PopupGeo {
     float x, y, w, h, rowH;
@@ -789,6 +895,8 @@ package:
       case PopupMenu.subHpf:
         ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 5; break;
       case PopupMenu.harmMode:
+        ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 4; break;
+      case PopupMenu.satMode:
         ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 4; break;
     }
 
@@ -812,7 +920,8 @@ package:
     drawGlassPanel(c, g.x, g.y, g.w, g.h, RGBA(14, 17, 28, 240), RGBA(214, 228, 255, 68), 12.0f);
     const int cur = (_openMenu == PopupMenu.preset) ? getIntParam(BassyParam.presetIndex, 0)
       : ((_openMenu == PopupMenu.subHpf) ? getIntParam(BassyParam.subHpf, 2)
-                                         : getIntParam(BassyParam.harmMode, 0));
+      : ((_openMenu == PopupMenu.harmMode) ? getIntParam(BassyParam.harmMode, 0)
+                                           : getIntParam(BassyParam.satMode, 0)));
 
     foreach (i; 0 .. g.count) {
       const float ry = g.y + 6.0f + cast(float) i * g.rowH;
@@ -825,6 +934,7 @@ package:
         case PopupMenu.preset: lbl = bassyPresetNames[i]; break;
         case PopupMenu.subHpf: lbl = subHpfModeNames[i]; break;
         case PopupMenu.harmMode: lbl = harmonicModeNames[i]; break;
+        case PopupMenu.satMode: lbl = satModeNames[i]; break;
       }
       drawTxtFit(cropped, dirty, scale, lbl, g.x + 26, rcy, g.w - 34, 10.5f,
                  (i == cur) ? colTextBright : colTextMuted, HorizontalAlignment.left);
@@ -846,6 +956,7 @@ package:
           if (_openMenu == PopupMenu.preset && _client !is null) _client.applyFactoryPreset(idx);
           else if (_openMenu == PopupMenu.subHpf) setIntParam(BassyParam.subHpf, idx);
           else if (_openMenu == PopupMenu.harmMode) setIntParam(BassyParam.harmMode, idx);
+          else if (_openMenu == PopupMenu.satMode) setIntParam(BassyParam.satMode, idx);
         }
       }
       _openMenu = PopupMenu.none;
@@ -897,39 +1008,48 @@ package:
       return Click.handled;
     }
 
-    // Compact Single-Row Tabbed Lower Deck (`⏻ RESONATOR` | `⏻ HARMONIZER`)
+    // Compact Single-Row Tabbed Lower Deck (`⏻ RESONATOR` | `⏻ HARMONIZER` | `⏻ SATURATOR`)
     const float x0 = GRAPH_X, w = GRAPH_W;
-    const float tabW2 = 148.0f, tabH = 28.0f;
-    // Tab 0: RESONATOR (left 30px = power toggle ⏻, right = select tab)
-    if (inRect(x, y, x0, DECK_Y, 30.0f, tabH)) { toggleBool(BassyParam.subEnabled); return Click.handled; }
-    if (inRect(x, y, x0 + 30.0f, DECK_Y, tabW2 - 30.0f, tabH)) { _activeTab = 0; return Click.handled; }
-    // Tab 1: HARMONIZER (left 30px = power toggle ⏻, right = select tab)
-    const float t1x = x0 + tabW2 + 6.0f;
-    if (inRect(x, y, t1x, DECK_Y, 30.0f, tabH)) { toggleBool(BassyParam.harmEnabled); return Click.handled; }
-    if (inRect(x, y, t1x + 30.0f, DECK_Y, tabW2 - 30.0f, tabH)) { _activeTab = 1; return Click.handled; }
+    const float tabW2 = 138.0f, tabH = 28.0f;
+    static immutable int[3] tabPowerParams = [BassyParam.subEnabled, BassyParam.harmEnabled, BassyParam.satEnabled];
+    foreach (i; 0 .. 3) {
+      const float tx = x0 + cast(float) i * (tabW2 + 6.0f);
+      if (inRect(x, y, tx, DECK_Y, 28.0f, tabH)) { toggleBool(tabPowerParams[i]); return Click.handled; }
+      if (inRect(x, y, tx + 28.0f, DECK_Y, tabW2 - 28.0f, tabH)) { _activeTab = i; return Click.handled; }
+    }
 
     const float selX = x0 + w - 118.0f;
     if (inRect(x, y, selX, DECK_Y + 2.0f, 118.0f, 22.0f)) {
-      _openMenu = (_activeTab == 0) ? PopupMenu.subHpf : PopupMenu.harmMode;
+      _openMenu = (_activeTab == 0) ? PopupMenu.subHpf : ((_activeTab == 1) ? PopupMenu.harmMode : PopupMenu.satMode);
       return Click.handled;
     }
 
     const float dialY = DECK_Y + tabH + 56.0f;
-    static immutable float[6] dOff = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
+    static immutable float[7] d7 = [66.0f, 192.0f, 318.0f, 444.0f, 570.0f, 696.0f, 822.0f];
+    static immutable float[6] d6 = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
     if (_activeTab == 0) {
-      if (hitDial(x, y, x0 + dOff[0], dialY)) return startParamDrag(BassyParam.subFreq, y, dbl);
-      if (hitDial(x, y, x0 + dOff[1], dialY)) return startParamDrag(BassyParam.subReso, y, dbl);
-      if (hitDial(x, y, x0 + dOff[2], dialY)) return startParamDrag(BassyParam.subAmount, y, dbl);
-      if (hitDial(x, y, x0 + dOff[3], dialY)) return startParamDrag(BassyParam.subAttackMs, y, dbl);
-      if (hitDial(x, y, x0 + dOff[4], dialY)) return startParamDrag(BassyParam.subDecayMs, y, dbl);
-      if (hitDial(x, y, x0 + dOff[5], dialY)) return startParamDrag(BassyParam.subOctBlend, y, dbl);
+      if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassyParam.subFreq, y, dbl);
+      if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassyParam.subReso, y, dbl);
+      if (hitDial(x, y, x0 + d7[2], dialY)) return startParamDrag(BassyParam.subAmount, y, dbl);
+      if (hitDial(x, y, x0 + d7[3], dialY)) return startParamDrag(BassyParam.subDyn, y, dbl);
+      if (hitDial(x, y, x0 + d7[4], dialY)) return startParamDrag(BassyParam.subAttackMs, y, dbl);
+      if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassyParam.subDecayMs, y, dbl);
+      if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassyParam.subOctBlend, y, dbl);
+    } else if (_activeTab == 1) {
+      if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassyParam.xoverFreq, y, dbl);
+      if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassyParam.harmIntensity, y, dbl);
+      if (hitDial(x, y, x0 + d7[2], dialY)) return startParamDrag(BassyParam.harmDecay, y, dbl);
+      if (hitDial(x, y, x0 + d7[3], dialY)) return startParamDrag(BassyParam.harmDyn, y, dbl);
+      if (hitDial(x, y, x0 + d7[4], dialY)) return startParamDrag(BassyParam.harmAttackMs, y, dbl);
+      if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassyParam.harmPunch, y, dbl);
+      if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassyParam.origBassDb, y, dbl);
     } else {
-      if (hitDial(x, y, x0 + dOff[0], dialY)) return startParamDrag(BassyParam.xoverFreq, y, dbl);
-      if (hitDial(x, y, x0 + dOff[1], dialY)) return startParamDrag(BassyParam.harmIntensity, y, dbl);
-      if (hitDial(x, y, x0 + dOff[2], dialY)) return startParamDrag(BassyParam.harmDecay, y, dbl);
-      if (hitDial(x, y, x0 + dOff[3], dialY)) return startParamDrag(BassyParam.harmAttackMs, y, dbl);
-      if (hitDial(x, y, x0 + dOff[4], dialY)) return startParamDrag(BassyParam.harmPunch, y, dbl);
-      if (hitDial(x, y, x0 + dOff[5], dialY)) return startParamDrag(BassyParam.origBassDb, y, dbl);
+      if (hitDial(x, y, x0 + d6[0], dialY)) return startParamDrag(BassyParam.satDrive, y, dbl);
+      if (hitDial(x, y, x0 + d6[1], dialY)) return startParamDrag(BassyParam.satBias, y, dbl);
+      if (hitDial(x, y, x0 + d6[2], dialY)) return startParamDrag(BassyParam.satTone, y, dbl);
+      if (hitDial(x, y, x0 + d6[3], dialY)) return startParamDrag(BassyParam.satDyn, y, dbl);
+      if (hitDial(x, y, x0 + d6[4], dialY)) return startParamDrag(BassyParam.satMix, y, dbl);
+      if (hitDial(x, y, x0 + d6[5], dialY)) return startParamDrag(BassyParam.satTrimDb, y, dbl);
     }
 
     return Click.unhandled;
@@ -1278,6 +1398,10 @@ package:
     const int n = snprintf(b.ptr, b.length, "%.0f%%", cast(double) v);
     return (n > 0) ? b[0 .. n] : "0%";
   }
+  private static const(char)[] fmtSignedPct(float v, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%+.0f%%", cast(double) v);
+    return (n > 0) ? b[0 .. n] : "0%";
+  }
   private static const(char)[] fmtHz(float v, ref char[24] b) {
     const int n = snprintf(b.ptr, b.length, "%.0f Hz", cast(double) v);
     return (n > 0) ? b[0 .. n] : "60 Hz";
@@ -1331,7 +1455,7 @@ private:
   float[SPEC_BINS] _postSpec = 0.0f;
   float _dispOutL = 0.0f, _dispOutR = 0.0f;
   float _holdOutL = 0.0f, _holdOutR = 0.0f;
-  float _dispHarm = 0.0f, _dispSub = 0.0f;
+  float _dispHarm = 0.0f, _dispSub = 0.0f, _dispSat = 0.0f;
 }
 
 // =============================================================================
@@ -1388,9 +1512,13 @@ unittest {
       }
     }
     dumpPpm("bassy_main.ppm");
-    // Click HARMONIZER tab label (logical x=255, y=372 -> physical x=149, y=217 at 560x295)
-    gui.testClick(149, 217);
+    // Click HARMONIZER tab label (logical x=230, y=372 -> physical x=134, y=217 at 560x295)
+    gui.testClick(134, 217);
     gui.testDraw();
     dumpPpm("bassy_harm.ppm");
+    // Click SATURATOR tab label (logical x=374, y=372 -> physical x=218, y=217 at 560x295)
+    gui.testClick(218, 217);
+    gui.testDraw();
+    dumpPpm("bassy_sat.ppm");
   }
 }

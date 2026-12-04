@@ -154,6 +154,11 @@ struct BassyEngine {
   float lastSubReso = -1.0f;
   int   lastSubHpf = -1;
 
+  // Saturator DC blocker & 1-pole tone filter states (L/R)
+  float satDcXL = 0.0f, satDcYL = 0.0f;
+  float satDcXR = 0.0f, satDcYR = 0.0f;
+  float satToneL = 0.0f, satToneR = 0.0f;
+
   // Real-time lock-free visualization buffers & meters (GUI reads atomically/benignly)
   float[SCOPE_LEN] preRing = 0.0f;
   float[SCOPE_LEN] postRing = 0.0f;
@@ -165,6 +170,9 @@ struct BassyEngine {
   float meterOutL = 0.0f, meterOutR = 0.0f;
   float meterHarm = 0.0f;
   float meterSub = 0.0f;
+  float meterSat = 0.0f;
+  float liveSubDynMul = 1.0f;  // Live Dynamic-EQ excursion multiplier for GUI animation
+  float liveHarmDynMul = 1.0f; // Live Dynamic-EQ excursion multiplier for GUI animation
 
   @nogc nothrow:
 
@@ -193,7 +201,11 @@ struct BassyEngine {
     lastSubHpf = -1;
     meterInL = 0.0f; meterInR = 0.0f;
     meterOutL = 0.0f; meterOutR = 0.0f;
-    meterHarm = 0.0f; meterSub = 0.0f;
+    meterHarm = 0.0f; meterSub = 0.0f; meterSat = 0.0f;
+    liveSubDynMul = 1.0f; liveHarmDynMul = 1.0f;
+    satDcXL = 0.0f; satDcYL = 0.0f;
+    satDcXR = 0.0f; satDcYR = 0.0f;
+    satToneL = 0.0f; satToneR = 0.0f;
   }
 
   private void updateFilters(ref const BassyConfig cfg) {
@@ -285,7 +297,18 @@ struct BassyEngine {
 
     float blkInL = 0.0f, blkInR = 0.0f;
     float blkOutL = 0.0f, blkOutR = 0.0f;
-    float blkHarm = 0.0f, blkSub = 0.0f;
+    float blkHarm = 0.0f, blkSub = 0.0f, blkSat = 0.0f;
+    float blkSubDyn = 1.0f, blkHarmDyn = 1.0f;
+
+    const float subDynN  = clampF(cfg.subDyn * 0.01f, -1.0f, 1.0f);
+    const float harmDynN = clampF(cfg.harmDyn * 0.01f, -1.0f, 1.0f);
+    const float satDriveN = clampF(cfg.satDrive * 0.01f, 0.0f, 1.0f);
+    const float satBiasN  = clampF(cfg.satBias * 0.01f, -1.0f, 1.0f);
+    const float satToneN  = clampF(cfg.satTone * 0.01f, -1.0f, 1.0f);
+    const float satDynN   = clampF(cfg.satDyn * 0.01f, -1.0f, 1.0f);
+    const float satMixN   = clampF(cfg.satMix * 0.01f, 0.0f, 1.0f);
+    const float satTrim   = pow(10.0f, clampF(cfg.satTrimDb, -12.0f, 12.0f) / 20.0f);
+    const float satToneAlpha = 1.0f - exp(-TWO_PI * (900.0f + (satToneN + 1.0f) * 3200.0f) / sr);
 
     foreach (i; 0 .. frames) {
       const float dryL = sanitize(inL[i]);
@@ -364,7 +387,14 @@ struct BassyEngine {
           ? clampF(envLowFast / (absLow + 1e-4f), 0.15f, 1.0f)
           : 1.0f;
 
-        harmSig = hBand * harmAmt * 1.35f * punchMul * onsetGate;
+        // Dynamic-EQ behavior for Upper Harmonics (+ expand on bass hits, - compress/duck peaks)
+        const float hEnvNorm = clampF(envLowFast * 3.8f, 0.0f, 1.5f);
+        const float hDynMul = (harmDynN >= 0.0f)
+          ? (1.0f - 0.45f * harmDynN + harmDynN * hEnvNorm * 1.15f)
+          : (1.0f / (1.0f + (-harmDynN) * hEnvNorm * 1.85f));
+        blkHarmDyn = hDynMul;
+
+        harmSig = hBand * harmAmt * 1.35f * punchMul * onsetGate * hDynMul;
       }
 
       // 3. LOWER RESONANT SUB-BASS GENERATOR (Sub-Octave + High-Q Sub Resonator)
@@ -398,7 +428,14 @@ struct BassyEngine {
         if (useHpf) {
           rawSub = subHpf2.process(subHpf1.process(rawSub));
         }
-        subSig = rawSub * subAmt * 1.30f;
+        // Dynamic-EQ behavior for Resonant Sub (+ expand on hits, - duck/compress loud boom)
+        const float sEnvNorm = clampF(envSub * 3.8f, 0.0f, 1.5f);
+        const float sDynMul = (subDynN >= 0.0f)
+          ? (1.0f - 0.50f * subDynN + subDynN * sEnvNorm * 1.25f)
+          : (1.0f / (1.0f + (-subDynN) * sEnvNorm * 1.95f));
+        blkSubDyn = sDynMul;
+
+        subSig = rawSub * subAmt * 1.30f * sDynMul;
       }
 
       // 4. Recombine Original Bass + High Band + Upper Harmonics + Resonant Sub
@@ -423,6 +460,36 @@ struct BassyEngine {
       if (useHpf && cfg.monitorMode == MonitorMode.full) {
         wetL = outHpfL.process(wetL);
         wetR = outHpfR.process(wetR);
+      }
+
+      // 4B. Dedicated Bass Saturator stage (`⏻ SATURATOR`: Tape / Tube / Soft / Fold + Dynamic Drive!)
+      if (cfg.satEnabled && satMixN > 0.001f && cfg.monitorMode == MonitorMode.full) {
+        const float sDyn = clampF(envLowFast * 3.6f, 0.0f, 1.4f);
+        float dynDrive = 1.0f + satDriveN * 5.2f;
+        if (satDynN >= 0.0f) dynDrive *= (1.0f + satDynN * sDyn * 0.95f);
+        else                 dynDrive /= (1.0f + (-satDynN) * sDyn * 0.85f);
+        const float bias = satBiasN * 0.32f;
+
+        float sL = shapeSat(wetL * dynDrive + bias, cfg.satMode) - shapeSat(bias, cfg.satMode);
+        float sR = shapeSat(wetR * dynDrive + bias, cfg.satMode) - shapeSat(bias, cfg.satMode);
+
+        // DC blocker + Tone tilt + auto gain compensation
+        const float dL = sL - satDcXL + 0.995f * satDcYL; satDcXL = sL; satDcYL = dL;
+        const float dR = sR - satDcXR + 0.995f * satDcYR; satDcXR = sR; satDcYR = dR;
+        satToneL += satToneAlpha * (dL - satToneL);
+        satToneR += satToneAlpha * (dR - satToneR);
+        const float tL = (satToneN < 0.0f) ? (dL * (1.0f + satToneN) + satToneL * (-satToneN))
+                                           : (dL + (dL - satToneL) * satToneN * 0.65f);
+        const float tR = (satToneN < 0.0f) ? (dR * (1.0f + satToneN) + satToneR * (-satToneN))
+                                           : (dR + (dR - satToneR) * satToneN * 0.65f);
+        const float comp = satTrim / (1.0f + satDriveN * 0.45f);
+        const float satOutL = tL * comp;
+        const float satOutR = tR * comp;
+        const float satDiff = fabs(satOutL - wetL) + fabs(satOutR - wetR);
+        if (satDiff * 0.5f > blkSat) blkSat = satDiff * 0.5f;
+
+        wetL = wetL * (1.0f - satMixN) + satOutL * satMixN;
+        wetR = wetR * (1.0f - satMixN) + satOutR * satMixN;
       }
 
       // Dry/Wet mix + Output Gain + optional musical Soft Clipper
@@ -450,13 +517,29 @@ struct BassyEngine {
       scopeWriteIdx = (wi + 1) & (SCOPE_LEN - 1);
     }
 
-    // Smooth peak meters
+    // Smooth peak meters + live Dynamic-EQ visual excursion
     meterInL  = (blkInL  > meterInL)  ? blkInL  : (meterInL  * 0.85f + blkInL  * 0.15f);
     meterInR  = (blkInR  > meterInR)  ? blkInR  : (meterInR  * 0.85f + blkInR  * 0.15f);
     meterOutL = (blkOutL > meterOutL) ? blkOutL : (meterOutL * 0.85f + blkOutL * 0.15f);
     meterOutR = (blkOutR > meterOutR) ? blkOutR : (meterOutR * 0.85f + blkOutR * 0.15f);
     meterHarm = (blkHarm > meterHarm) ? blkHarm : (meterHarm * 0.84f + blkHarm * 0.16f);
     meterSub  = (blkSub  > meterSub)  ? blkSub  : (meterSub  * 0.84f + blkSub  * 0.16f);
+    meterSat  = (blkSat  > meterSat)  ? blkSat  : (meterSat  * 0.84f + blkSat  * 0.16f);
+    liveSubDynMul  = liveSubDynMul  * 0.72f + blkSubDyn  * 0.28f;
+    liveHarmDynMul = liveHarmDynMul * 0.72f + blkHarmDyn * 0.28f;
+  }
+
+  private static float shapeSat(float x, SatMode mode) pure @nogc nothrow @safe {
+    final switch (mode) {
+      case SatMode.tape:
+        return tanh(x) + 0.08f * (x / (1.0f + x * x));
+      case SatMode.tube:
+        return (x >= 0.0f) ? tanh(x * 1.05f) : (tanh(x * 1.48f) * 0.82f);
+      case SatMode.soft:
+        return x / (1.0f + fabs(x) * 0.85f);
+      case SatMode.fold:
+        return sin(clampF(x * 1.25f, -2.5f, 2.5f)) * 0.78f + tanh(x * 0.6f) * 0.35f;
+    }
   }
 
   /// Analytic sub-resonator visual response in dB for GUI curve rendering.
@@ -488,9 +571,8 @@ struct BassyEngine {
     return hpMag * lpMag * amt * 13.5f;
   }
 
-  /// Analytic wrapped phase shift in degrees [-180..+180] for KDR/EQ-style Phase View!
-  /// Models LR4 crossover all-pass phase + Sub Resonator phase + Sub-sonic HPF phase.
-  static float evalPhaseDeg(float hz, ref const BassyConfig cfg) pure @nogc nothrow @safe {
+  /// Unwrapped analytic phase shift in radians for KDR/EQ-style color-gradient Phase Backdrop + group delay!
+  static float evalUnwrappedPhaseRad(float hz, ref const BassyConfig cfg) pure @nogc nothrow @safe {
     import std.math : atan2;
     float rad = 0.0f;
 
@@ -505,7 +587,6 @@ struct BassyEngine {
       const float rN = clampF(cfg.subReso * 0.01f, 0.0f, 0.95f);
       const float q = 1.1f + rN * rN * 9.5f;
       const float bpPhase = (cast(float) PI * 0.5f) - atan2(rs / q, 1.0f - rs * rs);
-      // Smoothly weight phase rotation by proximity to subFreq and subAmount
       const float prox = 1.0f / (1.0f + (rs - 1.0f) * (rs - 1.0f) * 2.5f);
       rad += bpPhase * subAmt * prox;
     }
@@ -517,8 +598,12 @@ struct BassyEngine {
       const float rh = hz / hpfHz;
       rad += cast(float) PI - atan2(1.41421356f * rh, 1.0f - rh * rh);
     }
+    return rad;
+  }
 
-    float deg = rad * (180.0f / cast(float) PI);
+  /// Analytic wrapped phase shift in degrees [-180..+180] for KDR/EQ-style Phase View!
+  static float evalPhaseDeg(float hz, ref const BassyConfig cfg) pure @nogc nothrow @safe {
+    float deg = evalUnwrappedPhaseRad(hz, cfg) * (180.0f / cast(float) PI);
     while (deg >  180.0f) deg -= 360.0f;
     while (deg < -180.0f) deg += 360.0f;
     return deg;

@@ -125,6 +125,16 @@ public:
     cachedCfg.showPhase     = readBool(ps[BassyParam.showPhase]);
     cachedCfg.subEnabled    = readBool(ps[BassyParam.subEnabled]);
     cachedCfg.harmEnabled   = readBool(ps[BassyParam.harmEnabled]);
+    cachedCfg.subDyn        = readFloat(ps[BassyParam.subDyn]);
+    cachedCfg.harmDyn       = readFloat(ps[BassyParam.harmDyn]);
+    cachedCfg.satEnabled    = readBool(ps[BassyParam.satEnabled]);
+    cachedCfg.satMode       = cast(SatMode) readInt(ps[BassyParam.satMode]);
+    cachedCfg.satDrive      = readFloat(ps[BassyParam.satDrive]);
+    cachedCfg.satBias       = readFloat(ps[BassyParam.satBias]);
+    cachedCfg.satTone       = readFloat(ps[BassyParam.satTone]);
+    cachedCfg.satDyn        = readFloat(ps[BassyParam.satDyn]);
+    cachedCfg.satMix        = readFloat(ps[BassyParam.satMix]);
+    cachedCfg.satTrimDb     = readFloat(ps[BassyParam.satTrimDb]);
     currentPresetIdx        = readInt(ps[BassyParam.presetIndex]);
   }
 
@@ -162,6 +172,16 @@ public:
     writeFloat(ps[BassyParam.harmAttackMs], cfg.harmAttackMs);
     writeBool(ps[BassyParam.subEnabled], cfg.subEnabled);
     writeBool(ps[BassyParam.harmEnabled], cfg.harmEnabled);
+    writeFloat(ps[BassyParam.subDyn], cfg.subDyn);
+    writeFloat(ps[BassyParam.harmDyn], cfg.harmDyn);
+    writeBool(ps[BassyParam.satEnabled], cfg.satEnabled);
+    writeInt(ps[BassyParam.satMode], cast(int) cfg.satMode);
+    writeFloat(ps[BassyParam.satDrive], cfg.satDrive);
+    writeFloat(ps[BassyParam.satBias], cfg.satBias);
+    writeFloat(ps[BassyParam.satTone], cfg.satTone);
+    writeFloat(ps[BassyParam.satDyn], cfg.satDyn);
+    writeFloat(ps[BassyParam.satMix], cfg.satMix);
+    writeFloat(ps[BassyParam.satTrimDb], cfg.satTrimDb);
     writeInt(ps[BassyParam.presetIndex], presetIdx);
 
     syncConfigFromParams();

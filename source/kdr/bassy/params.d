@@ -81,6 +81,21 @@ static immutable float[5] subHpfCutoffs = [
   0.0f, 20.0f, 25.0f, 30.0f, 35.0f,
 ];
 
+/// Bass Saturator circuit character.
+enum SatMode : int {
+  tape = 0,
+  tube = 1,
+  soft = 2,
+  fold = 3,
+}
+
+static immutable string[] satModeNames = [
+  "Tape",
+  "Tube",
+  "Soft",
+  "Fold",
+];
+
 // =============================================================================
 // Parameter Layout
 // =============================================================================
@@ -110,18 +125,30 @@ enum BassyParam : int {
   outputGainDb = 16,  // -24..+12 dB (default 0 dB)
   bypass = 17,        // bool
 
-  // Attack shaping, per-module power & Phase View
+  // Attack shaping, Dynamic EQ depth, per-module power & Phase View
   subAttackMs = 18,   // 0.5..120 ms (default 4.0 ms)
   harmAttackMs = 19,  // 0.5..80 ms (default 2.5 ms)
-  showPhase = 20,     // bool: KDR/EQ-style wrapped phase view (default true)
+  showPhase = 20,     // bool: KDR/EQ-style color-gradient phase view (default true)
   subEnabled = 21,    // bool: RESONATOR module power on/off (default true)
   harmEnabled = 22,   // bool: HARMONIZER module power on/off (default true)
+  subDyn = 23,        // -100..+100% (Dynamic EQ: + expand on hits, - duck/compress)
+  harmDyn = 24,       // -100..+100% (Dynamic EQ: + expand on hits, - duck/compress)
+
+  // Bass Saturator tab (`⏻ SATURATOR`)
+  satEnabled = 25,    // bool: SATURATOR module power on/off (default false on init, on in hot presets)
+  satMode = 26,       // Tape / Tube / Soft / Fold
+  satDrive = 27,      // 0..100%
+  satBias = 28,       // -100..+100% (asymmetric even harmonics)
+  satTone = 29,       // -100..+100% (dark warmth <-> bright bite)
+  satDyn = 30,        // -100..+100% (dynamic saturation depth)
+  satMix = 31,        // 0..100%
+  satTrimDb = 32,     // -12..+12 dB
 
   // Persisted factory preset index (non-automatable, kept at end for compatibility)
-  presetIndex = 23,
+  presetIndex = 33,
 }
 
-enum int TOTAL_BASSY_PARAMS = 24;
+enum int TOTAL_BASSY_PARAMS = 34;
 
 /// Build all Dplug parameters for kdr-bassy (@nogc nothrow).
 Parameter[] buildBassyParameters() nothrow @nogc {
@@ -179,6 +206,27 @@ Parameter[] buildBassyParameters() nothrow @nogc {
     BassyParam.subEnabled, "Resonator On", true);
   params[BassyParam.harmEnabled] = mallocNew!BoolParameter(
     BassyParam.harmEnabled, "Harmonizer On", true);
+  params[BassyParam.subDyn] = mallocNew!LinearFloatParameter(
+    BassyParam.subDyn, "Sub Dynamic", "%", -100.0f, 100.0f, 0.0f);
+  params[BassyParam.harmDyn] = mallocNew!LinearFloatParameter(
+    BassyParam.harmDyn, "Harmonic Dynamic", "%", -100.0f, 100.0f, 0.0f);
+
+  params[BassyParam.satEnabled] = mallocNew!BoolParameter(
+    BassyParam.satEnabled, "Saturator On", true);
+  params[BassyParam.satMode] = mallocNew!EnumParameter(
+    BassyParam.satMode, "Saturator Mode", satModeNames, SatMode.tape);
+  params[BassyParam.satDrive] = mallocNew!LinearFloatParameter(
+    BassyParam.satDrive, "Saturator Drive", "%", 0.0f, 100.0f, 28.0f);
+  params[BassyParam.satBias] = mallocNew!LinearFloatParameter(
+    BassyParam.satBias, "Saturator Bias", "%", -100.0f, 100.0f, 15.0f);
+  params[BassyParam.satTone] = mallocNew!LinearFloatParameter(
+    BassyParam.satTone, "Saturator Tone", "%", -100.0f, 100.0f, 0.0f);
+  params[BassyParam.satDyn] = mallocNew!LinearFloatParameter(
+    BassyParam.satDyn, "Saturator Dynamic", "%", -100.0f, 100.0f, 25.0f);
+  params[BassyParam.satMix] = mallocNew!LinearFloatParameter(
+    BassyParam.satMix, "Saturator Mix", "%", 0.0f, 100.0f, 45.0f);
+  params[BassyParam.satTrimDb] = mallocNew!LinearFloatParameter(
+    BassyParam.satTrimDb, "Saturator Trim", "dB", -12.0f, 12.0f, 0.0f);
 
   params[BassyParam.presetIndex] = mallocNew!IntegerParameter(
     BassyParam.presetIndex, "Preset", "", 0, NUM_BASSY_PRESETS - 1, 0).nonAutomatable();
