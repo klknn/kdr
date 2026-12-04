@@ -1,0 +1,210 @@
+/**
+ * kdr-bassy parameter definitions, enums, and @nogc formatting helpers.
+ *
+ * Psychoacoustic Bass Enhancer & Resonant Sub-Bass Generator:
+ * - Upper Harmonics (Waves RBass / MaxxBass style missing-fundamental generator)
+ * - Lower Resonant Sub-Bass (phase-locked sub-octave + high-Q sub resonator)
+ *
+ * Copyright: kdr 2026.
+ * License: Boost License 1.0.
+ */
+module kdr.bassy.params;
+
+import core.stdc.stdio : snprintf;
+import std.math : log2, exp2, fabs, round;
+
+import dplug.core.nogc : mallocNew;
+import dplug.core.vec : makeVec, Vec;
+import dplug.client.params : BoolParameter, EnumParameter, IntegerParameter,
+  LinearFloatParameter, LogFloatParameter, Parameter;
+
+// =============================================================================
+// Constants & Limits
+// =============================================================================
+
+enum float MIN_XOVER_HZ = 28.0f;
+enum float MAX_XOVER_HZ = 250.0f;
+enum float MIN_SUB_HZ   = 24.0f;
+enum float MAX_SUB_HZ   = 110.0f;
+enum int   NUM_BASSY_PRESETS = 8;
+
+// =============================================================================
+// Enums & Labels
+// =============================================================================
+
+/// Upper harmonic waveshaping character.
+enum HarmonicMode : int {
+  warm = 0,   // RBass-style 2nd + soft 3rd (silky, warm lift)
+  punch = 1,  // MaxxBass-style 2nd+3rd+4th tight asymmetric saturation
+  grit = 2,   // Aggressive odd+even harmonic fold (808 / neurobass)
+  tube = 3,   // Smooth vintage triode warmth
+}
+
+static immutable string[] harmonicModeNames = [
+  "Warm",
+  "Punch",
+  "Grit",
+  "Tube",
+];
+
+/// Audition / Solo monitoring mode (classic RBass / MaxxBass workflow).
+enum MonitorMode : int {
+  full = 0,
+  harmOnly = 1,
+  subOnly = 2,
+}
+
+static immutable string[] monitorModeNames = [
+  "FULL",
+  "HARM",
+  "SUB",
+];
+
+/// Sub-sonic safety high-pass filter cutoff.
+enum SubHpfMode : int {
+  off = 0,
+  hz20 = 1,
+  hz25 = 2,
+  hz30 = 3,
+  hz35 = 4,
+}
+
+static immutable string[] subHpfModeNames = [
+  "OFF",
+  "20 Hz",
+  "25 Hz",
+  "30 Hz",
+  "35 Hz",
+];
+
+static immutable float[5] subHpfCutoffs = [
+  0.0f, 20.0f, 25.0f, 30.0f, 35.0f,
+];
+
+// =============================================================================
+// Parameter Layout
+// =============================================================================
+
+enum BassyParam : int {
+  // Upper Harmonics (RBass / MaxxBass)
+  xoverFreq = 0,      // 28..250 Hz (default 68 Hz)
+  harmIntensity = 1,  // 0..100% (default 42%)
+  harmDecay = 2,      // 0..100% (controls upper harmonic bandwidth/tilt, default 55%)
+  harmPunch = 3,      // 0..100% (envelope transient emphasis, default 35%)
+  harmMode = 4,       // Warm / Punch / Grit / Tube
+  origBassDb = 5,     // -24..+6 dB (0 dB = RBass additive; -24 dB = MaxxBass replace)
+
+  // Lower Resonant Sub-Bass
+  subFreq = 6,        // 24..110 Hz (default 45 Hz)
+  subReso = 7,        // 0..95% (high-Q resonant sub peak, default 52%)
+  subAmount = 8,      // 0..100% (default 38%)
+  subDecayMs = 9,     // 15..600 ms (sub envelope release / boom tail, default 140 ms)
+  subOctBlend = 10,   // 0..100% (0% = pure resonant filter, 100% = full sub-octave synth, default 55%)
+  subHpf = 11,        // OFF / 20 / 25 / 30 / 35 Hz (default 25 Hz)
+
+  // Global / Output
+  monoLow = 12,       // bool: mono-center sub & bass below crossover (default true)
+  softClip = 13,      // bool: musical output soft-clipper (default true)
+  monitorMode = 14,   // FULL / HARM / SUB
+  mix = 15,           // 0..100% (default 100%)
+  outputGainDb = 16,  // -24..+12 dB (default 0 dB)
+  bypass = 17,        // bool
+
+  // Persisted factory preset index (non-automatable, kept at end for compatibility)
+  presetIndex = 18,
+}
+
+enum int TOTAL_BASSY_PARAMS = 19;
+
+/// Build all Dplug parameters for kdr-bassy (@nogc nothrow).
+Parameter[] buildBassyParameters() nothrow @nogc {
+  Vec!Parameter params = makeVec!Parameter(TOTAL_BASSY_PARAMS);
+
+  // Upper Harmonics
+  params[BassyParam.xoverFreq] = mallocNew!LogFloatParameter(
+    BassyParam.xoverFreq, "Harmonic Freq", "Hz", MIN_XOVER_HZ, MAX_XOVER_HZ, 68.0f);
+  params[BassyParam.harmIntensity] = mallocNew!LinearFloatParameter(
+    BassyParam.harmIntensity, "Harmonic Intensity", "%", 0.0f, 100.0f, 42.0f);
+  params[BassyParam.harmDecay] = mallocNew!LinearFloatParameter(
+    BassyParam.harmDecay, "Harmonic Decay", "%", 0.0f, 100.0f, 55.0f);
+  params[BassyParam.harmPunch] = mallocNew!LinearFloatParameter(
+    BassyParam.harmPunch, "Harmonic Punch", "%", 0.0f, 100.0f, 35.0f);
+  params[BassyParam.harmMode] = mallocNew!EnumParameter(
+    BassyParam.harmMode, "Harmonic Mode", harmonicModeNames, HarmonicMode.warm);
+  params[BassyParam.origBassDb] = mallocNew!LinearFloatParameter(
+    BassyParam.origBassDb, "Original Bass", "dB", -24.0f, 6.0f, 0.0f);
+
+  // Lower Resonant Sub-Bass
+  params[BassyParam.subFreq] = mallocNew!LogFloatParameter(
+    BassyParam.subFreq, "Sub Freq", "Hz", MIN_SUB_HZ, MAX_SUB_HZ, 45.0f);
+  params[BassyParam.subReso] = mallocNew!LinearFloatParameter(
+    BassyParam.subReso, "Sub Resonance", "%", 0.0f, 95.0f, 52.0f);
+  params[BassyParam.subAmount] = mallocNew!LinearFloatParameter(
+    BassyParam.subAmount, "Sub Amount", "%", 0.0f, 100.0f, 38.0f);
+  params[BassyParam.subDecayMs] = mallocNew!LogFloatParameter(
+    BassyParam.subDecayMs, "Sub Decay", "ms", 15.0f, 600.0f, 140.0f);
+  params[BassyParam.subOctBlend] = mallocNew!LinearFloatParameter(
+    BassyParam.subOctBlend, "Sub Octave Blend", "%", 0.0f, 100.0f, 55.0f);
+  params[BassyParam.subHpf] = mallocNew!EnumParameter(
+    BassyParam.subHpf, "Sub HPF", subHpfModeNames, SubHpfMode.hz25);
+
+  // Global / Output
+  params[BassyParam.monoLow] = mallocNew!BoolParameter(
+    BassyParam.monoLow, "Mono Low", true);
+  params[BassyParam.softClip] = mallocNew!BoolParameter(
+    BassyParam.softClip, "Soft Clip", true);
+  params[BassyParam.monitorMode] = mallocNew!EnumParameter(
+    BassyParam.monitorMode, "Monitor", monitorModeNames, MonitorMode.full);
+  params[BassyParam.mix] = mallocNew!LinearFloatParameter(
+    BassyParam.mix, "Mix", "%", 0.0f, 100.0f, 100.0f);
+  params[BassyParam.outputGainDb] = mallocNew!LinearFloatParameter(
+    BassyParam.outputGainDb, "Output Gain", "dB", -24.0f, 12.0f, 0.0f);
+  params[BassyParam.bypass] = mallocNew!BoolParameter(
+    BassyParam.bypass, "Bypass", false);
+
+  params[BassyParam.presetIndex] = mallocNew!IntegerParameter(
+    BassyParam.presetIndex, "Preset", "", 0, NUM_BASSY_PRESETS - 1, 0).nonAutomatable();
+
+  return params.releaseData();
+}
+
+// =============================================================================
+// Musical Note Helpers (@nogc nothrow)
+// =============================================================================
+
+static immutable string[12] NOTE_NAMES = [
+  "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+@nogc nothrow pure @safe
+float freqToMidi(float hz) {
+  if (hz < 1.0f) hz = 1.0f;
+  return 69.0f + 12.0f * log2(hz / 440.0f);
+}
+
+@nogc nothrow pure @safe
+float midiToFreq(float midi) {
+  return 440.0f * exp2((midi - 69.0f) / 12.0f);
+}
+
+@nogc nothrow
+const(char)[] formatNoteFromFreq(float hz, ref char[16] buf) {
+  const int midi = cast(int) round(freqToMidi(hz));
+  int pc = midi % 12;
+  if (pc < 0) pc += 12;
+  const int oct = (midi - pc) / 12 - 1;
+  const int n = snprintf(buf.ptr, buf.length, "%s%d", NOTE_NAMES[pc].ptr, oct);
+  return (n > 0) ? buf[0 .. n] : "A1";
+}
+
+unittest {
+  Parameter[] ps = buildBassyParameters();
+  assert(ps.length == TOTAL_BASSY_PARAMS);
+  assert(ps[BassyParam.xoverFreq].index == 0);
+  assert(ps[BassyParam.presetIndex].index == TOTAL_BASSY_PARAMS - 1);
+  assert(!ps[BassyParam.presetIndex].isAutomatable());
+
+  char[16] b;
+  assert(formatNoteFromFreq(55.0f, b) == "A1");
+  assert(fabs(midiToFreq(33.0f) - 55.0f) < 0.05f);
+}
