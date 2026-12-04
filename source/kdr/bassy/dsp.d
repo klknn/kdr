@@ -270,12 +270,14 @@ struct BassyEngine {
     const float outLin = pow(10.0f, clampF(cfg.outputGainDb, -24.0f, 12.0f) / 20.0f);
     const bool useHpf = (cfg.subHpf != SubHpfMode.off);
 
-    // Envelope coefficients
-    const float attFast = 1.0f - exp(-1.0f / (0.0025f * sr));
+    // Envelope coefficients (user-controllable Harm Attack & Sub Attack/Decay!)
+    const float harmAttSec = clampF(cfg.harmAttackMs * 0.001f, 0.0005f, 0.080f);
+    const float attFast = 1.0f - exp(-1.0f / (harmAttSec * sr));
     const float relFast = 1.0f - exp(-1.0f / (0.045f * sr));
     const float relSlow = 1.0f - exp(-1.0f / (0.160f * sr));
+    const float subAttSec = clampF(cfg.subAttackMs * 0.001f, 0.0005f, 0.120f);
     const float subRelSec = clampF(cfg.subDecayMs * 0.001f, 0.015f, 0.600f);
-    const float attSub = 1.0f - exp(-1.0f / (0.004f * sr));
+    const float attSub = 1.0f - exp(-1.0f / (subAttSec * sr));
     const float relSub = 1.0f - exp(-1.0f / (subRelSec * sr));
 
     // Minimum half-period guard for zero-crossing divider (prevents ultrasonic chatter)
@@ -321,7 +323,7 @@ struct BassyEngine {
 
       // 2. UPPER HARMONICS GENERATOR (RBass / MaxxBass psychoacoustic upper overtones)
       float harmSig = 0.0f;
-      if (harmAmt > 0.001f) {
+      if (cfg.harmEnabled && harmAmt > 0.001f) {
         // Drive scales smoothly with intensity
         const float drive = 1.4f + harmAmt * 4.2f;
         const float x = lowMono * drive;
@@ -354,17 +356,20 @@ struct BassyEngine {
         float hBand = harmHp2.process(harmHp1.process(dcOut));
         hBand = harmLp2.process(harmLp1.process(hBand));
 
-        // Transient punch boost (emphasizes attack of kicks/bass notes)
+        // Transient punch boost & smooth onset shaping controlled by harmAttackMs
         float trans = envLowFast - envLowSlow;
         if (trans < 0.0f) trans = 0.0f;
         const float punchMul = 1.0f + harmPunch * clampF(trans * 6.5f, 0.0f, 1.8f);
+        const float onsetGate = (cfg.harmAttackMs > 3.0f)
+          ? clampF(envLowFast / (absLow + 1e-4f), 0.15f, 1.0f)
+          : 1.0f;
 
-        harmSig = hBand * harmAmt * 1.35f * punchMul;
+        harmSig = hBand * harmAmt * 1.35f * punchMul * onsetGate;
       }
 
       // 3. LOWER RESONANT SUB-BASS GENERATOR (Sub-Octave + High-Q Sub Resonator)
       float subSig = 0.0f;
-      if (subAmt > 0.001f) {
+      if (cfg.subEnabled && subAmt > 0.001f) {
         // 3a. Fundamental detector + zero-crossing flip-flop sub-octave divider (f / 2)
         const float det = subDetLp.process(lowMono);
         if (subHoldSamples > 0) --subHoldSamples;
@@ -481,6 +486,42 @@ struct BassyEngine {
     const float lpMag = 1.0f / (1.0f + rl * rl);
     const float amt = clampF(harmIntPct * 0.01f, 0.0f, 1.0f);
     return hpMag * lpMag * amt * 13.5f;
+  }
+
+  /// Analytic wrapped phase shift in degrees [-180..+180] for KDR/EQ-style Phase View!
+  /// Models LR4 crossover all-pass phase + Sub Resonator phase + Sub-sonic HPF phase.
+  static float evalPhaseDeg(float hz, ref const BassyConfig cfg) pure @nogc nothrow @safe {
+    import std.math : atan2;
+    float rad = 0.0f;
+
+    // 1. LR4 crossover all-pass phase shift: -2 * atan2(sqrt(2)*r, 1 - r^2)
+    const float rx = hz / (cfg.xoverFreq > 10.0f ? cfg.xoverFreq : 10.0f);
+    rad += -2.0f * atan2(1.41421356f * rx, 1.0f - rx * rx);
+
+    // 2. High-Q Sub Resonator phase shift (weighted by subAmount)
+    const float subAmt = cfg.subEnabled ? clampF(cfg.subAmount * 0.01f, 0.0f, 1.0f) : 0.0f;
+    if (subAmt > 0.01f) {
+      const float rs = hz / (cfg.subFreq > 10.0f ? cfg.subFreq : 10.0f);
+      const float rN = clampF(cfg.subReso * 0.01f, 0.0f, 0.95f);
+      const float q = 1.1f + rN * rN * 9.5f;
+      const float bpPhase = (cast(float) PI * 0.5f) - atan2(rs / q, 1.0f - rs * rs);
+      // Smoothly weight phase rotation by proximity to subFreq and subAmount
+      const float prox = 1.0f / (1.0f + (rs - 1.0f) * (rs - 1.0f) * 2.5f);
+      rad += bpPhase * subAmt * prox;
+    }
+
+    // 3. Sub-sonic 2nd-order Butterworth HPF phase shift
+    const int hpfIdx = clampI(cast(int) cfg.subHpf, 0, 4);
+    const float hpfHz = subHpfCutoffs[hpfIdx];
+    if (hpfHz > 1.0f) {
+      const float rh = hz / hpfHz;
+      rad += cast(float) PI - atan2(1.41421356f * rh, 1.0f - rh * rh);
+    }
+
+    float deg = rad * (180.0f / cast(float) PI);
+    while (deg >  180.0f) deg -= 360.0f;
+    while (deg < -180.0f) deg += 360.0f;
+    return deg;
   }
 
   private static float softClipSample(float x) pure @nogc nothrow @safe {

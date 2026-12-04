@@ -120,6 +120,11 @@ public:
     cachedCfg.mix           = readFloat(ps[BassyParam.mix]);
     cachedCfg.outputGainDb  = readFloat(ps[BassyParam.outputGainDb]);
     cachedCfg.bypass        = readBool(ps[BassyParam.bypass]);
+    cachedCfg.subAttackMs   = readFloat(ps[BassyParam.subAttackMs]);
+    cachedCfg.harmAttackMs  = readFloat(ps[BassyParam.harmAttackMs]);
+    cachedCfg.showPhase     = readBool(ps[BassyParam.showPhase]);
+    cachedCfg.subEnabled    = readBool(ps[BassyParam.subEnabled]);
+    cachedCfg.harmEnabled   = readBool(ps[BassyParam.harmEnabled]);
     currentPresetIdx        = readInt(ps[BassyParam.presetIndex]);
   }
 
@@ -153,6 +158,10 @@ public:
     writeFloat(ps[BassyParam.mix], cfg.mix);
     writeFloat(ps[BassyParam.outputGainDb], cfg.outputGainDb);
     writeBool(ps[BassyParam.bypass], cfg.bypass);
+    writeFloat(ps[BassyParam.subAttackMs], cfg.subAttackMs);
+    writeFloat(ps[BassyParam.harmAttackMs], cfg.harmAttackMs);
+    writeBool(ps[BassyParam.subEnabled], cfg.subEnabled);
+    writeBool(ps[BassyParam.harmEnabled], cfg.harmEnabled);
     writeInt(ps[BassyParam.presetIndex], presetIdx);
 
     syncConfigFromParams();

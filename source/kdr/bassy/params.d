@@ -110,11 +110,18 @@ enum BassyParam : int {
   outputGainDb = 16,  // -24..+12 dB (default 0 dB)
   bypass = 17,        // bool
 
+  // Attack shaping, per-module power & Phase View
+  subAttackMs = 18,   // 0.5..120 ms (default 4.0 ms)
+  harmAttackMs = 19,  // 0.5..80 ms (default 2.5 ms)
+  showPhase = 20,     // bool: KDR/EQ-style wrapped phase view (default true)
+  subEnabled = 21,    // bool: RESONATOR module power on/off (default true)
+  harmEnabled = 22,   // bool: HARMONIZER module power on/off (default true)
+
   // Persisted factory preset index (non-automatable, kept at end for compatibility)
-  presetIndex = 18,
+  presetIndex = 23,
 }
 
-enum int TOTAL_BASSY_PARAMS = 19;
+enum int TOTAL_BASSY_PARAMS = 24;
 
 /// Build all Dplug parameters for kdr-bassy (@nogc nothrow).
 Parameter[] buildBassyParameters() nothrow @nogc {
@@ -161,6 +168,17 @@ Parameter[] buildBassyParameters() nothrow @nogc {
     BassyParam.outputGainDb, "Output Gain", "dB", -24.0f, 12.0f, 0.0f);
   params[BassyParam.bypass] = mallocNew!BoolParameter(
     BassyParam.bypass, "Bypass", false);
+
+  params[BassyParam.subAttackMs] = mallocNew!LogFloatParameter(
+    BassyParam.subAttackMs, "Sub Attack", "ms", 0.5f, 120.0f, 4.0f);
+  params[BassyParam.harmAttackMs] = mallocNew!LogFloatParameter(
+    BassyParam.harmAttackMs, "Harmonic Attack", "ms", 0.5f, 80.0f, 2.5f);
+  params[BassyParam.showPhase] = mallocNew!BoolParameter(
+    BassyParam.showPhase, "Phase View", true).nonAutomatable();
+  params[BassyParam.subEnabled] = mallocNew!BoolParameter(
+    BassyParam.subEnabled, "Resonator On", true);
+  params[BassyParam.harmEnabled] = mallocNew!BoolParameter(
+    BassyParam.harmEnabled, "Harmonizer On", true);
 
   params[BassyParam.presetIndex] = mallocNew!IntegerParameter(
     BassyParam.presetIndex, "Preset", "", 0, NUM_BASSY_PRESETS - 1, 0).nonAutomatable();

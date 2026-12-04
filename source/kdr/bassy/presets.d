@@ -13,6 +13,7 @@ struct BassyConfig {
   float xoverFreq = 68.0f;
   float harmIntensity = 42.0f;
   float harmDecay = 55.0f;
+  float harmAttackMs = 2.5f;
   float harmPunch = 35.0f;
   HarmonicMode harmMode = HarmonicMode.warm;
   float origBassDb = 0.0f;
@@ -20,12 +21,16 @@ struct BassyConfig {
   float subFreq = 45.0f;
   float subReso = 52.0f;
   float subAmount = 38.0f;
+  float subAttackMs = 4.0f;
   float subDecayMs = 140.0f;
   float subOctBlend = 55.0f;
   SubHpfMode subHpf = SubHpfMode.hz25;
 
   bool monoLow = true;
   bool softClip = true;
+  bool showPhase = true;
+  bool subEnabled = true;
+  bool harmEnabled = true;
   MonitorMode monitorMode = MonitorMode.full;
   float mix = 100.0f;
   float outputGainDb = 0.0f;
@@ -55,25 +60,25 @@ void loadBassyPreset(int idx, ref BassyConfig cfg) {
       break;
 
     case 1: // MaxxBass Club Cut (attenuates muddy orig sub, replaces with punchy upper harmonics)
-      cfg.xoverFreq = 82.0f; cfg.harmIntensity = 68.0f; cfg.harmDecay = 64.0f;
+      cfg.xoverFreq = 82.0f; cfg.harmIntensity = 68.0f; cfg.harmDecay = 64.0f; cfg.harmAttackMs = 1.5f;
       cfg.harmPunch = 60.0f; cfg.harmMode = HarmonicMode.punch; cfg.origBassDb = -7.5f;
-      cfg.subFreq = 50.0f; cfg.subReso = 38.0f; cfg.subAmount = 24.0f;
+      cfg.subFreq = 50.0f; cfg.subReso = 38.0f; cfg.subAmount = 24.0f; cfg.subAttackMs = 6.0f;
       cfg.subDecayMs = 95.0f; cfg.subOctBlend = 35.0f; cfg.subHpf = SubHpfMode.hz30;
       break;
 
     case 2: // 808 Resonant Sub (high-Q booming sub underneath!)
-      cfg.xoverFreq = 62.0f; cfg.harmIntensity = 36.0f; cfg.harmDecay = 42.0f;
+      cfg.xoverFreq = 62.0f; cfg.harmIntensity = 36.0f; cfg.harmDecay = 42.0f; cfg.harmAttackMs = 3.0f;
       cfg.harmPunch = 25.0f; cfg.harmMode = HarmonicMode.tube; cfg.origBassDb = -1.5f;
       cfg.subFreq = 41.2f; // E1
-      cfg.subReso = 84.0f; cfg.subAmount = 74.0f;
+      cfg.subReso = 84.0f; cfg.subAmount = 74.0f; cfg.subAttackMs = 3.5f;
       cfg.subDecayMs = 340.0f; cfg.subOctBlend = 68.0f; cfg.subHpf = SubHpfMode.hz25;
       break;
 
     case 3: // Kick Chest & Boom
-      cfg.xoverFreq = 95.0f; cfg.harmIntensity = 54.0f; cfg.harmDecay = 50.0f;
+      cfg.xoverFreq = 95.0f; cfg.harmIntensity = 54.0f; cfg.harmDecay = 50.0f; cfg.harmAttackMs = 1.2f;
       cfg.harmPunch = 78.0f; cfg.harmMode = HarmonicMode.punch; cfg.origBassDb = 0.5f;
       cfg.subFreq = 49.0f; // G1
-      cfg.subReso = 76.0f; cfg.subAmount = 62.0f;
+      cfg.subReso = 76.0f; cfg.subAmount = 62.0f; cfg.subAttackMs = 14.0f;
       cfg.subDecayMs = 180.0f; cfg.subOctBlend = 50.0f; cfg.subHpf = SubHpfMode.hz25;
       break;
 
