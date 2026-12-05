@@ -1,6 +1,6 @@
 /**
- * Curated factory presets for kdr-stereo combining Waves S1 stereo imaging,
- * Waves PS22 mono-compatible pseudo-stereo, dedicated Haas widener, and Bass Mono focus.
+ * Curated factory presets for kdr-stereo combining stereo imaging,
+ * mono-compatible spectral spreading, dedicated Haas widening, and Bass Mono focus.
  *
  * Copyright: kdr 2026.
  * License: Boost License 1.0.
@@ -48,10 +48,10 @@ struct StereoConfig {
 }
 
 static immutable string[NUM_STEREO_PRESETS] stereoPresetNames = [
-  "S1 + PS22 Wide",
-  "PS22 Mono-to-Stereo",
+  "Wide Stereo Stage",
+  "Mono-to-Stereo",
   "Haas Guitar Double",
-  "S1 Master Polish",
+  "Master Polish",
   "Vocal Air Spread",
   "Tight Club Bass",
   "Blumlein Shuffler",
@@ -62,14 +62,14 @@ static immutable string[NUM_STEREO_PRESETS] stereoPresetNames = [
 void loadStereoPreset(int idx, ref StereoConfig cfg) {
   cfg = StereoConfig.init;
   switch (idx) {
-    case 0: // S1 + PS22 Wide (showcase)
+    case 0: // Wide Stereo Stage (showcase)
       cfg.imagerEnabled = true; cfg.widthPct = 132.0f; cfg.shufflerAmt = 28.0f; cfg.shufflerHz = 360.0f;
       cfg.spreadEnabled = true; cfg.spreadAmt = 52.0f; cfg.spreadLowHz = 240.0f; cfg.spreadHighHz = 9200.0f; cfg.spreadBands = 10;
       cfg.haasEnabled = false; cfg.haasMs = 11.0f; cfg.haasMix = 65.0f;
       cfg.focusEnabled = true; cfg.monoFreqHz = 110.0f; cfg.monoAmount = 100.0f;
       break;
 
-    case 1: // PS22 Mono-to-Stereo (100% mono-compatible pseudo-stereo!)
+    case 1: // Mono-to-Stereo (100% mono-compatible pseudo-stereo!)
       cfg.imagerEnabled = true; cfg.widthPct = 115.0f; cfg.shufflerAmt = 0.0f;
       cfg.spreadEnabled = true; cfg.spreadAmt = 84.0f; cfg.spreadLowHz = 160.0f; cfg.spreadHighHz = 11000.0f; cfg.spreadBands = 12;
       cfg.haasEnabled = false;
@@ -83,7 +83,7 @@ void loadStereoPreset(int idx, ref StereoConfig cfg) {
       cfg.focusEnabled = true; cfg.monoFreqHz = 120.0f; cfg.monoAmount = 90.0f;
       break;
 
-    case 3: // S1 Master Polish
+    case 3: // Master Polish
       cfg.imagerEnabled = true; cfg.widthPct = 116.0f; cfg.shufflerAmt = 18.0f; cfg.shufflerHz = 450.0f;
       cfg.spreadEnabled = false; cfg.spreadAmt = 0.0f;
       cfg.haasEnabled = false;

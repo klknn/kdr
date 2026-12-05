@@ -1,7 +1,7 @@
 /**
  * StereoClient: Dplug audio effect client for kdr-stereo.
  *
- * Bridges host parameters, StereoEngine (Waves S1 + PS22 + Haas + Focus),
+ * Bridges host parameters, StereoEngine (Imager + Spreader + Haas + Focus),
  * persisted factory presets, and StereoGUI.
  *
  * Copyright: kdr 2026.
@@ -49,7 +49,7 @@ public:
 
   override LegalIO[] buildLegalIO() {
     auto io = makeVec!LegalIO();
-    io.pushBack(LegalIO(1, 2)); // Mono-to-Stereo (Waves PS22 / Haas signature!)
+    io.pushBack(LegalIO(1, 2)); // Mono-to-Stereo (Spectral Spreader / Haas!)
     io.pushBack(LegalIO(2, 2)); // Stereo-to-Stereo
     return io.releaseData();
   }

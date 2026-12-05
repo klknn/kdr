@@ -1,9 +1,9 @@
 /**
  * kdr-stereo parameter definitions & enums.
  *
- * Unified Stereo Imager & Mono-Compatible Pseudo-Stereo Maker:
- * - IMAGER (Waves S1 style): Width, Asymmetry, Rotation, Blumlein Shuffler, L/R Swap & Phase
- * - SPREADER (Waves PS22 style): Mono-compatible complementary frequency-alternating stereoizer
+ * Unified Stereo Imager & Mono-Compatible Pseudo-Stereo Suite:
+ * - IMAGER: Width, Asymmetry, Rotation, Blumlein Shuffler, L/R Swap & Phase
+ * - SPREADER: Mono-compatible complementary frequency-alternating stereoizer
  * - HAAS: Precedence micro-delay with wet mix, low/high tone shaping, and subtle anti-comb LFO mod
  * - FOCUS: LR4 Bass Mono Maker + L/R Balance + Mid/Side Trim
  *
@@ -33,18 +33,18 @@ static immutable string[] stereoMonitorNames = [
 ];
 
 enum StereoParam : int {
-  // 1. IMAGER (Waves S1)
+  // 1. IMAGER
   imagerEnabled = 0,   // bool
   widthPct = 1,        // 0..300% (100% = neutral)
-  asymDeg = 2,         // -45..+45 deg (S1 phantom center shift)
-  rotDeg = 3,          // -45..+45 deg (S1 orthogonal stereo rotation)
-  shufflerAmt = 4,     // 0..100% (S1 Blumlein frequency-dependent bass width)
+  asymDeg = 2,         // -45..+45 deg (phantom center shift)
+  rotDeg = 3,          // -45..+45 deg (orthogonal stereo rotation)
+  shufflerAmt = 4,     // 0..100% (Blumlein frequency-dependent bass width)
   shufflerHz = 5,      // 120..1200 Hz (Shuffler shelf crossover)
   swapLR = 6,          // bool
   invL = 7,            // bool
   invR = 8,            // bool
 
-  // 2. SPREADER (Waves PS22 mono-compatible frequency-split pseudo-stereo)
+  // 2. SPREADER (mono-compatible frequency-split pseudo-stereo)
   spreadEnabled = 9,   // bool
   spreadAmt = 10,      // 0..100%
   spreadLowHz = 11,    // 80..1000 Hz
@@ -83,7 +83,7 @@ enum int TOTAL_STEREO_PARAMS = 32;
 Parameter[] buildStereoParameters() nothrow @nogc {
   Vec!Parameter params = makeVec!Parameter(TOTAL_STEREO_PARAMS);
 
-  // IMAGER (S1)
+  // IMAGER
   params[StereoParam.imagerEnabled] = mallocNew!BoolParameter(
     StereoParam.imagerEnabled, "Imager On", true);
   params[StereoParam.widthPct] = mallocNew!LinearFloatParameter(
@@ -103,11 +103,11 @@ Parameter[] buildStereoParameters() nothrow @nogc {
   params[StereoParam.invR] = mallocNew!BoolParameter(
     StereoParam.invR, "Invert R", false);
 
-  // SPREADER (PS22)
+  // SPREADER
   params[StereoParam.spreadEnabled] = mallocNew!BoolParameter(
     StereoParam.spreadEnabled, "Spreader On", true);
   params[StereoParam.spreadAmt] = mallocNew!LinearFloatParameter(
-    StereoParam.spreadAmt, "PS22 Spread", "%", 0.0f, 100.0f, 48.0f);
+    StereoParam.spreadAmt, "Spread", "%", 0.0f, 100.0f, 48.0f);
   params[StereoParam.spreadLowHz] = mallocNew!LogFloatParameter(
     StereoParam.spreadLowHz, "Spread Low", "Hz", 80.0f, 1000.0f, 220.0f);
   params[StereoParam.spreadHighHz] = mallocNew!LogFloatParameter(

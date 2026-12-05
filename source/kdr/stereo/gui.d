@@ -2,9 +2,9 @@
  * StereoGUI: Ultra-compact 560x295 KDR Obsidian + Satin-Matte UI for kdr-stereo.
  *
  * Features:
- * - Left: Luminous Polar Lissajous Vectorscope + S1 Soundstage Wedge + Correlation Meter (-1..+1)
- * - Right: Waves PS22 Alternating L/R Frequency Pan Map (20 Hz..20 kHz) + Bass Mono Zone
- * - Compact Single-Row Chrome-Tabbed Satin-Matte Deck (`⏻ IMAGER` | `⏻ SPREADER` | `⏻ FOCUS`)
+ * - Left: Luminous Polar Radar + 360° Lissajous Vectorscope + Soundstage Wedge + Correlation Meter (-1..+1)
+ * - Right: Alternating L/R Spectral Pan Map (20 Hz..20 kHz) + Bass Mono Zone
+ * - Compact Single-Row Chrome-Tabbed Satin-Matte Deck (`⏻ IMAGER` | `⏻ SPREADER` | `⏻ HAAS` | `⏻ FOCUS`)
  * - Per-tab power toggles with active color indicators + STEREO / MONO / SIDE auditioning
  *
  * Copyright: kdr 2026.
@@ -63,8 +63,8 @@ private enum RGBA colTextMuted  = RGBA(154, 152, 184, 255);
 private enum RGBA colTextDim    = RGBA(98, 98, 128, 255);
 private enum RGBA colLedOff     = RGBA(108, 108, 138, 145);
 
-private enum RGBA colCyan       = RGBA( 86, 214, 255, 255); // S1 IMAGER & Left-pan accent
-private enum RGBA colPurple     = RGBA(182, 136, 255, 255); // PS22 SPREADER accent
+private enum RGBA colCyan       = RGBA( 86, 214, 255, 255); // IMAGER & Left-pan accent
+private enum RGBA colPurple     = RGBA(182, 136, 255, 255); // SPREADER accent
 private enum RGBA colRose       = RGBA(255,  88, 126, 255); // FOCUS & Right-pan accent
 private enum RGBA colGold       = RGBA(255, 184,  92, 255); // Subtle highlight
 
@@ -212,7 +212,7 @@ package:
       drawBackdrop(canvas);
       drawTopDock(canvas, cropped, rect, scale);
       drawVectorscopePanel(canvas, cropped, rect, scale);
-      drawPs22PanMapPanel(canvas, cropped, rect, scale);
+      drawSpreadPanMapPanel(canvas, cropped, rect, scale);
       drawLowerDeck(canvas, cropped, rect, scale);
       drawStereoMeters(canvas, cropped, rect, scale);
       drawPopupMenu(canvas, cropped, rect, scale);
@@ -258,7 +258,7 @@ package:
 
     // Factory Preset Browser (`x = 140 .. 322`)
     const int pIdx = getIntParam(StereoParam.presetIndex, 0);
-    const string pName = (pIdx >= 0 && pIdx < NUM_STEREO_PRESETS) ? stereoPresetNames[pIdx] : "S1 + PS22 Wide";
+    const string pName = (pIdx >= 0 && pIdx < NUM_STEREO_PRESETS) ? stereoPresetNames[pIdx] : "Wide Stereo Stage";
     drawSoftWell(c, 140, py, 18, ph, 7.0f);
     drawTxt(cropped, dirty, scale, "<", 149, cy, 11.0f, colTextMuted, HorizontalAlignment.center);
     drawSoftWell(c, 160, py, 142, ph, 8.0f);
@@ -284,7 +284,7 @@ package:
 
     drawVLine(c, 498, 12, barH - 10, RGBA(200, 220, 255, 22));
 
-    // S1 Swap & Phase Invert pills (`SWAP`, `ØL`, `ØR`, x = 504 .. 678)
+    // Swap & Phase Invert pills (`SWAP`, `ØL`, `ØR`, x = 504 .. 678)
     drawLedToggle(c, cropped, dirty, scale, 504, py, 64, ph, "SWAP", getBoolParam(StereoParam.swapLR, false), colCyan);
     drawLedToggle(c, cropped, dirty, scale, 572, py, 50, ph, "ØL", getBoolParam(StereoParam.invL, false), colRose);
     drawLedToggle(c, cropped, dirty, scale, 626, py, 50, ph, "ØR", getBoolParam(StereoParam.invR, false), colRose);
@@ -307,7 +307,7 @@ package:
   }
 
   // ===========================================================================
-  // 3A. Left Hero: iZotope-Style Polar Radar + 360° Lissajous Curve + Correlation
+  // 3A. Left Hero: Polar Level Radar + 360° Lissajous Curve + Correlation
   // ===========================================================================
 
   private void drawVectorscopePanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
@@ -386,7 +386,7 @@ package:
       }
     } else {
       // -----------------------------------------------------------------------
-      // MODE 0 (`RADAR`) & MODE 2 (`BOTH`): iZotope Ozone Polar Level Radar
+      // MODE 0 (`RADAR`) & MODE 2 (`BOTH`): Polar Level Radar
       // -----------------------------------------------------------------------
       const float cy = STAGE_Y + 214.0f;
       const float R  = 138.0f;
@@ -413,7 +413,7 @@ package:
       drawTxt(cropped, dirty, scale, "M", cx, cy - R - 10.0f, 10.0f, colTextMuted, HorizontalAlignment.center);
       drawTxt(cropped, dirty, scale, "R", cx + d45 + 10.0f, cy - d45 - 8.0f, 10.0f, colRose, HorizontalAlignment.center);
 
-      // S1 Soundstage Wedge
+      // Soundstage Wedge
       const bool imgOn = getBoolParam(StereoParam.imagerEnabled, true);
       const float wNorm = imgOn ? clampF(getFloatParam(StereoParam.widthPct, 125.0f) * 0.01f, 0.0f, 3.0f) : 1.0f;
       const float rotDeg = imgOn ? getFloatParam(StereoParam.rotDeg, 0.0f) : 0.0f;
@@ -435,7 +435,7 @@ package:
       drawThickLine(c, cx, cy, cx + cos(aL) * R, cy + sin(aL) * R, 1.3f, RGBA(colCyan.r, colCyan.g, colCyan.b, 115));
       drawThickLine(c, cx, cy, cx + cos(aR) * R, cy + sin(aR) * R, 1.3f, RGBA(colRose.r, colRose.g, colRose.b, 115));
 
-      // iZotope Polar Level Radar Petals + Radial Beams + Decaying Peak-Hold Contour!
+      // Polar Level Radar Petals + Radial Beams + Decaying Peak-Hold Contour!
       if (_client !is null) {
         enum int NB = StereoEngine.RADAR_BINS;
 
@@ -462,7 +462,7 @@ package:
           drawThickLine(c, cx, cy, cx + cos(a) * rv, cy + sin(a) * rv, 2.2f, RGBA(beamCol.r, beamCol.g, beamCol.b, 135));
         }
 
-        // 3. Crisp decaying Peak-Hold Radar Outer Contour (signature iZotope Polar Level look!)
+        // 3. Crisp decaying Peak-Hold Radar Outer Contour
         float pkPrevX = cx, pkPrevY = cy;
         foreach (b; 0 .. NB) {
           const float frac = (cast(float) b + 0.5f) / cast(float) NB;
@@ -516,10 +516,10 @@ package:
   }
 
   // ===========================================================================
-  // 3B. Right Hero: Waves PS22 Alternating L/R Frequency Pan Map + Bass Mono Zone
+  // 3B. Right Hero: Alternating L/R Spectral Pan Map + Bass Mono Zone
   // ===========================================================================
 
-  private void drawPs22PanMapPanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+  private void drawSpreadPanMapPanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     drawGlassPanel(c, PAN_X, STAGE_Y, PAN_W, STAGE_H, RGBA(11, 13, 22, 198), RGBA(214, 206, 255, 36), 14.0f);
 
     const float gx0 = PAN_X + 18.0f, gx1 = PAN_X + PAN_W - 18.0f, gw = gx1 - gx0;
@@ -527,7 +527,7 @@ package:
     const float midY = (gy0 + gy1) * 0.5f;
 
     // Header title
-    drawTxt(cropped, dirty, scale, "PS22 STEREO PAN MAP  ·  L / R FREQUENCY DISTRIBUTION",
+    drawTxt(cropped, dirty, scale, "SPECTRAL PAN MAP  ·  L / R FREQUENCY DISTRIBUTION",
             gx0, STAGE_Y + 13.0f, 9.5f, colTextMuted, HorizontalAlignment.left);
 
     // Log frequency gridlines (50 Hz .. 10 kHz)
@@ -558,7 +558,7 @@ package:
       if (mn > 0) drawTxt(cropped, dirty, scale, mBuf[0 .. mn], monoX + 34.0f, gy0 + 10.0f, 9.0f, colRose, HorizontalAlignment.center);
     }
 
-    // PS22 Frequency Window `[spreadLowHz .. spreadHighHz]` + Alternating Complementary L/R Curve!
+    // Spreader Frequency Window `[spreadLowHz .. spreadHighHz]` + Alternating Complementary L/R Curve!
     StereoConfig cfg;
     if (_client !is null) cfg = _client.cachedCfg;
     const float loX = hzToPanX(cfg.spreadLowHz, gx0, gw);
@@ -573,7 +573,7 @@ package:
         const float frac = cast(float) i / cast(float)(N - 1);
         const float hz = PAN_MIN_HZ * pow(PAN_MAX_HZ / PAN_MIN_HZ, frac);
         const float px = gx0 + frac * gw;
-        float pan = StereoEngine.evalPs22PanCurve(hz, cfg);
+        float pan = StereoEngine.evalSpreadPanCurve(hz, cfg);
         // Attenuate pan inside Bass Mono zone so visual matches exact DSP output!
         if (focOn && hz < monoHz) pan *= (1.0f - monoAmt * 0.01f);
         const float py = midY - pan * (gh * 0.42f);
@@ -607,7 +607,7 @@ package:
     const bool sprOn  = getBoolParam(StereoParam.spreadEnabled, true);
     const bool haasOn = getBoolParam(StereoParam.haasEnabled, false);
     const bool focOn  = getBoolParam(StereoParam.focusEnabled, true);
-    static immutable string[4] tabNames = ["IMAGER (S1)", "SPREADER (PS22)", "HAAS", "FOCUS"];
+    static immutable string[4] tabNames = ["IMAGER", "SPREADER", "HAAS", "FOCUS"];
     static immutable RGBA[4] tabCols = [colCyan, colPurple, colGold, colRose];
     const bool[4] tabOn = [imgOn, sprOn, haasOn, focOn];
     const RGBA activeCol = tabCols[clampI(_activeTab, 0, 3)];
@@ -660,7 +660,7 @@ package:
                "SHUF FREQ", fmtHz(getFloatParam(StereoParam.shufflerHz, 380.0f), buf));
     } else if (_activeTab == 1) {
       drawDial(c, cropped, dirty, scale, x0 + d5[0], dialY, dR, getNormParam(StereoParam.spreadAmt), false, colPurple,
-               "PS22 SPREAD", fmtPct(getFloatParam(StereoParam.spreadAmt, 48.0f), buf));
+               "SPREAD", fmtPct(getFloatParam(StereoParam.spreadAmt, 48.0f), buf));
       drawDial(c, cropped, dirty, scale, x0 + d5[1], dialY, dR, getNormParam(StereoParam.spreadLowHz), false, colPurple,
                "LOW FREQ", fmtHz(getFloatParam(StereoParam.spreadLowHz, 220.0f), buf));
       drawDial(c, cropped, dirty, scale, x0 + d5[2], dialY, dR, getNormParam(StereoParam.spreadHighHz), false, colPurple,
@@ -1109,8 +1109,8 @@ private:
   UIWindowResizer _resizer;
 
   bool _presetMenuOpen = false;
-  int _activeTab = 0; // 0 = IMAGER (S1), 1 = SPREADER (PS22), 2 = HAAS, 3 = FOCUS
-  int _scopeMode = 2; // 0 = RADAR (iZotope Polar Level), 1 = LISSAJOUS (360° X-Y), 2 = BOTH
+  int _activeTab = 0; // 0 = IMAGER, 1 = SPREADER, 2 = HAAS, 3 = FOCUS
+  int _scopeMode = 2; // 0 = RADAR (Polar Level), 1 = LISSAJOUS (360° X-Y), 2 = BOTH
   int _dragParamIdx = -1;
   double _dragStartNorm = 0.0;
   float _dragStartY = 0.0f;
@@ -1135,7 +1135,7 @@ unittest {
 
   auto client = new StereoClient();
   client.reset(48000.0, 256, 2, 2);
-  client.applyFactoryPreset(0); // "S1 + PS22 Wide" showcase!
+  client.applyFactoryPreset(0); // "Wide Stereo Stage" showcase!
   auto gui = mallocNew!StereoGUI(client, client.params());
   scope(exit) destroyFree(gui);
 
@@ -1178,7 +1178,7 @@ unittest {
     }
     dumpPpm("stereo_both_imager.ppm");
 
-    // 2. Click `RADAR` pill (logical x=100, y=71 -> phys x=58, y=41) + `SPREADER (PS22)` tab (logical x=250, y=372 -> phys x=146, y=217)
+    // 2. Click `RADAR` pill (logical x=100, y=71 -> phys x=58, y=41) + `SPREADER` tab (logical x=250, y=372 -> phys x=146, y=217)
     gui.testClick(58, 41);
     gui.testClick(146, 217);
     gui.testDraw();

@@ -1,12 +1,12 @@
 /**
  * kdr-stereo DSP Engine:
- * - Waves S1 Stereo Imager (Width, Asymmetry, Rotation, Blumlein Shuffler, Swap/Phase)
- * - Waves PS22 Mono-Compatible Stereo Maker (complementary alternating-band Side synthesis:
+ * - Imager (Width, Asymmetry, Rotation, Blumlein Shuffler, Swap/Phase)
+ * - Spreader (Mono-compatible complementary alternating-band Side synthesis:
  *   mathematically 100% mono-compatible when L+R are summed!)
  * - Dedicated HAAS Stage (fractional precedence micro-delay, wet/dry mix, low/high tone shaping,
  *   and gentle anti-comb sinusoidal LFO modulation)
  * - Focus Stage (LR4 Bass Mono Maker + L/R Balance + Mid/Side Trim)
- * - Live iZotope-style Polar Level Radar (36 angular energy + peak-hold bins) + Lissajous buffer
+ * - Live Polar Level Radar (36 angular energy + peak-hold bins) + Lissajous buffer
  *
  * 100% @nogc nothrow real-time safe.
  *
@@ -107,17 +107,17 @@ struct StereoLR4 {
 struct StereoEngine {
   enum int SCOPE_LEN = 512;
   enum int RADAR_BINS = 36;      // 5° angular resolution across [-90° (-S) .. 0° (M) .. +90° (+S)]
-  enum int MAX_PS22_BANDS = 16;
+  enum int MAX_SPREAD_BANDS = 16;
   enum int HAAS_BUF_LEN = 8192;  // > 42ms even at 192 kHz
 
   double sampleRate = 48000.0;
 
-  // PS22 complementary alternating filter bank (applied to Mid -> injected into Side)
-  StereoBiquad[MAX_PS22_BANDS] ps22Bp;
+  // Complementary alternating filter bank (applied to Mid -> injected into Side)
+  StereoBiquad[MAX_SPREAD_BANDS] spreadBp;
   float lastSpreadLow = -1.0f, lastSpreadHigh = -1.0f;
   int lastSpreadBands = -1;
 
-  // S1 Blumlein Shuffler shelf on Side
+  // Blumlein Shuffler shelf on Side
   StereoBiquad shufflerShelf;
   float lastShufflerAmt = -1.0f, lastShufflerHz = -1.0f;
 
@@ -133,7 +133,7 @@ struct StereoEngine {
   StereoLR4 monoXoverL, monoXoverR;
   float lastMonoHz = -1.0f;
 
-  // Live Lissajous ring buffer + iZotope-style Polar Level Radar bins
+  // Live Lissajous ring buffer + Polar Level Radar bins
   float[SCOPE_LEN] vecRingL = 0.0f;
   float[SCOPE_LEN] vecRingR = 0.0f;
   int scopeWriteIdx = 0;
@@ -150,7 +150,7 @@ struct StereoEngine {
 
   void init(double sr) {
     sampleRate = (sr > 8000.0) ? sr : 48000.0;
-    foreach (k; 0 .. MAX_PS22_BANDS) ps22Bp[k].reset();
+    foreach (k; 0 .. MAX_SPREAD_BANDS) spreadBp[k].reset();
     shufflerShelf.reset();
     haasHpL.reset(); haasHpR.reset();
     haasLpL.reset(); haasLpR.reset();
@@ -175,7 +175,7 @@ struct StereoEngine {
 
   private void updateFilters(ref const StereoConfig cfg) {
     const float sr = cast(float) sampleRate;
-    const int nBands = clampI(cfg.spreadBands, 4, MAX_PS22_BANDS);
+    const int nBands = clampI(cfg.spreadBands, 4, MAX_SPREAD_BANDS);
     const float fLo = clampF(cfg.spreadLowHz, 60.0f, 1200.0f);
     const float fHi = clampF(cfg.spreadHighHz, fLo * 1.8f, sr * 0.42f);
 
@@ -186,7 +186,7 @@ struct StereoEngine {
       foreach (k; 0 .. nBands) {
         const float frac = (cast(float) k + 0.5f) / cast(float) nBands;
         const float fc = fLo * pow(fHi / fLo, frac);
-        ps22Bp[k].setBandPass(fc, q, sr);
+        spreadBp[k].setBandPass(fc, q, sr);
       }
       lastSpreadLow = fLo; lastSpreadHigh = fHi; lastSpreadBands = nBands;
     }
@@ -225,7 +225,7 @@ struct StereoEngine {
     updateFilters(cfg);
 
     const float sr = cast(float) sampleRate;
-    const int nBands = clampI(cfg.spreadBands, 4, MAX_PS22_BANDS);
+    const int nBands = clampI(cfg.spreadBands, 4, MAX_SPREAD_BANDS);
     const float spreadN = clampF(cfg.spreadAmt * 0.01f, 0.0f, 1.0f);
     const float tiltN   = clampF(cfg.spreadTilt * 0.01f, -1.0f, 1.0f);
     const float widthN  = clampF(cfg.widthPct * 0.01f, 0.0f, 3.0f);
@@ -273,23 +273,23 @@ struct StereoEngine {
       float xL = dryL;
       float xR = dryR;
 
-      // 1. SPREADER (Waves PS22 mono-compatible alternating-band Side synthesis!)
+      // 1. SPREADER (mono-compatible alternating-band Side synthesis!)
       if (cfg.spreadEnabled && spreadN > 0.001f) {
         const float midIn = 0.5f * (xL + xR);
         float altSide = 0.0f;
         foreach (k; 0 .. nBands) {
-          const float b = ps22Bp[k].process(midIn);
+          const float b = spreadBp[k].process(midIn);
           const float sign = ((k & 1) == 0) ? 1.0f : -1.0f;
           const float bandFrac = (cast(float) k / cast(float)(nBands - 1)) * 2.0f - 1.0f;
           const float tiltW = 1.0f + tiltN * bandFrac * 0.5f;
           altSide += b * sign * tiltW;
         }
-        const float ps22S = altSide * spreadN * 0.85f;
-        xL += ps22S;
-        xR -= ps22S;
+        const float sprSide = altSide * spreadN * 0.85f;
+        xL += sprSide;
+        xR -= sprSide;
       }
 
-      // 2. IMAGER (Waves S1: Swap/Phase + Rotation + Asymmetry + Width + Blumlein Shuffler)
+      // 2. IMAGER (Swap/Phase + Rotation + Asymmetry + Width + Blumlein Shuffler)
       if (cfg.imagerEnabled) {
         if (cfg.swapLR) { const float t = xL; xL = xR; xR = t; }
         if (cfg.invL) xL = -xL;
@@ -385,7 +385,7 @@ struct StereoEngine {
     const float wInst = (totE > 1e-6f) ? clampF(blkSideE / totE * 2.0f, 0.0f, 1.0f) : 0.0f;
     meterWidth = meterWidth * 0.80f + wInst * 0.20f;
 
-    // Update iZotope-style Polar Level Radar angular bins + decaying peak-hold contour
+    // Update Polar Level Radar angular bins + decaying peak-hold contour
     foreach (b; 0 .. RADAR_BINS) {
       const float v = clampF(blkRadar[b], 0.0f, 1.0f);
       radarBins[b] = (v > radarBins[b]) ? (radarBins[b] * 0.45f + v * 0.55f)
@@ -416,7 +416,7 @@ struct StereoEngine {
     const float ps = (yR - yL) * 0.7071f;
     const float mag = sqrt(pm * pm + ps * ps);
     if (mag > 0.004f) {
-      // Fold lower hemisphere into upper polar radar (standard iZotope Polar Level convention)
+      // Fold lower hemisphere into upper polar radar
       const float ang = atan2(ps, fabs(pm)); // [-PI/2 .. +PI/2]
       const float normA = (ang + 0.5f * PI_F) / PI_F; // [0 .. 1]
       const int bin = clampI(cast(int)(normA * cast(float) RADAR_BINS), 0, RADAR_BINS - 1);
@@ -431,8 +431,8 @@ struct StereoEngine {
     scopeWriteIdx = (wi + 1) & (SCOPE_LEN - 1);
   }
 
-  /// Analytic PS22 alternating L/R pan curve in [-1..+1] for GUI pan-map visualization!
-  static float evalPs22PanCurve(float hz, ref const StereoConfig cfg) pure @nogc nothrow @safe {
+  /// Analytic spectral spreader alternating L/R pan curve in [-1..+1] for GUI pan-map visualization!
+  static float evalSpreadPanCurve(float hz, ref const StereoConfig cfg) pure @nogc nothrow @safe {
     if (!cfg.spreadEnabled || cfg.spreadAmt <= 0.5f) return 0.0f;
     const float fLo = clampF(cfg.spreadLowHz, 60.0f, 1200.0f);
     const float fHi = clampF(cfg.spreadHighHz, fLo * 1.8f, 18000.0f);
@@ -440,7 +440,7 @@ struct StereoEngine {
     const float frac = (log2F(hz / fLo)) / (log2F(fHi / fLo));
     if (frac < -0.1f || frac > 1.1f) return 0.0f;
     const float env = (frac >= 0.0f && frac <= 1.0f) ? sin(frac * PI_F) : 0.0f;
-    const int nBands = clampI(cfg.spreadBands, 4, MAX_PS22_BANDS);
+    const int nBands = clampI(cfg.spreadBands, 4, MAX_SPREAD_BANDS);
     const float wave = sin(frac * cast(float) nBands * PI_F);
     return wave * (0.35f + 0.65f * env) * clampF(cfg.spreadAmt * 0.01f, 0.0f, 1.0f);
   }
@@ -463,7 +463,7 @@ struct StereoEngine {
 }
 
 // =============================================================================
-// DSP Unit Tests (PS22 Mono-Compatibility + S1 Width + Haas Delay + Polar Radar)
+// DSP Unit Tests (Spreader Mono-Compatibility + Width + Haas Delay + Polar Radar)
 // =============================================================================
 
 unittest {
@@ -482,7 +482,7 @@ unittest {
     inR[i] = s;
   }
 
-  // 1. PS22 Mono-to-Stereo: must create strong stereo difference AND sum to exact mono!
+  // 1. Mono-to-Stereo Spreader: must create strong stereo difference AND sum to exact mono!
   StereoConfig cfg;
   cfg.imagerEnabled = false;
   cfg.haasEnabled = false;
@@ -502,8 +502,8 @@ unittest {
     if (side > maxSide) maxSide = side;
     if (err > maxMonoErr) maxMonoErr = err;
   }
-  assert(maxSide > 0.05f, "PS22 Spreader must generate vivid stereo width from a mono source");
-  assert(maxMonoErr < 1e-5f, "PS22 Spreader must be mathematically 100% mono-compatible when summed L+R!");
+  assert(maxSide > 0.05f, "Spreader must generate vivid stereo width from a mono source");
+  assert(maxMonoErr < 1e-5f, "Spreader must be mathematically 100% mono-compatible when summed L+R!");
 
   // Polar Radar must populate non-zero angular bins
   float maxRadar = 0.0f;
@@ -528,7 +528,7 @@ unittest {
   assert(fabs(outR[10]) < 1e-5f, "Delayed R channel must be silent at t=10");
   assert(fabs(outR[490] - 1.0f) < 0.02f, "Delayed R channel must peak at t=10+480 (10 ms @ 48 kHz)");
 
-  // 3. S1 Width = 0% must collapse a hard-panned signal to pure mono
+  // 3. Width = 0% must collapse a hard-panned signal to pure mono
   eng.init(48000.0);
   foreach (i; 0 .. N) { inL[i] = 0.5f * sin(TWO_PI * 440.0f * cast(float) i / 48000.0f); inR[i] = 0.0f; }
   cfg.haasEnabled = false;
