@@ -68,7 +68,7 @@ jobs:
       run: |
         $PluginList = @(
           "synth2", "synth2p1", "khrm", "rezonizer", "hott",
-          "freeverb", "envtool", "epiano2", "stutter", "eq", "bassin", "stereo"
+          "freeverb", "envtool", "epiano2", "stutter", "eq", "bassin", "stereo", "fet1176"
         )
         if ("${{ matrix.os }}" -like 'windows*') {
           $Plugins = "-c VST2 -c VST3"
