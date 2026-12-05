@@ -36,6 +36,7 @@ import dplug.graphics : RGBA, L16, Font, ImageRef, cropImageRef, fillAll, toRef,
 import dplug.canvas : Canvas;
 import dplug.flatwidgets : UIWindowResizer, makeSizeConstraintsDiscrete;
 
+import ui = kdr.ui;
 import kdr.eq.params;
 import kdr.eq.dsp : EqBandConfig, EqGlobalConfig, SketchPoint;
 import kdr.eq.fft : SPECTRUM_POINTS;
@@ -1783,91 +1784,9 @@ public:
   // ===========================================================================
 
   private void drawOutputMeter(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Peak dB numeric readout cleanly anchored above the integrated meter bars
-    const float peakHold = (_meterHoldL > _meterHoldR) ? _meterHoldL : _meterHoldR;
-    const float peakDb = (peakHold > 1e-5f) ? (20.0f * log10(peakHold)) : -99.0f;
-    char[16] dbBuf;
-    const(char)[] dbTxt;
-    if (peakDb <= -60.0f) {
-      dbTxt = "-inf";
-    } else {
-      const int n = snprintf(dbBuf.ptr, dbBuf.length, "%+.1f", cast(double) peakDb);
-      dbTxt = (n > 0) ? dbBuf[0 .. n] : "-inf";
-    }
-    const RGBA dbCol = (peakDb > -0.3f) ? colRedAlert : ((peakDb > -60.0f) ? colTextBright : colTextDim);
-    drawTxtFit(cropped, dirty, scale, dbTxt, METER_X + METER_W * 0.5f, METER_Y + 8.0f, 32.0f, 10.0f,
-               dbCol, HorizontalAlignment.center);
-
-    // Seamless slim stereo gradient bars integrated directly over the full-bleed analyzer!
-    const float barTop = METER_Y + 20.0f;
-    const float barH = METER_H - 22.0f;
-    drawMeterBar(c, METER_X + 5.0f, barTop, 6.0f, barH, _meterDispL, _meterHoldL);
-    drawMeterBar(c, METER_X + 14.0f, barTop, 6.0f, barH, _meterDispR, _meterHoldR);
-  }
-
-  /// Smooth Blue -> Cyan -> Green -> Yellow -> Orange -> Red level meter gradient color!
-  private static RGBA meterGradientColor(float norm01) pure @nogc nothrow @safe {
-    // norm01: 0.0 (-60 dB) .. 1.0 (0 dB)
-    static immutable float[6] stops = [0.0f, 0.35f, 0.62f, 0.82f, 0.93f, 1.0f];
-    static immutable ubyte[3][6] cols = [
-      [ 46, 124, 255], // -60 dB: Deep Blue
-      [ 44, 212, 232], // -39 dB: Electric Cyan
-      [ 64, 226, 132], // -23 dB: Emerald Green
-      [255, 212,  64], // -11 dB: Luminous Yellow
-      [255, 138,  48], //  -4 dB: Warm Orange
-      [255,  56,  84], //   0 dB: Clip Red
-    ];
-    if (norm01 <= 0.0f) return RGBA(cols[0][0], cols[0][1], cols[0][2], 255);
-    if (norm01 >= 1.0f) return RGBA(cols[5][0], cols[5][1], cols[5][2], 255);
-    foreach (i; 0 .. 5) {
-      if (norm01 >= stops[i] && norm01 <= stops[i + 1]) {
-        const float t = (norm01 - stops[i]) / (stops[i + 1] - stops[i]);
-        const ubyte r = cast(ubyte)(cols[i][0] + t * (cols[i + 1][0] - cols[i][0]));
-        const ubyte g = cast(ubyte)(cols[i][1] + t * (cols[i + 1][1] - cols[i][1]));
-        const ubyte b = cast(ubyte)(cols[i][2] + t * (cols[i + 1][2] - cols[i][2]));
-        return RGBA(r, g, b, 255);
-      }
-    }
-    return RGBA(255, 56, 84, 255);
-  }
-
-  private void drawMeterBar(ref Canvas c, float x, float y, float w, float h, float peakLin, float holdLin) {
-    // Sleek seamless glass trough (zero segment gaps or lines!)
-    pathRoundedRect(c, x, y, w, h, 3.0f);
-    c.fillStyle = RGBA(255, 255, 255, 14);
-    c.fill();
-
-    const float db = (peakLin > 1e-5f) ? (20.0f * log10(peakLin)) : -60.0f;
-    float norm = (db + 60.0f) / 60.0f;
-    if (norm < 0.0f) norm = 0.0f;
-    if (norm > 1.0f) norm = 1.0f;
-
-    // Continuous seamless gradient ribbon from Blue (-60dB) -> Cyan -> Green -> Yellow -> Orange -> Red (0dB)
-    const float activeH = norm * h;
-    if (activeH > 0.5f) {
-      enum int BANDS = 64;
-      const float stepH = h / cast(float) BANDS;
-      foreach (s; 0 .. BANDS) {
-        const float n0 = cast(float) s / cast(float) BANDS;
-        if (n0 >= norm) break;
-        const float n1 = (cast(float)(s + 1) / cast(float) BANDS > norm)
-          ? norm : (cast(float)(s + 1) / cast(float) BANDS);
-        const float yBot = y + h - n0 * h;
-        const float yTop = y + h - n1 * h;
-        c.fillStyle = meterGradientColor(0.5f * (n0 + n1));
-        c.fillRect(x, yTop, w, (yBot - yTop) + 0.6f); // Slight overlap eliminates any seam lines!
-      }
-    }
-
-    // Crisp peak-hold hairline cap
-    const float holdDb = (holdLin > 1e-5f) ? (20.0f * log10(holdLin)) : -60.0f;
-    float hNorm = (holdDb + 60.0f) / 60.0f;
-    if (hNorm > 0.01f) {
-      if (hNorm > 1.0f) hNorm = 1.0f;
-      const float hy = y + h - hNorm * h;
-      c.fillStyle = (holdDb > -0.5f) ? colRedAlert : colTextBright;
-      c.fillRect(x, hy, w, 2.0f);
-    }
+    ui.drawStereoPeakMeter(c, _font, cropped, dirty, scale,
+                           METER_X, METER_Y, METER_W, METER_H,
+                           _meterDispL, _meterDispR, _meterHoldL, _meterHoldR);
   }
 
   // ===========================================================================

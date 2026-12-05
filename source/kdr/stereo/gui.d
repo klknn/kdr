@@ -25,6 +25,12 @@ import dplug.gui : GUIGraphics, UIElement, UIContext, flagPBR, flagRaw, flagAnim
 import dplug.flatwidgets.windowresizer : UIWindowResizer;
 version (unittest) import dplug.window.window : MouseButton, WindowPixelFormat;
 
+import ui = kdr.ui;
+import kdr.ui : clampF, clampI, snapF, snapToScale, physBorder, inRect, hitDial,
+  drawThickLine, drawArc, pathRoundedRect, drawPowerIcon, drawSpeakerIcon,
+  fmtPct, fmtSignedPct, fmtSignedDeg, fmtSignedMs, fmtDb1, fmtBands, fmtHz, fmtBal,
+  colBgRoot, colTextBright, colTextMuted, colTextDim, colLedOff,
+  colCyan, colPurple, colRose, colGold;
 import kdr.stereo.params;
 import kdr.stereo.presets : StereoConfig, stereoPresetNames;
 import kdr.stereo.dsp : StereoEngine;
@@ -55,18 +61,6 @@ private enum float METER_H = 438.0f;
 
 private enum float DECK_Y  = 358.0f;
 private enum float DECK_H  = 134.0f;
-
-// Palette (`docs/design_v1.md`)
-private enum RGBA colBgRoot     = RGBA(10, 11, 18, 255);
-private enum RGBA colTextBright = RGBA(242, 240, 255, 255);
-private enum RGBA colTextMuted  = RGBA(154, 152, 184, 255);
-private enum RGBA colTextDim    = RGBA(98, 98, 128, 255);
-private enum RGBA colLedOff     = RGBA(108, 108, 138, 145);
-
-private enum RGBA colCyan       = RGBA( 86, 214, 255, 255); // IMAGER & Left-pan accent
-private enum RGBA colPurple     = RGBA(182, 136, 255, 255); // SPREADER accent
-private enum RGBA colRose       = RGBA(255,  88, 126, 255); // FOCUS & Right-pan accent
-private enum RGBA colGold       = RGBA(255, 184,  92, 255); // Subtle highlight
 
 private class StereoCanvasOverlay : UIElement {
 public:
@@ -695,36 +689,13 @@ package:
   }
 
   // ===========================================================================
-  // 5. Full-Height Stereo Peak Meter + Preset Dropdown
+  // 5. Full-Height Stereo Peak Meter (shared kdr.ui seamless gradient meter) + Preset Dropdown
   // ===========================================================================
 
   private void drawStereoMeters(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    drawGlassPanel(c, METER_X, METER_Y, METER_W, METER_H, RGBA(10, 12, 20, 210), RGBA(214, 206, 255, 36), 8.0f);
-    const float barW = 7.0f, barY0 = METER_Y + 18.0f, barH = METER_H - 26.0f;
-    const float[2] xs = [METER_X + 4.0f, METER_X + 13.0f];
-    const float[2] vals = [_dispOutL, _dispOutR];
-    const float[2] holds = [_holdOutL, _holdOutR];
-
-    const float peak = (_dispOutL > _dispOutR) ? _dispOutL : _dispOutR;
-    char[12] pBuf;
-    const float pDb = (peak > 1e-4f) ? (20.0f * log10(peak)) : -60.0f;
-    const int pn = (pDb <= -59.0f) ? snprintf(pBuf.ptr, pBuf.length, "-inf")
-                                   : snprintf(pBuf.ptr, pBuf.length, "%+.0f", cast(double) pDb);
-    if (pn > 0) drawTxt(cropped, dirty, scale, pBuf[0 .. pn], METER_X + METER_W * 0.5f, METER_Y + 10.0f, 8.5f, colTextMuted, HorizontalAlignment.center);
-
-    enum int SEG = 28;
-    const float segH = barH / cast(float) SEG;
-    foreach (ch; 0 .. 2) {
-      const float norm = ampToMeterNorm(vals[ch]);
-      foreach (s; 0 .. SEG) {
-        const float frac = (cast(float) s + 0.5f) / cast(float) SEG;
-        if (frac > norm) break;
-        const float sy = barY0 + barH * (1.0f - frac) - segH * 0.5f;
-        fillBox(c, xs[ch], sy, barW, segH - 1.0f, (frac < 0.60f) ? colCyan : ((frac < 0.85f) ? colPurple : colRose));
-      }
-      const float hNorm = ampToMeterNorm(holds[ch]);
-      if (hNorm > 0.02f) fillBox(c, xs[ch], barY0 + barH * (1.0f - hNorm), barW, 2.0f, colTextBright);
-    }
+    ui.drawStereoPeakMeter(c, _font, cropped, dirty, scale,
+                           METER_X, METER_Y, METER_W, METER_H,
+                           _dispOutL, _dispOutR, _holdOutL, _holdOutR);
   }
 
   private void drawPopupMenu(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
@@ -857,247 +828,50 @@ package:
   }
 
   // ===========================================================================
-  // 7. Helpers & Vector Primitives
+  // 7. Thin Forwarding Helpers to Shared `kdr.ui` Primitives
   // ===========================================================================
 
   private static float hzToPanX(float hz, float x0, float w) pure @nogc nothrow @safe {
     hz = clampF(hz, PAN_MIN_HZ, PAN_MAX_HZ);
     return x0 + (log(hz / PAN_MIN_HZ) / log(PAN_MAX_HZ / PAN_MIN_HZ)) * w;
   }
-  private static float ampToMeterNorm(float amp) pure @nogc nothrow @safe {
-    if (amp <= 1e-5f) return 0.0f;
-    float db = 20.0f * log10(amp);
-    if (db < -60.0f) return 0.0f; if (db > 6.0f) db = 6.0f;
-    return (db + 60.0f) / 66.0f;
-  }
-  private static bool hitDial(float px, float py, float cx, float cy) pure @nogc nothrow @safe {
-    return (px - cx) * (px - cx) + (py - cy) * (py - cy) <= 30.0f * 30.0f;
-  }
-  private static bool inRect(float px, float py, float x, float y, float w, float h) pure @nogc nothrow @safe {
-    return px >= x && px <= x + w && py >= y && py <= y + h;
-  }
-  private static float clampF(float v, float lo, float hi) pure @nogc nothrow @safe { return (v < lo) ? lo : ((v > hi) ? hi : v); }
-  private static int clampI(int v, int lo, int hi) pure @nogc nothrow @safe { return (v < lo) ? lo : ((v > hi) ? hi : v); }
-  private static float snapF(float v) pure @nogc nothrow @safe { return (v >= 0.0f) ? cast(float) cast(int)(v + 0.5f) : -cast(float) cast(int)(-v + 0.5f); }
-  private static float snapToScale(float v, float sc) pure @nogc nothrow @safe { return (sc > 0.0f) ? (snapF(v * sc) / sc) : snapF(v); }
-  private static float physBorder(float sc) pure @nogc nothrow @safe { return (sc > 0.0f) ? (((sc >= 1.8f) ? 2.0f : 1.0f) / sc) : 1.0f; }
 
-  private void fillBox(ref Canvas c, float x, float y, float w, float h, RGBA col) const {
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    const float x0 = snapToScale(x, sc), y0 = snapToScale(y, sc), x1 = snapToScale(x + w, sc), y1 = snapToScale(y + h, sc);
-    if (x1 <= x0 || y1 <= y0) return;
-    c.fillStyle = col; c.fillRect(x0, y0, x1 - x0, y1 - y0);
-  }
-  private void drawHLine(ref Canvas c, float x0, float x1, float y, RGBA col) const {
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    const float sx0 = snapToScale(x0, sc), sx1 = snapToScale(x1, sc), sy = snapToScale(y, sc);
-    if (sx1 <= sx0) return;
-    c.fillStyle = col; c.fillRect(sx0, sy, sx1 - sx0, physBorder(sc));
-  }
-  private void drawVLine(ref Canvas c, float x, float y0, float y1, RGBA col) const {
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    const float sx = snapToScale(x, sc), sy0 = snapToScale(y0, sc), sy1 = snapToScale(y1, sc);
-    if (sy1 <= sy0) return;
-    c.fillStyle = col; c.fillRect(sx, sy0, physBorder(sc), sy1 - sy0);
-  }
-  private void fillCircle(ref Canvas c, float cx, float cy, float r, RGBA col) const {
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    c.fillStyle = col; c.fillCircle(snapToScale(cx, sc), snapToScale(cy, sc), r);
-  }
-  private void strokeCircle(ref Canvas c, float cx, float cy, float r, RGBA col, float w) const {
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    drawArc(c, snapToScale(cx, sc), snapToScale(cy, sc), r, 0.0f, 2.0f * PI_F, col, w);
-  }
-  private static void drawThickLine(ref Canvas c, float x0, float y0, float x1, float y1, float w, RGBA col) {
-    const float dx = x1 - x0, dy = y1 - y0, len = sqrt(dx * dx + dy * dy);
-    if (len < 1e-4f) return;
-    const float nx = (-dy / len) * (w * 0.5f), ny = (dx / len) * (w * 0.5f);
-    c.beginPath();
-    c.moveTo(x0 + nx, y0 + ny); c.lineTo(x1 + nx, y1 + ny);
-    c.lineTo(x1 - nx, y1 - ny); c.lineTo(x0 - nx, y0 - ny);
-    c.closePath(); c.fillStyle = col; c.fill();
-  }
-  private static void drawArc(ref Canvas c, float cx, float cy, float r, float a0, float a1, RGBA col, float w) {
-    if (a1 <= a0 + 0.001f) return;
-    enum int SEGS = 28;
-    const float rIn = r - w * 0.5f, rOut = r + w * 0.5f;
-    c.beginPath();
-    foreach (i; 0 .. SEGS + 1) {
-      const float a = a0 + (a1 - a0) * (cast(float) i / cast(float) SEGS);
-      const float px = cx + cos(a) * rOut, py = cy + sin(a) * rOut;
-      if (i == 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    for (int i = SEGS; i >= 0; --i) {
-      const float a = a0 + (a1 - a0) * (cast(float) i / cast(float) SEGS);
-      c.lineTo(cx + cos(a) * rIn, cy + sin(a) * rIn);
-    }
-    c.closePath(); c.fillStyle = col; c.fill();
-  }
-  private static void pathRoundedRect(ref Canvas c, float x, float y, float w, float h, float rad) {
-    float r = rad;
-    if (r > w * 0.5f) r = w * 0.5f; if (r > h * 0.5f) r = h * 0.5f; if (r < 0.5f) r = 0.5f;
-    enum int COR = 6;
-    c.beginPath();
-    foreach (i; 0 .. COR + 1) {
-      const float a = PI_F + 0.5f * PI_F * (cast(float) i / cast(float) COR);
-      const float px = (x + r) + cos(a) * r, py = (y + r) + sin(a) * r;
-      if (i == 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    foreach (i; 0 .. COR + 1) { const float a = 1.5f * PI_F + 0.5f * PI_F * (cast(float) i / cast(float) COR); c.lineTo((x + w - r) + cos(a) * r, (y + r) + sin(a) * r); }
-    foreach (i; 0 .. COR + 1) { const float a = 0.0f + 0.5f * PI_F * (cast(float) i / cast(float) COR); c.lineTo((x + w - r) + cos(a) * r, (y + h - r) + sin(a) * r); }
-    foreach (i; 0 .. COR + 1) { const float a = 0.5f * PI_F + 0.5f * PI_F * (cast(float) i / cast(float) COR); c.lineTo((x + r) + cos(a) * r, (y + h - r) + sin(a) * r); }
-    c.closePath();
-  }
+  private void fillBox(ref Canvas c, float x, float y, float w, float h, RGBA col) const { ui.fillBox(c, x, y, w, h, col, _renderScale); }
+  private void drawHLine(ref Canvas c, float x0, float x1, float y, RGBA col) const { ui.drawHLine(c, x0, x1, y, col, _renderScale); }
+  private void drawVLine(ref Canvas c, float x, float y0, float y1, RGBA col) const { ui.drawVLine(c, x, y0, y1, col, _renderScale); }
+  private void fillCircle(ref Canvas c, float cx, float cy, float r, RGBA col) const { ui.fillCircle(c, cx, cy, r, col, _renderScale); }
+  private void strokeCircle(ref Canvas c, float cx, float cy, float r, RGBA col, float w) const { ui.strokeCircle(c, cx, cy, r, col, w, _renderScale); }
   private void drawGlassPanel(ref Canvas c, float x, float y, float w, float h, RGBA fill, RGBA border, float rad = 12.0f) const {
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    const float sx = snapToScale(x, sc), sy = snapToScale(y, sc), sw = snapToScale(x + w, sc) - sx, sh = snapToScale(y + h, sc) - sy;
-    if (sw <= 2.0f || sh <= 2.0f) return;
-    const float bw = physBorder(sc);
-    pathRoundedRect(c, sx, sy, sw, sh, rad); c.fillStyle = fill; c.fill();
-    if (border.a > 0) {
-      const float r = (rad > sw * 0.5f) ? sw * 0.5f : ((rad > sh * 0.5f) ? sh * 0.5f : rad);
-      drawThickLine(c, sx + r, sy + bw * 0.5f, sx + sw - r, sy + bw * 0.5f, bw, border);
-      drawThickLine(c, sx + r, sy + sh - bw * 0.5f, sx + sw - r, sy + sh - bw * 0.5f, bw, border);
-      drawThickLine(c, sx + bw * 0.5f, sy + r, sx + bw * 0.5f, sy + sh - r, bw, border);
-      drawThickLine(c, sx + sw - bw * 0.5f, sy + r, sx + sw - bw * 0.5f, sy + sh - r, bw, border);
-      drawArc(c, sx + r, sy + r, r - bw * 0.5f, PI_F, 1.5f * PI_F, border, bw);
-      drawArc(c, sx + sw - r, sy + r, r - bw * 0.5f, 1.5f * PI_F, 2.0f * PI_F, border, bw);
-      drawArc(c, sx + sw - r, sy + sh - r, r - bw * 0.5f, 0.0f, 0.5f * PI_F, border, bw);
-      drawArc(c, sx + r, sy + sh - r, r - bw * 0.5f, 0.5f * PI_F, PI_F, border, bw);
-    }
+    ui.drawGlassPanel(c, x, y, w, h, fill, border, rad, _renderScale);
   }
   private void drawSoftWell(ref Canvas c, float x, float y, float w, float h, float rad = 8.0f) const {
-    const bool hov = inRect(_hoverX, _hoverY, x, y, w, h);
-    drawGlassPanel(c, x, y, w, h, hov ? RGBA(255, 255, 255, 24) : RGBA(255, 255, 255, 10), hov ? RGBA(255, 255, 255, 54) : RGBA(0, 0, 0, 0), rad);
+    ui.drawSoftWell(c, x, y, w, h, _hoverX, _hoverY, rad, _renderScale);
   }
-  private void drawLedToggle(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale, float x, float y, float w, float h, string label, bool on, RGBA accent) {
-    drawSoftWell(c, x, y, w, h, 8.0f);
-    fillCircle(c, x + 11.0f, y + h * 0.5f, 2.3f, on ? accent : colLedOff);
-    drawTxtFit(cropped, dirty, scale, label, x + (w + 14.0f) * 0.5f, y + h * 0.5f, w - 20.0f, 9.5f, on ? colTextBright : colTextMuted, HorizontalAlignment.center);
-  }
-  private void drawPowerIcon(ref Canvas c, float cx, float cy, float r, RGBA col) const {
-    drawArc(c, cx, cy, r, -0.25f * PI_F, 1.25f * PI_F, col, 1.5f);
-    drawThickLine(c, cx, cy - r - 1.2f, cx, cy - 0.5f, 1.5f, col);
-  }
-  private void drawSpeakerIcon(ref Canvas c, float cx, float cy, RGBA col) const {
-    c.beginPath();
-    c.moveTo(cx - 5.0f, cy - 2.2f); c.lineTo(cx - 2.2f, cy - 2.2f);
-    c.lineTo(cx + 1.2f, cy - 5.0f); c.lineTo(cx + 1.2f, cy + 5.0f);
-    c.lineTo(cx - 2.2f, cy + 2.2f); c.lineTo(cx - 5.0f, cy + 2.2f);
-    c.closePath(); c.fillStyle = col; c.fill();
-    drawArc(c, cx + 1.5f, cy, 3.6f, -0.35f * PI_F, 0.35f * PI_F, col, 1.2f);
-    drawArc(c, cx + 1.5f, cy, 6.0f, -0.35f * PI_F, 0.35f * PI_F, RGBA(col.r, col.g, col.b, 150), 1.1f);
+  private void drawLedToggle(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+                             float x, float y, float w, float h, string label, bool on, RGBA accent) {
+    ui.drawLedToggle(c, _font, cropped, dirty, scale, x, y, w, h, label, on, accent, _hoverX, _hoverY);
   }
   private void drawDial(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
                         float cx, float cy, float r, double normValD, bool bipolar, RGBA accent,
                         string label, const(char)[] valueText) {
-    float nv = clampF(cast(float) normValD, 0.0f, 1.0f);
-    const float startAng = 0.75f * PI_F, sweepAng = 1.50f * PI_F, valAng = startAng + nv * sweepAng;
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    cx = snapToScale(cx, sc); cy = snapToScale(cy, sc);
-    fillCircle(c, cx, cy, r - 3.5f, RGBA(12, 16, 26, 155));
-    strokeCircle(c, cx, cy, r - 3.5f, RGBA(210, 228, 255, 76), physBorder(sc));
-    drawArc(c, cx, cy, r, startAng, startAng + sweepAng, RGBA(110, 128, 168, 52), 3.0f);
-    if (bipolar) {
-      const float midAng = startAng + 0.5f * sweepAng;
-      if (valAng >= midAng) drawArc(c, cx, cy, r, midAng, valAng, accent, 3.2f);
-      else drawArc(c, cx, cy, r, valAng, midAng, accent, 3.2f);
-    } else if (nv > 0.005f) drawArc(c, cx, cy, r, startAng, valAng, accent, 3.2f);
-    drawThickLine(c, cx + cos(valAng) * (r * 0.32f), cy + sin(valAng) * (r * 0.32f),
-                  cx + cos(valAng) * (r - 4.5f), cy + sin(valAng) * (r - 4.5f), 2.0f, colTextBright);
-    drawTxt(cropped, dirty, scale, label, cx, cy - r - 8.0f, 10.5f, colTextMuted, HorizontalAlignment.center, VerticalAlignment.baseline);
-    drawTxt(cropped, dirty, scale, valueText, cx, cy + r + 15.0f, 11.0f, colTextBright, HorizontalAlignment.center, VerticalAlignment.baseline);
+    ui.drawDial(c, _font, cropped, dirty, scale, cx, cy, r, normValD, bipolar, accent, label, valueText);
   }
   private void drawTxt(ImageRef!RGBA cropped, box2i dirty, float scale, const(char)[] text, float lx, float ly, float sizePx, RGBA col,
                        HorizontalAlignment hAlign, VerticalAlignment vAlign = VerticalAlignment.center) {
-    if (_font is null || text.length == 0) return;
-    float scaledPx = snapF(((sizePx < 10.0f) ? 10.0f : sizePx) * scale);
-    if (scaledPx < 8.5f) scaledPx = 8.5f;
-    cropped.fillText(_font, text, scaledPx, 0.25f * scale, col,
-                     snapF(lx * scale - cast(float) dirty.min.x), snapF(ly * scale - cast(float) dirty.min.y), hAlign, vAlign);
+    ui.drawTxt(_font, cropped, dirty, scale, text, lx, ly, sizePx, col, hAlign, vAlign);
   }
   private void drawTxtFit(ImageRef!RGBA cropped, box2i dirty, float scale, const(char)[] text, float lx, float ly, float maxW, float sizePx, RGBA col, HorizontalAlignment hAlign) {
-    if (_font is null || text.length == 0) return;
-    float scaledPx = snapF(((sizePx < 10.0f) ? 10.0f : sizePx) * scale);
-    if (scaledPx < 8.5f) scaledPx = 8.5f;
-    const float lsp = 0.25f * scale, maxPhys = maxW * scale;
-    if (maxPhys > 4.0f) {
-      const box2i b = _font.measureText(text, scaledPx, lsp);
-      if (b.width > maxPhys && b.width > 0) {
-        scaledPx = snapF(scaledPx * (maxPhys / cast(float) b.width));
-        if (scaledPx < 8.0f) scaledPx = 8.0f;
-      }
-    }
-    cropped.fillText(_font, text, scaledPx, lsp, col,
-                     snapF(lx * scale - cast(float) dirty.min.x), snapF(ly * scale - cast(float) dirty.min.y), hAlign, VerticalAlignment.center);
+    ui.drawTxtFit(_font, cropped, dirty, scale, text, lx, ly, maxW, sizePx, col, hAlign);
   }
 
-  private bool getBoolParam(int idx, bool fb) const {
-    if (idx < 0 || idx >= cast(int) _params.length) return fb;
-    if (auto p = cast(BoolParameter) _params[idx]) return p.valueAtomic();
-    return fb;
-  }
-  private int getIntParam(int idx, int fb) const {
-    if (idx < 0 || idx >= cast(int) _params.length) return fb;
-    if (auto p = cast(IntegerParameter) _params[idx]) return p.valueAtomic();
-    return fb;
-  }
-  private float getFloatParam(int idx, float fb) const {
-    if (idx < 0 || idx >= cast(int) _params.length) return fb;
-    if (auto p = cast(FloatParameter) _params[idx]) return p.valueAtomic();
-    return fb;
-  }
-  private double getNormParam(int idx) {
-    if (idx < 0 || idx >= cast(int) _params.length) return 0.0;
-    return _params[idx].getNormalized();
-  }
+  private bool getBoolParam(int idx, bool fb) const { return ui.readBoolParam(_params, idx, fb); }
+  private int getIntParam(int idx, int fb) const { return ui.readIntParam(_params, idx, fb); }
+  private float getFloatParam(int idx, float fb) const { return ui.readFloatParam(_params, idx, fb); }
+  private double getNormParam(int idx) { return ui.readNormParam(_params, idx); }
   private void toggleBool(int idx) { setBoolParam(idx, !getBoolParam(idx, false)); }
-  private void setBoolParam(int idx, bool v) {
-    if (idx < 0 || idx >= cast(int) _params.length) return;
-    if (auto p = cast(BoolParameter) _params[idx]) {
-      if (_hasClient) { p.beginParamEdit(); p.setFromGUI(v); p.endParamEdit(); }
-      else p.setFromHost(v ? 1.0 : 0.0);
-    }
-  }
-  private void setIntParam(int idx, int v) {
-    if (idx < 0 || idx >= cast(int) _params.length) return;
-    if (auto p = cast(IntegerParameter) _params[idx]) {
-      if (v < p.minValue()) v = p.minValue(); if (v > p.maxValue()) v = p.maxValue();
-      if (_hasClient) { p.beginParamEdit(); p.setFromGUI(v); p.endParamEdit(); }
-      else {
-        const int span = p.maxValue() - p.minValue();
-        p.setFromHost((span > 0) ? (cast(double)(v - p.minValue()) / cast(double) span) : 0.0);
-      }
-    }
-  }
-  private void setNormParam(int idx, double norm) {
-    if (idx < 0 || idx >= cast(int) _params.length) return;
-    if (norm < 0.0) norm = 0.0; if (norm > 1.0) norm = 1.0;
-    auto p = _params[idx];
-    if (_hasClient) {
-      if (auto fp = cast(FloatParameter) p) { fp.beginParamEdit(); fp.setFromGUINormalized(norm); fp.endParamEdit(); return; }
-      if (auto ip = cast(IntegerParameter) p) { ip.beginParamEdit(); ip.setFromGUINormalized(norm); ip.endParamEdit(); return; }
-      if (auto bp = cast(BoolParameter) p) { bp.beginParamEdit(); bp.setFromGUI(norm >= 0.5); bp.endParamEdit(); return; }
-    }
-    p.setFromHost(norm);
-  }
-
-  private static const(char)[] fmtPct(float v, ref char[24] b) { const int n = snprintf(b.ptr, b.length, "%.0f%%", cast(double) v); return (n > 0) ? b[0 .. n] : "0%"; }
-  private static const(char)[] fmtSignedPct(float v, ref char[24] b) { const int n = snprintf(b.ptr, b.length, "%+.0f%%", cast(double) v); return (n > 0) ? b[0 .. n] : "0%"; }
-  private static const(char)[] fmtSignedDeg(float v, ref char[24] b) { const int n = snprintf(b.ptr, b.length, "%+.0f°", cast(double) v); return (n > 0) ? b[0 .. n] : "0°"; }
-  private static const(char)[] fmtSignedMs(float v, ref char[24] b) { const int n = snprintf(b.ptr, b.length, "%+.1f ms", cast(double) v); return (n > 0) ? b[0 .. n] : "0.0 ms"; }
-  private static const(char)[] fmtDb1(float v, ref char[24] b) { const int n = snprintf(b.ptr, b.length, "%+.1f dB", cast(double) v); return (n > 0) ? b[0 .. n] : "0.0 dB"; }
-  private static const(char)[] fmtBands(int v, ref char[24] b) { const int n = snprintf(b.ptr, b.length, "%dx", v); return (n > 0) ? b[0 .. n] : "10x"; }
-  private static const(char)[] fmtHz(float v, ref char[24] b) {
-    const int n = (v >= 1000.0f) ? snprintf(b.ptr, b.length, "%.1fk", cast(double)(v * 0.001f))
-                                 : snprintf(b.ptr, b.length, "%.0f Hz", cast(double) v);
-    return (n > 0) ? b[0 .. n] : "1k";
-  }
-  private static const(char)[] fmtBal(float v, ref char[24] b) {
-    const int n = (fabs(v) < 1.0f) ? snprintf(b.ptr, b.length, "C")
-      : ((v < 0.0f) ? snprintf(b.ptr, b.length, "%.0fL", cast(double)(-v)) : snprintf(b.ptr, b.length, "%.0fR", cast(double) v));
-    return (n > 0) ? b[0 .. n] : "C";
-  }
+  private void setBoolParam(int idx, bool v) { ui.writeBoolParam(_params, _hasClient, idx, v); }
+  private void setIntParam(int idx, int v) { ui.writeIntParam(_params, _hasClient, idx, v); }
+  private void setNormParam(int idx, double norm) { ui.writeNormParam(_params, _hasClient, idx, norm); }
 
 private:
   StereoClient _client;
