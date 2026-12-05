@@ -11,6 +11,8 @@ https://github.com/AuburnSounds/Dplug/wiki/Getting-Started
 
 ## synth2
 
+![KDR/SYNTH2](resource/synth2_v1_8.png)
+
 virtual-analog synth like [synth1](https://www.kvraudio.com/product/synth1-by-daichi-laboratory-ichiro-toda) in D.
 
 Features (TODO)
@@ -61,6 +63,8 @@ Synth2 with modern tabbed page-based GUI (Synth, Mod, FX) and theme switching.
 - [x] Flat light theme / Cyberpunk dark theme toggle
 
 ## envtool
+
+![kdr envtool](resource/envtool_preview.png)
 
 Envelope shaping effect for tremolo sidechain like kickstart or LFO tools.
 
@@ -142,6 +146,8 @@ A production-grade audio effect plugin cloning iZotope Stutter Edit 2, built wit
 
 ## kdr-eq
 
+![KDR/EQ](resource/eq_v1_8.png)
+
 Versatile 24-band Dynamic, Spectral & Spatial Equalizer inspired by FabFilter Pro-Q 4 and psychoacoustic Depth Spatial EQ.
 
 - [x] Up to 24 independent double-precision EQ bands with 9 filter shapes (Bell, Low/High Shelf, Low/High Cut, Notch, Band Pass, Tilt Shelf, Flat Tilt) and 8 slopes (`6`–`96 dB/oct` Brickwall)
@@ -153,8 +159,21 @@ Versatile 24-band Dynamic, Spectral & Spatial Equalizer inspired by FabFilter Pr
 - [x] Character Modes (`Clean`, `Subtle`, `Warm`), Zero Latency & Natural Phase (Nyquist cramping compensation), Auto Gain, Gain Scale, Undo/Redo, A/B comparison, and 9 factory presets
 - [x] Reactive HiDPI vector GUI (`1080x620`, scalable `0.75x`–`2.0x`) with 2048-pt Pre/Post FFT spectrum analyzer, interactive logarithmic Piano Roll, and stereo peak metering
 
+## kdr-bassin
+
+![KDR/BASSIN](resource/bassin_v1_9.png)
+
+Psychoacoustic bass enhancer & sub-bass sculpting suite inspired by Waves RBass / MaxxBass, combining 4 color-coded signal-chain stages in a compact `560x295` UI:
+
+- [x] **RESONATOR**: phase-locked sub-octave (`f/2`) + high-Q resonant sub-bass generator (`SUB FREQ` with musical note readout, `RESONANCE`, `SUB LEVEL`, bipolar Dynamic EQ `DYN`, `ATTACK`, `DECAY`, `OCT BLEND`, and sub-sonic `HPF`)
+- [x] **HARMONIZER**: phase-coherent LR4 crossover (`28–250 Hz`) with 4 upper-harmonic characters (`Warm`, `Punch`, `Grit`, `Tube`), `INTENSITY`, `DECAY`, bipolar Dynamic EQ `DYN`, `ATTACK`, `PUNCH`, and `ORIG BASS` level (supporting both RBass additive and MaxxBass replacement workflows)
+- [x] **DIFFUSER** (pre-Saturator): Multi-Stage All-Pass phase diffuser (`1x`–`16x` continuous `STAGES` dial, `FREQ`, `PINCH (Q)`, stereo `SPREAD`, `DYN`, `MIX`)
+- [x] **SATURATOR**: 4 analog saturation circuits (`Tape`, `Tube`, `Soft`, `Fold`) with `DRIVE`, asymmetric `BIAS`, `TONE`, `DYN`, `MIX`, and `TRIM`
+- [x] Real-time low-end Pre/Post FFT analyzer (`20 Hz`–`1.6 kHz`) with **KDR/EQ-style cyclic color-gradient Phase Shift backdrop** (default ON), Dynamic-EQ live ribbons, directly draggable `SUB` / `HARM` / `DIFF` nodes, `FULL | HARM | SUB` solo audition, and 8 persisted factory presets
+
 ## History
 
+- 05 Dec 2026: Add kdr-bassin (Resonator + Harmonizer + Multi-Stage All-Pass Diffuser + Saturator)
 - 18 Oct 2026: Add kdr-stutter (iZotope Stutter Edit 2 clone)
 - 29 Dec 2022: Add envtool
 - 24 Sep 2022: Move from https://github.com/klknn/synth2 to https://github.com/klknn/kdr
