@@ -43,7 +43,7 @@ struct BassinConfig {
   float satTrimDb = 0.0f;
   bool dispEnabled = true;
   float dispFreq = 110.0f;
-  DispStages dispStages = DispStages.x4;
+  int dispStages = 4;
   float dispPinch = 1.4f;
   float dispSpread = 0.0f;
   float dispDyn = 0.0f;
@@ -89,7 +89,7 @@ void loadBassinPreset(int idx, ref BassinConfig cfg) {
       cfg.subFreq = 41.2f; // E1
       cfg.subReso = 84.0f; cfg.subAmount = 74.0f; cfg.subAttackMs = 3.5f; cfg.subDyn = 48.0f;
       cfg.subDecayMs = 340.0f; cfg.subOctBlend = 68.0f; cfg.subHpf = SubHpfMode.hz25;
-      cfg.dispEnabled = true; cfg.dispFreq = 125.0f; cfg.dispStages = DispStages.x6; cfg.dispPinch = 1.8f;
+      cfg.dispEnabled = true; cfg.dispFreq = 125.0f; cfg.dispStages = 6; cfg.dispPinch = 1.8f;
       break;
 
     case 3: // Kick Chest & Boom

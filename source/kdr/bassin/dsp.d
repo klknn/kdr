@@ -326,9 +326,8 @@ struct BassinEngine {
     float blkHarm = 0.0f, blkSub = 0.0f, blkDisp = 0.0f, blkSat = 0.0f;
     float blkSubDyn = 1.0f, blkHarmDyn = 1.0f;
 
-    // Multi-Stage All-Pass Disperser coefficients (updated per-block with stereo spread & dynamic sweep!)
-    const int dispStageIdx = clampI(cast(int) cfg.dispStages, 0, 7);
-    const int dispN = dispStageCounts[dispStageIdx];
+    // Multi-Stage All-Pass Diffuser coefficients (updated per-block with stereo spread & dynamic sweep!)
+    const int dispN = clampI(cfg.dispStages, MIN_DIFF_STAGES, MAX_DIFF_STAGES);
     const float dispMixN = clampF(cfg.dispMix * 0.01f, 0.0f, 1.0f);
     const float dispSpreadN = clampF(cfg.dispSpread * 0.01f, 0.0f, 1.0f);
     const float dispDynN = clampF(cfg.dispDyn * 0.01f, -1.0f, 1.0f);
@@ -663,10 +662,9 @@ struct BassinEngine {
       rad += cast(float) PI - atan2(1.41421356f * rh, 1.0f - rh * rh);
     }
 
-    // 4. Multi-Stage All-Pass Disperser phase rotation: N * (-2 * atan2(r/Q, 1 - r^2))!
+    // 4. Multi-Stage All-Pass Diffuser phase rotation: N * (-2 * atan2(r/Q, 1 - r^2))!
     if (cfg.dispEnabled && cfg.dispMix > 0.5f) {
-      const int dIdx = clampI(cast(int) cfg.dispStages, 0, 7);
-      const int nStages = dispStageCounts[dIdx];
+      const int nStages = clampI(cfg.dispStages, MIN_DIFF_STAGES, MAX_DIFF_STAGES);
       const float rd = hz / (cfg.dispFreq > 10.0f ? cfg.dispFreq : 10.0f);
       const float qD = clampF(cfg.dispPinch, 0.25f, 8.0f);
       const float mixW = clampF(cfg.dispMix * 0.01f, 0.0f, 1.0f);

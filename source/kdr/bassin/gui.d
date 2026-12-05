@@ -527,11 +527,11 @@ package:
       drawTxt(cropped, dirty, scale, tagBuf[0 .. hn], _harmNodeX + 58.0f, _harmNodeY - 12.0f, 10.5f, harmNodeCol, HorizontalAlignment.center);
     }
 
-    // Draggable MULTI-STAGE ALL-PASS DISPERSER Node (x = dispFreq, y = dispPinch)
+    // Draggable MULTI-STAGE ALL-PASS DIFFUSER Node (x = dispFreq, y = dispPinch)
     const bool dispOn = getBoolParam(BassinParam.dispEnabled, true);
     const float dispHz = getFloatParam(BassinParam.dispFreq, 110.0f);
     const float dispQ  = getFloatParam(BassinParam.dispPinch, 1.4f);
-    const int dStgIdx  = clampI(getIntParam(BassinParam.dispStages, 3), 0, 7);
+    const int dStgs    = clampI(getIntParam(BassinParam.dispStages, 4), MIN_DIFF_STAGES, MAX_DIFF_STAGES);
     _dispNodeX = hzToGraphX(dispHz, gx0, gw);
     _dispNodeY = baseY - (log(dispQ / 0.25f) / log(32.0f)) * (gh * 0.70f);
     const RGBA dispCol = dispOn ? colPhaseCyan : colTextDim;
@@ -539,8 +539,8 @@ package:
     fillCircle(c, _dispNodeX, _dispNodeY, 13.0f, RGBA(dispCol.r, dispCol.g, dispCol.b, dispOn ? 36 : 14));
     fillCircle(c, _dispNodeX, _dispNodeY, 5.5f, dispCol);
     strokeCircle(c, _dispNodeX, _dispNodeY, 6.8f, dispOn ? colTextBright : colTextMuted, 1.3f);
-    const int dn = snprintf(tagBuf.ptr, tagBuf.length, "AP %s · %.0fHz",
-                            dispStageNames[dStgIdx].ptr, cast(double) dispHz);
+    const int dn = snprintf(tagBuf.ptr, tagBuf.length, "DIFF %dx · %.0fHz",
+                            dStgs, cast(double) dispHz);
     if (dn > 0) {
       drawTxt(cropped, dirty, scale, tagBuf[0 .. dn], _dispNodeX + 54.0f, _dispNodeY - 12.0f, 10.0f, dispCol, HorizontalAlignment.center);
     }
@@ -650,7 +650,7 @@ package:
       pCfg.subEnabled  = getBoolParam(BassinParam.subEnabled, true);
       pCfg.dispEnabled = getBoolParam(BassinParam.dispEnabled, true);
       pCfg.dispFreq    = getFloatParam(BassinParam.dispFreq, 110.0f);
-      pCfg.dispStages  = cast(DispStages) getIntParam(BassinParam.dispStages, 3);
+      pCfg.dispStages  = getIntParam(BassinParam.dispStages, 4);
       pCfg.dispPinch   = getFloatParam(BassinParam.dispPinch, 1.4f);
       pCfg.dispMix     = getFloatParam(BassinParam.dispMix, 100.0f);
     }
@@ -734,7 +734,7 @@ package:
     const bool harmOn = getBoolParam(BassinParam.harmEnabled, true);
     const bool dispOn = getBoolParam(BassinParam.dispEnabled, true);
     const bool satOn  = getBoolParam(BassinParam.satEnabled, true);
-    static immutable string[4] tabNames = ["RESONATOR", "HARMONIZER", "DISPERSER", "SATURATOR"];
+    static immutable string[4] tabNames = ["RESONATOR", "HARMONIZER", "DIFFUSER", "SATURATOR"];
     static immutable RGBA[4] tabCols = [colSubRed, colHarmGold, colPhaseCyan, colPurple];
     const bool[4] tabOn = [subOn, harmOn, dispOn, satOn];
     const RGBA activeCol = tabCols[clampI(_activeTab, 0, 3)];
@@ -789,10 +789,12 @@ package:
       drawTxt(cropped, dirty, scale, "MODE", selX + 24.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
       drawTxtFit(cropped, dirty, scale, harmonicModeNames[clampI(hmIdx, 0, 3)], selX + 80.0f, DECK_Y + 13.0f, 58.0f, 10.0f, colHarmGold, HorizontalAlignment.center);
     } else if (_activeTab == 2) {
-      const int dsIdx = getIntParam(BassinParam.dispStages, 3);
+      const int dStgs = clampI(getIntParam(BassinParam.dispStages, 4), MIN_DIFF_STAGES, MAX_DIFF_STAGES);
+      char[16] stBuf;
+      const int sn = snprintf(stBuf.ptr, stBuf.length, "%dx APF", dStgs);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
-      drawTxt(cropped, dirty, scale, "STG", selX + 22.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
-      drawTxtFit(cropped, dirty, scale, dispStageNames[clampI(dsIdx, 0, 7)], selX + 78.0f, DECK_Y + 13.0f, 62.0f, 10.0f, colPhaseCyan, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "TYPE", selX + 24.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
+      if (sn > 0) drawTxtFit(cropped, dirty, scale, stBuf[0 .. sn], selX + 80.0f, DECK_Y + 13.0f, 58.0f, 10.0f, colPhaseCyan, HorizontalAlignment.center);
     } else {
       const int smIdx = getIntParam(BassinParam.satMode, 0);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
@@ -838,15 +840,18 @@ package:
                "ORIG BASS", (obDb <= -23.5f) ? "OFF" : fmtDb1(obDb, buf));
     } else if (_activeTab == 2) {
       const float dHz = getFloatParam(BassinParam.dispFreq, 110.0f);
-      drawDial(c, cropped, dirty, scale, x0 + d5[0], dialY, dR, getNormParam(BassinParam.dispFreq), false, colPhaseCyan,
+      const int dStgs = clampI(getIntParam(BassinParam.dispStages, 4), MIN_DIFF_STAGES, MAX_DIFF_STAGES);
+      drawDial(c, cropped, dirty, scale, x0 + d6[0], dialY, dR, getNormParam(BassinParam.dispFreq), false, colPhaseCyan,
                "FREQ", fmtHzNote(dHz, nBuf, buf));
-      drawDial(c, cropped, dirty, scale, x0 + d5[1], dialY, dR, getNormParam(BassinParam.dispPinch), false, colPhaseCyan,
+      drawDial(c, cropped, dirty, scale, x0 + d6[1], dialY, dR, getNormParam(BassinParam.dispStages), false, colPhaseCyan,
+               "STAGES", fmtStages(dStgs, buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[2], dialY, dR, getNormParam(BassinParam.dispPinch), false, colPhaseCyan,
                "PINCH (Q)", fmtQ(getFloatParam(BassinParam.dispPinch, 1.4f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d5[2], dialY, dR, getNormParam(BassinParam.dispSpread), false, colPhaseCyan,
+      drawDial(c, cropped, dirty, scale, x0 + d6[3], dialY, dR, getNormParam(BassinParam.dispSpread), false, colPhaseCyan,
                "SPREAD", fmtPct(getFloatParam(BassinParam.dispSpread, 0.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d5[3], dialY, dR, getNormParam(BassinParam.dispDyn), true, colPhaseCyan,
+      drawDial(c, cropped, dirty, scale, x0 + d6[4], dialY, dR, getNormParam(BassinParam.dispDyn), true, colPhaseCyan,
                "DYN", fmtSignedPct(getFloatParam(BassinParam.dispDyn, 0.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d5[4], dialY, dR, getNormParam(BassinParam.dispMix), false, colPhaseCyan,
+      drawDial(c, cropped, dirty, scale, x0 + d6[5], dialY, dR, getNormParam(BassinParam.dispMix), false, colPhaseCyan,
                "MIX", fmtPct(getFloatParam(BassinParam.dispMix, 100.0f), buf));
     } else {
       drawDial(c, cropped, dirty, scale, x0 + d6[0], dialY, dR, getNormParam(BassinParam.satDrive), false, colPurple,
@@ -919,7 +924,7 @@ package:
   // 6. Frosted-Glass Popup Menus (Preset, Sub HPF, Harmonic Mode)
   // ===========================================================================
 
-  private enum PopupMenu { none, preset, subHpf, harmMode, dispStages, satMode }
+  private enum PopupMenu { none, preset, subHpf, harmMode, satMode }
 
   private struct PopupGeo {
     float x, y, w, h, rowH;
@@ -942,8 +947,6 @@ package:
         ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 5; break;
       case PopupMenu.harmMode:
         ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 4; break;
-      case PopupMenu.dispStages:
-        ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 8; break;
       case PopupMenu.satMode:
         ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 4; break;
     }
@@ -969,8 +972,7 @@ package:
     const int cur = (_openMenu == PopupMenu.preset) ? getIntParam(BassinParam.presetIndex, 0)
       : ((_openMenu == PopupMenu.subHpf) ? getIntParam(BassinParam.subHpf, 2)
       : ((_openMenu == PopupMenu.harmMode) ? getIntParam(BassinParam.harmMode, 0)
-      : ((_openMenu == PopupMenu.dispStages) ? getIntParam(BassinParam.dispStages, 3)
-                                             : getIntParam(BassinParam.satMode, 0))));
+                                           : getIntParam(BassinParam.satMode, 0)));
 
     foreach (i; 0 .. g.count) {
       const float ry = g.y + 6.0f + cast(float) i * g.rowH;
@@ -983,7 +985,6 @@ package:
         case PopupMenu.preset: lbl = bassinPresetNames[i]; break;
         case PopupMenu.subHpf: lbl = subHpfModeNames[i]; break;
         case PopupMenu.harmMode: lbl = harmonicModeNames[i]; break;
-        case PopupMenu.dispStages: lbl = dispStageNames[i]; break;
         case PopupMenu.satMode: lbl = satModeNames[i]; break;
       }
       drawTxtFit(cropped, dirty, scale, lbl, g.x + 26, rcy, g.w - 34, 10.5f,
@@ -1006,7 +1007,6 @@ package:
           if (_openMenu == PopupMenu.preset && _client !is null) _client.applyFactoryPreset(idx);
           else if (_openMenu == PopupMenu.subHpf) setIntParam(BassinParam.subHpf, idx);
           else if (_openMenu == PopupMenu.harmMode) setIntParam(BassinParam.harmMode, idx);
-          else if (_openMenu == PopupMenu.dispStages) setIntParam(BassinParam.dispStages, idx);
           else if (_openMenu == PopupMenu.satMode) setIntParam(BassinParam.satMode, idx);
         }
       }
@@ -1071,15 +1071,16 @@ package:
 
     const float selX = x0 + w - 118.0f;
     if (inRect(x, y, selX, DECK_Y + 2.0f, 118.0f, 22.0f)) {
-      _openMenu = (_activeTab == 0) ? PopupMenu.subHpf
-        : ((_activeTab == 1) ? PopupMenu.harmMode : ((_activeTab == 2) ? PopupMenu.dispStages : PopupMenu.satMode));
+      if (_activeTab == 0) _openMenu = PopupMenu.subHpf;
+      else if (_activeTab == 1) _openMenu = PopupMenu.harmMode;
+      else if (_activeTab == 2) return startParamDrag(BassinParam.dispStages, y, dbl);
+      else _openMenu = PopupMenu.satMode;
       return Click.handled;
     }
 
     const float dialY = DECK_Y + tabH + 56.0f;
     static immutable float[7] d7 = [66.0f, 192.0f, 318.0f, 444.0f, 570.0f, 696.0f, 822.0f];
     static immutable float[6] d6 = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
-    static immutable float[5] d5 = [100.0f, 272.0f, 444.0f, 616.0f, 788.0f];
     if (_activeTab == 0) {
       if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassinParam.subFreq, y, dbl);
       if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassinParam.subReso, y, dbl);
@@ -1097,11 +1098,12 @@ package:
       if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassinParam.harmPunch, y, dbl);
       if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassinParam.origBassDb, y, dbl);
     } else if (_activeTab == 2) {
-      if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(BassinParam.dispFreq, y, dbl);
-      if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(BassinParam.dispPinch, y, dbl);
-      if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(BassinParam.dispSpread, y, dbl);
-      if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(BassinParam.dispDyn, y, dbl);
-      if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(BassinParam.dispMix, y, dbl);
+      if (hitDial(x, y, x0 + d6[0], dialY)) return startParamDrag(BassinParam.dispFreq, y, dbl);
+      if (hitDial(x, y, x0 + d6[1], dialY)) return startParamDrag(BassinParam.dispStages, y, dbl);
+      if (hitDial(x, y, x0 + d6[2], dialY)) return startParamDrag(BassinParam.dispPinch, y, dbl);
+      if (hitDial(x, y, x0 + d6[3], dialY)) return startParamDrag(BassinParam.dispSpread, y, dbl);
+      if (hitDial(x, y, x0 + d6[4], dialY)) return startParamDrag(BassinParam.dispDyn, y, dbl);
+      if (hitDial(x, y, x0 + d6[5], dialY)) return startParamDrag(BassinParam.dispMix, y, dbl);
     } else {
       if (hitDial(x, y, x0 + d6[0], dialY)) return startParamDrag(BassinParam.satDrive, y, dbl);
       if (hitDial(x, y, x0 + d6[1], dialY)) return startParamDrag(BassinParam.satBias, y, dbl);
@@ -1500,6 +1502,10 @@ package:
   private static const(char)[] fmtQ(float v, ref char[24] b) {
     const int n = snprintf(b.ptr, b.length, "%.2f", cast(double) v);
     return (n > 0) ? b[0 .. n] : "1.00";
+  }
+  private static const(char)[] fmtStages(int s, ref char[24] b) {
+    const int n = snprintf(b.ptr, b.length, "%dx", s);
+    return (n > 0) ? b[0 .. n] : "4x";
   }
 
 private:
