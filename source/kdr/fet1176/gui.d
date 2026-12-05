@@ -43,13 +43,15 @@ private enum int BASE_HEIGHT    = 506;
 private enum int DEFAULT_WIDTH  = 560;
 private enum int DEFAULT_HEIGHT = 295;
 
-// Stage layout
+// Stage layout (Analog VU | Vertical RATIO Bank | Waveform+GR+Upward)
 private enum float STAGE_Y = 54.0f;
 private enum float STAGE_H = 292.0f;
 private enum float VU_X    = 16.0f;
-private enum float VU_W    = 334.0f;
-private enum float WAVE_X  = 362.0f;
-private enum float WAVE_W  = 548.0f;
+private enum float VU_W    = 296.0f;
+private enum float RATIO_X = 320.0f;
+private enum float RATIO_W = 66.0f;
+private enum float WAVE_X  = 394.0f;
+private enum float WAVE_W  = 516.0f;
 
 private enum float METER_X = 922.0f;
 private enum float METER_Y = 54.0f;
@@ -204,6 +206,7 @@ package:
       drawBackdrop(canvas);
       drawTopDock(canvas, cropped, rect, scale);
       drawAnalogVuPanel(canvas, cropped, rect, scale);
+      drawRatioColumn(canvas, cropped, rect, scale);
       drawWaveformGrPanel(canvas, cropped, rect, scale);
       drawLowerDeck(canvas, cropped, rect, scale);
       if (isWhiteFace()) {
@@ -385,9 +388,10 @@ package:
       }
     }
 
+    // VU Scale geometry (fit cleanly inside VU_W = 296)
     const float pivX = wx + ww * 0.5f;
-    const float pivY = wy + wh + 38.0f;
-    const float arcR = 178.0f;
+    const float pivY = wy + wh + 36.0f;
+    const float arcR = 162.0f;
     const float angMin = 1.5f * PI_F - 0.72f;
     const float angMax = 1.5f * PI_F + 0.72f;
     const float angZero = vuDbToAngle(0.0f, angMin, angMax);
@@ -436,7 +440,7 @@ package:
                    wf ? RGBA(46, 50, 62, 245) : RGBA(18, 20, 28, 250), RGBA(200, 214, 240, 48), 7.0f);
 
     // Bottom VU Mode Pills (`GR` | `OUT` | `IN`)
-    const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 68.0f, gap = 8.0f;
+    const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 64.0f, gap = 7.0f;
     const float pillX0 = VU_X + (VU_W - (3.0f * pillW + 2.0f * gap)) * 0.5f;
     static immutable string[3] vuLbls = ["GR", "OUT", "IN"];
     foreach (i; 0 .. 3) {
@@ -460,6 +464,46 @@ package:
     else if (clamped <= 0.0f) norm = 0.58f + ((clamped + 3.0f) / 3.0f) * 0.20f;
     else norm = 0.78f + (clamped / 3.0f) * 0.22f;
     return angMin + clampF(norm, 0.0f, 1.0f) * (angMax - angMin);
+  }
+
+  // ===========================================================================
+  // 3A-2. Vertical Hardware RATIO Push-Button Column right next to VU Meter
+  //       (top-to-bottom: 20:1, 12:1, 8:1, 4:1, ALL)
+  // ===========================================================================
+
+  private void drawRatioColumn(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    const bool wf = isWhiteFace();
+    const RGBA acc = circuitAccent();
+    drawGlassPanel(c, RATIO_X, STAGE_Y, RATIO_W, STAGE_H,
+                   wf ? RGBA(238, 241, 248, 245) : RGBA(11, 13, 22, 198),
+                   wf ? RGBA(140, 148, 168, 115) : RGBA(214, 206, 255, 36), 12.0f);
+
+    drawTxt(cropped, dirty, scale, "RATIO", RATIO_X + RATIO_W * 0.5f, STAGE_Y + 15.0f, 8.8f,
+            themeTextDim(), HorizontalAlignment.center);
+
+    const int ratioIdx = clampI(getIntParam(FetParam.ratioMode, 0), 0, 4);
+    const bool allIn = (ratioIdx == 4);
+    // Hardware top-to-bottom order: 20:1 (3), 12:1 (2), 8:1 (1), 4:1 (0), ALL (4)
+    static immutable int[5]    rModeMap = [3, 2, 1, 0, 4];
+    static immutable string[5] rLbls    = ["20:1", "12:1", "8:1", "4:1", "ALL"];
+
+    const float bx = RATIO_X + 7.0f, bw = RATIO_W - 14.0f;
+    const float by0 = STAGE_Y + 28.0f, bh = 44.0f, gap = 8.0f;
+    foreach (row; 0 .. 5) {
+      const int m = rModeMap[row];
+      const float by = by0 + cast(float) row * (bh + gap);
+      const bool lit = allIn || (ratioIdx == m);
+      const RGBA rc = allIn ? colRose : acc;
+      drawGlassPanel(c, bx, by, bw, bh,
+                     lit ? RGBA(rc.r, rc.g, rc.b, wf ? 64 : 46)
+                         : (wf ? RGBA(20, 26, 40, 14) : RGBA(22, 24, 34, 210)),
+                     lit ? RGBA(rc.r, rc.g, rc.b, 195)
+                         : (wf ? RGBA(120, 130, 152, 75) : RGBA(180, 184, 210, 36)), 8.0f);
+      // Recessed top indicator bar on active button
+      if (lit) drawThickLine(c, bx + 10.0f, by + 3.0f, bx + bw - 10.0f, by + 3.0f, 2.2f, rc);
+      drawTxtFit(cropped, dirty, scale, rLbls[row], bx + bw * 0.5f, by + bh * 0.5f + 1.0f, bw - 8.0f, 10.2f,
+                 lit ? themeTextPrimary() : themeTextMuted(), HorizontalAlignment.center);
+    }
   }
 
   // ===========================================================================
@@ -599,25 +643,12 @@ package:
       }
     }
 
-    // Iconic 5-Button RATIO Push-Button Strip (`4:1 | 8:1 | 12:1 | 20:1 | ALL`)
-    const int ratioIdx = clampI(getIntParam(FetParam.ratioMode, 0), 0, 4);
-    const bool allIn = (ratioIdx == 4);
-    const float rBtnW = 54.0f, rGap = 5.0f;
-    const float rStripW = 5.0f * rBtnW + 4.0f * rGap;
-    const float rX0 = x0 + w - rStripW - 4.0f;
-    drawTxt(cropped, dirty, scale, "RATIO", rX0 - 28.0f, DECK_Y + 14.0f, 9.0f, themeTextDim(), HorizontalAlignment.center);
-    static immutable string[5] rLbls = ["4:1", "8:1", "12:1", "20:1", "ALL"];
-    foreach (i; 0 .. 5) {
-      const float bx = rX0 + cast(float) i * (rBtnW + rGap);
-      const bool lit = allIn || (ratioIdx == i);
-      const RGBA rc = allIn ? colRose : acc;
-      drawGlassPanel(c, bx, DECK_Y + 2.0f, rBtnW, tabH - 4.0f,
-                     lit ? RGBA(rc.r, rc.g, rc.b, wf ? 64 : 46)
-                         : (wf ? RGBA(20, 26, 40, 14) : RGBA(20, 22, 32, 195)),
-                     lit ? RGBA(rc.r, rc.g, rc.b, 185) : (wf ? RGBA(120, 130, 152, 65) : RGBA(180, 184, 210, 32)), 7.0f);
-      drawTxtFit(cropped, dirty, scale, rLbls[i], bx + rBtnW * 0.5f, DECK_Y + 14.0f, rBtnW - 8.0f, 9.5f,
-                 lit ? themeTextPrimary() : themeTextDim(), HorizontalAlignment.center);
-    }
+    // Live GR / Upward Activity Bar right of the 3 tabs
+    const float barX = x0 + 3.0f * (tabW + 5.0f) + 14.0f;
+    const float barW = (x0 + w) - barX - 8.0f;
+    fillBox(c, barX, DECK_Y + 11.0f, barW, 5.0f, wf ? RGBA(20, 26, 40, 32) : RGBA(14, 15, 24, 195));
+    const float grFill = clampF(_dispGrDb / 20.0f, 0.0f, 1.0f) * barW;
+    if (grFill > 1.0f) fillBox(c, barX + barW - grFill, DECK_Y + 11.0f, grFill, 5.0f, colRose);
 
     // 5 Rotary Knobs per tab!
     static immutable float[5] d5 = [100.0f, 272.0f, 444.0f, 616.0f, 788.0f];
@@ -746,7 +777,7 @@ package:
 
     // VU Mode pills (`GR` | `OUT` | `IN`)
     {
-      const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 68.0f, gap = 8.0f;
+      const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 64.0f, gap = 7.0f;
       const float pillX0 = VU_X + (VU_W - (3.0f * pillW + 2.0f * gap)) * 0.5f;
       foreach (i; 0 .. 3) {
         if (inRect(x, y, pillX0 + cast(float) i * (pillW + gap), pillY, pillW, pillH)) {
@@ -756,18 +787,23 @@ package:
       }
     }
 
-    // 3 Deck Tabs + Ratio Push-Button Strip
-    const float x0 = VU_X, w = (WAVE_X + WAVE_W) - VU_X, tabH = 28.0f, tabW = 140.0f;
+    // Vertical RATIO Push-Button Column (`20:1`, `12:1`, `8:1`, `4:1`, `ALL`)
+    {
+      static immutable int[5] rModeMap = [3, 2, 1, 0, 4];
+      const float bx = RATIO_X + 7.0f, bw = RATIO_W - 14.0f;
+      const float by0 = STAGE_Y + 28.0f, bh = 44.0f, gap = 8.0f;
+      foreach (row; 0 .. 5) {
+        if (inRect(x, y, bx, by0 + cast(float) row * (bh + gap), bw, bh)) {
+          setIntParam(FetParam.ratioMode, rModeMap[row]);
+          return Click.handled;
+        }
+      }
+    }
+
+    // 3 Deck Tabs
+    const float x0 = VU_X, tabH = 28.0f, tabW = 140.0f;
     foreach (i; 0 .. 3) {
       if (inRect(x, y, x0 + cast(float) i * (tabW + 5.0f), DECK_Y, tabW, tabH)) { _activeTab = i; return Click.handled; }
-    }
-    const float rBtnW = 54.0f, rGap = 5.0f;
-    const float rX0 = x0 + w - (5.0f * rBtnW + 4.0f * rGap) - 4.0f;
-    foreach (i; 0 .. 5) {
-      if (inRect(x, y, rX0 + cast(float) i * (rBtnW + rGap), DECK_Y, rBtnW, tabH)) {
-        setIntParam(FetParam.ratioMode, i);
-        return Click.handled;
-      }
     }
 
     const float dialY = DECK_Y + tabH + 56.0f;
