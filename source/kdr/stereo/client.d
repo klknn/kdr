@@ -1,7 +1,7 @@
 /**
  * StereoClient: Dplug audio effect client for kdr-stereo.
  *
- * Bridges host parameters, StereoEngine (Waves S1 + PS22 + Focus),
+ * Bridges host parameters, StereoEngine (Waves S1 + PS22 + Haas + Focus),
  * persisted factory presets, and StereoGUI.
  *
  * Copyright: kdr 2026.
@@ -49,7 +49,7 @@ public:
 
   override LegalIO[] buildLegalIO() {
     auto io = makeVec!LegalIO();
-    io.pushBack(LegalIO(1, 2)); // Mono-to-Stereo (Waves PS22 signature!)
+    io.pushBack(LegalIO(1, 2)); // Mono-to-Stereo (Waves PS22 / Haas signature!)
     io.pushBack(LegalIO(2, 2)); // Stereo-to-Stereo
     return io.releaseData();
   }
@@ -101,11 +101,19 @@ public:
     cachedCfg.spreadBands   = readInt(ps[StereoParam.spreadBands]);
     cachedCfg.spreadTilt    = readFloat(ps[StereoParam.spreadTilt]);
 
+    cachedCfg.haasEnabled   = readBool(ps[StereoParam.haasEnabled]);
+    cachedCfg.haasMs        = readFloat(ps[StereoParam.haasMs]);
+    cachedCfg.haasMix       = readFloat(ps[StereoParam.haasMix]);
+    cachedCfg.haasLowCutHz  = readFloat(ps[StereoParam.haasLowCutHz]);
+    cachedCfg.haasHighCutHz = readFloat(ps[StereoParam.haasHighCutHz]);
+    cachedCfg.haasModPct    = readFloat(ps[StereoParam.haasModPct]);
+
     cachedCfg.focusEnabled  = readBool(ps[StereoParam.focusEnabled]);
     cachedCfg.monoFreqHz    = readFloat(ps[StereoParam.monoFreqHz]);
     cachedCfg.monoAmount    = readFloat(ps[StereoParam.monoAmount]);
-    cachedCfg.haasMs        = readFloat(ps[StereoParam.haasMs]);
     cachedCfg.balancePct    = readFloat(ps[StereoParam.balancePct]);
+    cachedCfg.midGainDb     = readFloat(ps[StereoParam.midGainDb]);
+    cachedCfg.sideGainDb    = readFloat(ps[StereoParam.sideGainDb]);
 
     cachedCfg.monitorMode   = cast(StereoMonitor) readInt(ps[StereoParam.monitorMode]);
     cachedCfg.mixPct        = readFloat(ps[StereoParam.mixPct]);
@@ -140,11 +148,19 @@ public:
     writeInt(ps[StereoParam.spreadBands], cfg.spreadBands);
     writeFloat(ps[StereoParam.spreadTilt], cfg.spreadTilt);
 
+    writeBool(ps[StereoParam.haasEnabled], cfg.haasEnabled);
+    writeFloat(ps[StereoParam.haasMs], cfg.haasMs);
+    writeFloat(ps[StereoParam.haasMix], cfg.haasMix);
+    writeFloat(ps[StereoParam.haasLowCutHz], cfg.haasLowCutHz);
+    writeFloat(ps[StereoParam.haasHighCutHz], cfg.haasHighCutHz);
+    writeFloat(ps[StereoParam.haasModPct], cfg.haasModPct);
+
     writeBool(ps[StereoParam.focusEnabled], cfg.focusEnabled);
     writeFloat(ps[StereoParam.monoFreqHz], cfg.monoFreqHz);
     writeFloat(ps[StereoParam.monoAmount], cfg.monoAmount);
-    writeFloat(ps[StereoParam.haasMs], cfg.haasMs);
     writeFloat(ps[StereoParam.balancePct], cfg.balancePct);
+    writeFloat(ps[StereoParam.midGainDb], cfg.midGainDb);
+    writeFloat(ps[StereoParam.sideGainDb], cfg.sideGainDb);
 
     writeInt(ps[StereoParam.monitorMode], cast(int) cfg.monitorMode);
     writeFloat(ps[StereoParam.mixPct], cfg.mixPct);
@@ -189,8 +205,9 @@ unittest {
 
   auto c1 = new StereoClient();
   c1.reset(48000.0, 256, 2, 2);
-  c1.applyFactoryPreset(1); // "PS22 Mono-to-Stereo"
-  assert(c1.currentPresetIdx == 1);
+  c1.applyFactoryPreset(2); // "Haas Guitar Double"
+  assert(c1.currentPresetIdx == 2);
+  assert(c1.cachedCfg.haasEnabled);
 
   auto pW = cast(FloatParameter) c1.params()[StereoParam.widthPct];
   pW.setFromHost(pW.toNormalized(165.0f));
@@ -204,6 +221,7 @@ unittest {
   c2.presetBank().loadStateChunk(chunk);
   c2.syncConfigFromParams();
 
-  assert(c2.currentPresetIdx == 1);
+  assert(c2.currentPresetIdx == 2);
+  assert(c2.cachedCfg.haasEnabled);
   assert(fabs(c2.cachedCfg.widthPct - 165.0f) < 0.2f);
 }

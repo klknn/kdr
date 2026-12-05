@@ -307,72 +307,194 @@ package:
   }
 
   // ===========================================================================
-  // 3A. Left Hero: Luminous Polar Lissajous Vectorscope + S1 Soundstage Wedge + Correlation
+  // 3A. Left Hero: iZotope-Style Polar Radar + 360° Lissajous Curve + Correlation
   // ===========================================================================
 
   private void drawVectorscopePanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     drawGlassPanel(c, VEC_X, STAGE_Y, VEC_W, STAGE_H, RGBA(11, 13, 22, 198), RGBA(214, 206, 255, 36), 14.0f);
 
-    const float cx = VEC_X + VEC_W * 0.5f;
-    const float cy = STAGE_Y + 210.0f;
-    const float R  = 146.0f;
-
-    // Semicircular polar radar arcs (L -45°, M 0°, R +45°, +S / -S)
-    drawArc(c, cx, cy, R,        PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 30), 1.0f);
-    drawArc(c, cx, cy, R * 0.66f, PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 22), 1.0f);
-    drawArc(c, cx, cy, R * 0.33f, PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 18), 1.0f);
-    drawHLine(c, cx - R, cx + R, cy, RGBA(200, 216, 255, 28));
-    drawVLine(c, cx, cy - R, cy, RGBA(200, 216, 255, 32));
-    const float d45 = R * 0.7071f;
-    drawThickLine(c, cx, cy, cx - d45, cy - d45, 1.0f, RGBA(colCyan.r, colCyan.g, colCyan.b, 48));
-    drawThickLine(c, cx, cy, cx + d45, cy - d45, 1.0f, RGBA(colRose.r, colRose.g, colRose.b, 48));
-
-    drawTxt(cropped, dirty, scale, "L", cx - d45 - 10.0f, cy - d45 - 8.0f, 10.0f, colCyan, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "M", cx, cy - R - 11.0f, 10.0f, colTextMuted, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "R", cx + d45 + 10.0f, cy - d45 - 8.0f, 10.0f, colRose, HorizontalAlignment.center);
-
-    // S1 Soundstage Wedge (shows live Width, Rotation & Asymmetry!)
-    const bool imgOn = getBoolParam(StereoParam.imagerEnabled, true);
-    const float wNorm = imgOn ? clampF(getFloatParam(StereoParam.widthPct, 125.0f) * 0.01f, 0.0f, 3.0f) : 1.0f;
-    const float rotDeg = imgOn ? getFloatParam(StereoParam.rotDeg, 0.0f) : 0.0f;
-    const float asymDeg = imgOn ? getFloatParam(StereoParam.asymDeg, 0.0f) : 0.0f;
-    const float halfSpread = clampF(0.25f * PI_F * wNorm, 0.03f, 0.49f * PI_F);
-    const float centerAng = 1.5f * PI_F + (rotDeg + asymDeg * 0.5f) * (PI_F / 180.0f);
-    const float aL = centerAng - halfSpread;
-    const float aR = centerAng + halfSpread;
-    c.beginPath();
-    c.moveTo(cx, cy);
-    enum int WSEGS = 24;
-    foreach (k; 0 .. WSEGS + 1) {
-      const float a = aL + (aR - aL) * (cast(float) k / cast(float) WSEGS);
-      c.lineTo(cx + cos(a) * R, cy + sin(a) * R);
+    // Top-bar viewer mode selector pills: `RADAR` | `LISSAJOUS` | `BOTH`
+    static immutable string[3] vModes = ["RADAR", "LISSAJOUS", "BOTH"];
+    const float pillY = STAGE_Y + 8.0f, pillH = 18.0f;
+    const float pillW = 72.0f, pillGap = 5.0f;
+    const float pillX0 = VEC_X + (VEC_W - (3.0f * pillW + 2.0f * pillGap)) * 0.5f;
+    foreach (i; 0 .. 3) {
+      const float px = pillX0 + cast(float) i * (pillW + pillGap);
+      const bool act = (_scopeMode == i);
+      drawGlassPanel(c, px, pillY, pillW, pillH,
+                     act ? RGBA(colCyan.r, colCyan.g, colCyan.b, 42) : RGBA(255, 255, 255, 8),
+                     act ? RGBA(colCyan.r, colCyan.g, colCyan.b, 155) : RGBA(200, 216, 255, 22), 6.0f);
+      drawTxtFit(cropped, dirty, scale, vModes[i], px + pillW * 0.5f, pillY + pillH * 0.5f, pillW - 8.0f, 8.5f,
+                 act ? colTextBright : colTextDim, HorizontalAlignment.center);
     }
-    c.closePath();
-    c.fillStyle = RGBA(colCyan.r, colCyan.g, colCyan.b, 22);
-    c.fill();
-    drawThickLine(c, cx, cy, cx + cos(aL) * R, cy + sin(aL) * R, 1.5f, RGBA(colCyan.r, colCyan.g, colCyan.b, 140));
-    drawThickLine(c, cx, cy, cx + cos(aR) * R, cy + sin(aR) * R, 1.5f, RGBA(colRose.r, colRose.g, colRose.b, 140));
 
-    // Live Luminous Lissajous Stereo Cloud (Mid on vertical Y, Side on horizontal X!)
-    if (_client !is null) {
-      const int wr = _client.engine.scopeWriteIdx;
-      enum int NPTS = 180;
-      float prevX = cx, prevY = cy;
-      foreach (i; 0 .. NPTS) {
-        const int idx = (wr - NPTS + i) & (StereoEngine.SCOPE_LEN - 1);
-        const float l = _client.engine.vecRingL[idx];
-        const float r = _client.engine.vecRingR[idx];
-        const float side = (r - l) * 0.7071f;
-        const float mid  = (l + r) * 0.7071f;
-        const float px = cx + clampF(side, -1.0f, 1.0f) * R * 0.92f;
-        const float py = cy - clampF(fabs(mid), 0.0f, 1.0f) * R * 0.92f;
-        const float age = cast(float) i / cast(float) NPTS;
-        const ubyte alpha = cast(ubyte)(28.0f + age * 175.0f);
-        if (i > 0) {
-          drawThickLine(c, prevX, prevY, px, py, 1.6f, RGBA(colPurple.r, colPurple.g, colPurple.b, alpha));
+    const float cx = VEC_X + VEC_W * 0.5f;
+
+    if (_scopeMode == 1) {
+      // -----------------------------------------------------------------------
+      // MODE 1: Classic 360° X-Y Lissajous Curve Oscilloscope (4-Quadrant Diamond)
+      // -----------------------------------------------------------------------
+      const float cy = STAGE_Y + 130.0f;
+      const float R  = 82.0f;
+
+      // Concentric circular graticule
+      strokeCircle(c, cx, cy, R,        RGBA(200, 216, 255, 34), 1.0f);
+      strokeCircle(c, cx, cy, R * 0.66f, RGBA(200, 216, 255, 22), 1.0f);
+      strokeCircle(c, cx, cy, R * 0.33f, RGBA(200, 216, 255, 16), 1.0f);
+
+      // Rotated 45° stereo diamond + M/S crosshairs + L/R axes
+      const float d45 = R * 0.7071f;
+      drawThickLine(c, cx, cy - R, cx + R, cy, 1.0f, RGBA(200, 216, 255, 26));
+      drawThickLine(c, cx + R, cy, cx, cy + R, 1.0f, RGBA(200, 216, 255, 26));
+      drawThickLine(c, cx, cy + R, cx - R, cy, 1.0f, RGBA(200, 216, 255, 26));
+      drawThickLine(c, cx - R, cy, cx, cy - R, 1.0f, RGBA(200, 216, 255, 26));
+      drawHLine(c, cx - R, cx + R, cy, RGBA(200, 216, 255, 26));
+      drawVLine(c, cx, cy - R, cy + R, RGBA(200, 216, 255, 32));
+      drawThickLine(c, cx - d45, cy - d45, cx + d45, cy + d45, 1.0f, RGBA(colCyan.r, colCyan.g, colCyan.b, 48));
+      drawThickLine(c, cx + d45, cy - d45, cx - d45, cy + d45, 1.0f, RGBA(colRose.r, colRose.g, colRose.b, 48));
+
+      drawTxt(cropped, dirty, scale, "+M", cx, cy - R - 8.0f, 9.0f, colTextMuted, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "-M", cx, cy + R + 8.0f, 9.0f, colTextDim, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "L", cx - d45 - 10.0f, cy - d45 - 6.0f, 9.5f, colCyan, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "R", cx + d45 + 10.0f, cy - d45 - 6.0f, 9.5f, colRose, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "-S", cx - R - 14.0f, cy, 8.5f, colTextDim, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "+S", cx + R + 14.0f, cy, 8.5f, colTextDim, HorizontalAlignment.center);
+
+      // Luminous 4-quadrant phosphor-persistence Lissajous curve!
+      if (_client !is null) {
+        const int wr = _client.engine.scopeWriteIdx;
+        enum int NPTS = 240;
+        float prevX = cx, prevY = cy;
+        foreach (i; 0 .. NPTS) {
+          const int idx = (wr - NPTS + i) & (StereoEngine.SCOPE_LEN - 1);
+          const float l = _client.engine.vecRingL[idx];
+          const float r = _client.engine.vecRingR[idx];
+          const float side = (r - l) * 0.7071f;
+          const float mid  = (l + r) * 0.7071f;
+          const float px = cx + clampF(side * 1.15f, -1.0f, 1.0f) * R * 0.92f;
+          const float py = cy - clampF(mid  * 1.15f, -1.0f, 1.0f) * R * 0.92f;
+          const float age = cast(float) i / cast(float) NPTS;
+          const ubyte glowA = cast(ubyte)(16.0f + age * 65.0f);
+          const ubyte coreA = cast(ubyte)(32.0f + age * 205.0f);
+          if (i > 0) {
+            drawThickLine(c, prevX, prevY, px, py, 3.6f, RGBA(colPurple.r, colPurple.g, colPurple.b, glowA));
+            drawThickLine(c, prevX, prevY, px, py, 1.5f, RGBA(colCyan.r, colCyan.g, colCyan.b, coreA));
+          }
+          if (age > 0.78f) fillCircle(c, px, py, 1.6f, RGBA(235, 248, 255, coreA));
+          prevX = px; prevY = py;
         }
-        fillCircle(c, px, py, 1.8f, RGBA(colCyan.r, colCyan.g, colCyan.b, alpha));
-        prevX = px; prevY = py;
+      }
+    } else {
+      // -----------------------------------------------------------------------
+      // MODE 0 (`RADAR`) & MODE 2 (`BOTH`): iZotope Ozone Polar Level Radar
+      // -----------------------------------------------------------------------
+      const float cy = STAGE_Y + 214.0f;
+      const float R  = 138.0f;
+
+      // Concentric polar radar dB rings + 15° angular spokes
+      drawArc(c, cx, cy, R,         PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 34), 1.0f);
+      drawArc(c, cx, cy, R * 0.72f, PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 22), 1.0f);
+      drawArc(c, cx, cy, R * 0.44f, PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 18), 1.0f);
+      drawArc(c, cx, cy, R * 0.20f, PI_F, 2.0f * PI_F, RGBA(200, 216, 255, 14), 1.0f);
+      drawHLine(c, cx - R, cx + R, cy, RGBA(200, 216, 255, 30));
+      drawVLine(c, cx, cy - R, cy, RGBA(200, 216, 255, 34));
+
+      // Subtle 15° radar grid spokes
+      foreach (s; 1 .. 12) {
+        if (s == 3 || s == 6 || s == 9) continue;
+        const float sa = PI_F + (cast(float) s / 12.0f) * PI_F;
+        drawThickLine(c, cx, cy, cx + cos(sa) * R, cy + sin(sa) * R, 0.8f, RGBA(200, 216, 255, 14));
+      }
+      const float d45 = R * 0.7071f;
+      drawThickLine(c, cx, cy, cx - d45, cy - d45, 1.0f, RGBA(colCyan.r, colCyan.g, colCyan.b, 56));
+      drawThickLine(c, cx, cy, cx + d45, cy - d45, 1.0f, RGBA(colRose.r, colRose.g, colRose.b, 56));
+
+      drawTxt(cropped, dirty, scale, "L", cx - d45 - 10.0f, cy - d45 - 8.0f, 10.0f, colCyan, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "M", cx, cy - R - 10.0f, 10.0f, colTextMuted, HorizontalAlignment.center);
+      drawTxt(cropped, dirty, scale, "R", cx + d45 + 10.0f, cy - d45 - 8.0f, 10.0f, colRose, HorizontalAlignment.center);
+
+      // S1 Soundstage Wedge
+      const bool imgOn = getBoolParam(StereoParam.imagerEnabled, true);
+      const float wNorm = imgOn ? clampF(getFloatParam(StereoParam.widthPct, 125.0f) * 0.01f, 0.0f, 3.0f) : 1.0f;
+      const float rotDeg = imgOn ? getFloatParam(StereoParam.rotDeg, 0.0f) : 0.0f;
+      const float asymDeg = imgOn ? getFloatParam(StereoParam.asymDeg, 0.0f) : 0.0f;
+      const float halfSpread = clampF(0.25f * PI_F * wNorm, 0.03f, 0.49f * PI_F);
+      const float centerAng = 1.5f * PI_F + (rotDeg + asymDeg * 0.5f) * (PI_F / 180.0f);
+      const float aL = centerAng - halfSpread;
+      const float aR = centerAng + halfSpread;
+      c.beginPath();
+      c.moveTo(cx, cy);
+      enum int WSEGS = 24;
+      foreach (k; 0 .. WSEGS + 1) {
+        const float a = aL + (aR - aL) * (cast(float) k / cast(float) WSEGS);
+        c.lineTo(cx + cos(a) * R, cy + sin(a) * R);
+      }
+      c.closePath();
+      c.fillStyle = RGBA(colCyan.r, colCyan.g, colCyan.b, 16);
+      c.fill();
+      drawThickLine(c, cx, cy, cx + cos(aL) * R, cy + sin(aL) * R, 1.3f, RGBA(colCyan.r, colCyan.g, colCyan.b, 115));
+      drawThickLine(c, cx, cy, cx + cos(aR) * R, cy + sin(aR) * R, 1.3f, RGBA(colRose.r, colRose.g, colRose.b, 115));
+
+      // iZotope Polar Level Radar Petals + Radial Beams + Decaying Peak-Hold Contour!
+      if (_client !is null) {
+        enum int NB = StereoEngine.RADAR_BINS;
+
+        // 1. Filled luminous radar energy fan (live smoothed bins)
+        c.beginPath();
+        c.moveTo(cx, cy);
+        foreach (b; 0 .. NB) {
+          const float a = PI_F + ((cast(float) b + 0.5f) / cast(float) NB) * PI_F;
+          const float rv = clampF(_client.engine.radarBins[b], 0.0f, 1.0f) * R * 0.94f;
+          c.lineTo(cx + cos(a) * rv, cy + sin(a) * rv);
+        }
+        c.closePath();
+        c.fillStyle = RGBA(colCyan.r, colCyan.g, colCyan.b, 48);
+        c.fill();
+
+        // 2. Radial energy spokes colored by angle (cyan L -> bright M -> rose R)
+        foreach (b; 0 .. NB) {
+          const float rv = clampF(_client.engine.radarBins[b], 0.0f, 1.0f) * R * 0.94f;
+          if (rv < 3.0f) continue;
+          const float frac = (cast(float) b + 0.5f) / cast(float) NB; // 0 (L-out) .. 0.5 (M) .. 1 (R-out)
+          const float a = PI_F + frac * PI_F;
+          const RGBA beamCol = (frac < 0.22f || frac > 0.78f) ? colRose
+                             : ((frac < 0.48f) ? colCyan : ((frac > 0.52f) ? colPurple : colTextBright));
+          drawThickLine(c, cx, cy, cx + cos(a) * rv, cy + sin(a) * rv, 2.2f, RGBA(beamCol.r, beamCol.g, beamCol.b, 135));
+        }
+
+        // 3. Crisp decaying Peak-Hold Radar Outer Contour (signature iZotope Polar Level look!)
+        float pkPrevX = cx, pkPrevY = cy;
+        foreach (b; 0 .. NB) {
+          const float frac = (cast(float) b + 0.5f) / cast(float) NB;
+          const float a = PI_F + frac * PI_F;
+          const float pv = clampF(_client.engine.radarPeak[b], 0.0f, 1.0f) * R * 0.96f;
+          const float px = cx + cos(a) * pv;
+          const float py = cy + sin(a) * pv;
+          if (b > 0) {
+            drawThickLine(c, pkPrevX, pkPrevY, px, py, 1.8f, RGBA(colGold.r, colGold.g, colGold.b, 180));
+          }
+          pkPrevX = px; pkPrevY = py;
+        }
+
+        // 4. In `BOTH` mode, overlay live luminous Lissajous curve inside the radar!
+        if (_scopeMode == 2) {
+          const int wr = _client.engine.scopeWriteIdx;
+          enum int NPTS = 160;
+          float prevX = cx, prevY = cy;
+          foreach (i; 0 .. NPTS) {
+            const int idx = (wr - NPTS + i) & (StereoEngine.SCOPE_LEN - 1);
+            const float l = _client.engine.vecRingL[idx];
+            const float r = _client.engine.vecRingR[idx];
+            const float side = (r - l) * 0.7071f;
+            const float mid  = (l + r) * 0.7071f;
+            const float px = cx + clampF(side, -1.0f, 1.0f) * R * 0.90f;
+            const float py = cy - clampF(fabs(mid), 0.0f, 1.0f) * R * 0.90f;
+            const float age = cast(float) i / cast(float) NPTS;
+            const ubyte alpha = cast(ubyte)(26.0f + age * 185.0f);
+            if (i > 0) drawThickLine(c, prevX, prevY, px, py, 1.4f, RGBA(230, 246, 255, alpha));
+            prevX = px; prevY = py;
+          }
+        }
       }
     }
 
@@ -472,7 +594,7 @@ package:
   }
 
   // ===========================================================================
-  // 4. Compact Single-Row Chrome-Tabbed Satin-Matte Deck (`⏻ IMAGER` | `⏻ SPREADER` | `⏻ FOCUS`)
+  // 4. Compact Single-Row Chrome-Tabbed Satin-Matte Deck (`⏻ IMAGER` | `⏻ SPREADER` | `⏻ HAAS` | `⏻ FOCUS`)
   // ===========================================================================
 
   private void drawLowerDeck(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
@@ -481,20 +603,21 @@ package:
     const float dialY = bodyY + 56.0f, dR = 19.5f;
     char[24] buf;
 
-    const bool imgOn = getBoolParam(StereoParam.imagerEnabled, true);
-    const bool sprOn = getBoolParam(StereoParam.spreadEnabled, true);
-    const bool focOn = getBoolParam(StereoParam.focusEnabled, true);
-    static immutable string[3] tabNames = ["IMAGER (S1)", "SPREADER (PS22)", "FOCUS"];
-    static immutable RGBA[3] tabCols = [colCyan, colPurple, colRose];
-    const bool[3] tabOn = [imgOn, sprOn, focOn];
-    const RGBA activeCol = tabCols[clampI(_activeTab, 0, 2)];
+    const bool imgOn  = getBoolParam(StereoParam.imagerEnabled, true);
+    const bool sprOn  = getBoolParam(StereoParam.spreadEnabled, true);
+    const bool haasOn = getBoolParam(StereoParam.haasEnabled, false);
+    const bool focOn  = getBoolParam(StereoParam.focusEnabled, true);
+    static immutable string[4] tabNames = ["IMAGER (S1)", "SPREADER (PS22)", "HAAS", "FOCUS"];
+    static immutable RGBA[4] tabCols = [colCyan, colPurple, colGold, colRose];
+    const bool[4] tabOn = [imgOn, sprOn, haasOn, focOn];
+    const RGBA activeCol = tabCols[clampI(_activeTab, 0, 3)];
 
     drawGlassPanel(c, x0, bodyY + 3.0f, w, bodyH, RGBA(2, 3, 7, 130), RGBA(0, 0, 0, 0), 14.0f);
     drawGlassPanel(c, x0, bodyY, w, bodyH, RGBA(44, 46, 56, 244), RGBA(198, 200, 218, 56), 14.0f);
 
-    const float tabW2 = 152.0f;
-    foreach (i; 0 .. 3) {
-      const float tx = x0 + cast(float) i * (tabW2 + 6.0f);
+    const float tabW2 = 148.0f;
+    foreach (i; 0 .. 4) {
+      const float tx = x0 + cast(float) i * (tabW2 + 5.0f);
       const bool sel = (_activeTab == i);
       const bool on  = tabOn[i];
       const RGBA tc  = tabCols[i];
@@ -502,29 +625,28 @@ package:
         drawGlassPanel(c, tx, DECK_Y, tabW2, tabH + 8.0f, RGBA(44, 46, 56, 248), RGBA(198, 200, 218, 56), 10.0f);
         fillBox(c, tx + 1.5f, bodyY - 1.0f, tabW2 - 3.0f, 10.0f, RGBA(44, 46, 56, 250));
         if (on) drawThickLine(c, tx + 10.0f, DECK_Y + 1.5f, tx + tabW2 - 10.0f, DECK_Y + 1.5f, 2.2f, tc);
-        drawPowerIcon(c, tx + 16.0f, DECK_Y + 14.5f, 4.8f, on ? tc : colTextDim);
-        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 28.0f + (tabW2 - 34.0f) * 0.5f, DECK_Y + 14.5f, tabW2 - 36.0f, 10.0f,
+        drawPowerIcon(c, tx + 15.0f, DECK_Y + 14.5f, 4.8f, on ? tc : colTextDim);
+        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 26.0f + (tabW2 - 32.0f) * 0.5f, DECK_Y + 14.5f, tabW2 - 34.0f, 9.8f,
                    on ? colTextBright : colTextMuted, HorizontalAlignment.center);
       } else {
         drawGlassPanel(c, tx, DECK_Y + 3.0f, tabW2, tabH - 4.0f,
                        on ? RGBA(tc.r, tc.g, tc.b, 26) : RGBA(20, 22, 32, 185),
                        on ? RGBA(tc.r, tc.g, tc.b, 115) : RGBA(180, 184, 210, 28), 8.0f);
-        drawPowerIcon(c, tx + 16.0f, DECK_Y + 15.0f, 4.6f, on ? tc : colTextDim);
-        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 28.0f + (tabW2 - 34.0f) * 0.5f, DECK_Y + 15.0f, tabW2 - 36.0f, 9.5f,
+        drawPowerIcon(c, tx + 15.0f, DECK_Y + 15.0f, 4.6f, on ? tc : colTextDim);
+        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + 26.0f + (tabW2 - 32.0f) * 0.5f, DECK_Y + 15.0f, tabW2 - 34.0f, 9.3f,
                    on ? tc : colTextDim, HorizontalAlignment.center);
       }
     }
 
     // Live Stereo Width Bar right of tabs
-    const float barX = x0 + 3.0f * (tabW2 + 6.0f) + 14.0f;
+    const float barX = x0 + 4.0f * (tabW2 + 5.0f) + 12.0f;
     const float barW = (x0 + w) - barX - 8.0f;
     fillBox(c, barX, DECK_Y + 11.0f, barW, 5.0f, RGBA(14, 15, 24, 195));
     const float fillW = clampF(_dispWidth, 0.0f, 1.0f) * barW;
     if (fillW > 1.0f) fillBox(c, barX, DECK_Y + 11.0f, fillW, 5.0f, activeCol);
 
-    // Single-row dials per tab!
+    // Single-row 5 dials per tab!
     static immutable float[5] d5 = [100.0f, 272.0f, 444.0f, 616.0f, 788.0f];
-    static immutable float[4] d4 = [132.0f, 340.0f, 548.0f, 756.0f];
     if (_activeTab == 0) {
       drawDial(c, cropped, dirty, scale, x0 + d5[0], dialY, dR, getNormParam(StereoParam.widthPct), false, colCyan,
                "WIDTH", fmtPct(getFloatParam(StereoParam.widthPct, 125.0f), buf));
@@ -547,15 +669,28 @@ package:
                "BANDS", fmtBands(getIntParam(StereoParam.spreadBands, 10), buf));
       drawDial(c, cropped, dirty, scale, x0 + d5[4], dialY, dR, getNormParam(StereoParam.spreadTilt), true, colPurple,
                "L/R TILT", fmtSignedPct(getFloatParam(StereoParam.spreadTilt, 0.0f), buf));
+    } else if (_activeTab == 2) {
+      drawDial(c, cropped, dirty, scale, x0 + d5[0], dialY, dR, getNormParam(StereoParam.haasMs), true, colGold,
+               "HAAS DELAY", fmtSignedMs(getFloatParam(StereoParam.haasMs, 12.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d5[1], dialY, dR, getNormParam(StereoParam.haasMix), false, colGold,
+               "HAAS MIX", fmtPct(getFloatParam(StereoParam.haasMix, 75.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d5[2], dialY, dR, getNormParam(StereoParam.haasLowCutHz), false, colGold,
+               "LOW CUT", fmtHz(getFloatParam(StereoParam.haasLowCutHz, 140.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d5[3], dialY, dR, getNormParam(StereoParam.haasHighCutHz), false, colGold,
+               "HIGH CUT", fmtHz(getFloatParam(StereoParam.haasHighCutHz, 9000.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d5[4], dialY, dR, getNormParam(StereoParam.haasModPct), false, colGold,
+               "MOD DEPTH", fmtPct(getFloatParam(StereoParam.haasModPct, 18.0f), buf));
     } else {
-      drawDial(c, cropped, dirty, scale, x0 + d4[0], dialY, dR, getNormParam(StereoParam.monoFreqHz), false, colRose,
+      drawDial(c, cropped, dirty, scale, x0 + d5[0], dialY, dR, getNormParam(StereoParam.monoFreqHz), false, colRose,
                "BASS MONO", fmtHz(getFloatParam(StereoParam.monoFreqHz, 110.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d4[1], dialY, dR, getNormParam(StereoParam.monoAmount), false, colRose,
+      drawDial(c, cropped, dirty, scale, x0 + d5[1], dialY, dR, getNormParam(StereoParam.monoAmount), false, colRose,
                "MONO AMT", fmtPct(getFloatParam(StereoParam.monoAmount, 100.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d4[2], dialY, dR, getNormParam(StereoParam.haasMs), true, colRose,
-               "HAAS DELAY", fmtSignedMs(getFloatParam(StereoParam.haasMs, 0.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d4[3], dialY, dR, getNormParam(StereoParam.balancePct), true, colRose,
+      drawDial(c, cropped, dirty, scale, x0 + d5[2], dialY, dR, getNormParam(StereoParam.balancePct), true, colRose,
                "BALANCE", fmtBal(getFloatParam(StereoParam.balancePct, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d5[3], dialY, dR, getNormParam(StereoParam.midGainDb), true, colRose,
+               "MID GAIN", fmtDb1(getFloatParam(StereoParam.midGainDb, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d5[4], dialY, dR, getNormParam(StereoParam.sideGainDb), true, colRose,
+               "SIDE GAIN", fmtDb1(getFloatParam(StereoParam.sideGainDb, 0.0f), buf));
     }
   }
 
@@ -644,18 +779,33 @@ package:
       return Click.handled;
     }
 
-    // Tabs (`⏻ IMAGER` | `⏻ SPREADER` | `⏻ FOCUS`)
-    const float x0 = VEC_X, tabW2 = 152.0f, tabH = 28.0f;
-    static immutable int[3] tabPwr = [StereoParam.imagerEnabled, StereoParam.spreadEnabled, StereoParam.focusEnabled];
-    foreach (i; 0 .. 3) {
-      const float tx = x0 + cast(float) i * (tabW2 + 6.0f);
-      if (inRect(x, y, tx, DECK_Y, 28.0f, tabH)) { toggleBool(tabPwr[i]); return Click.handled; }
-      if (inRect(x, y, tx + 28.0f, DECK_Y, tabW2 - 28.0f, tabH)) { _activeTab = i; return Click.handled; }
+    // Vectorscope viewer mode selector pills (`RADAR` | `LISSAJOUS` | `BOTH`)
+    {
+      const float pillY = STAGE_Y + 8.0f, pillH = 18.0f;
+      const float pillW = 72.0f, pillGap = 5.0f;
+      const float pillX0 = VEC_X + (VEC_W - (3.0f * pillW + 2.0f * pillGap)) * 0.5f;
+      foreach (i; 0 .. 3) {
+        const float px = pillX0 + cast(float) i * (pillW + pillGap);
+        if (inRect(x, y, px, pillY, pillW, pillH)) { _scopeMode = i; return Click.handled; }
+      }
+    }
+
+    // Tabs (`⏻ IMAGER` | `⏻ SPREADER` | `⏻ HAAS` | `⏻ FOCUS`)
+    const float x0 = VEC_X, tabW2 = 148.0f, tabH = 28.0f;
+    static immutable int[4] tabPwr = [
+      StereoParam.imagerEnabled,
+      StereoParam.spreadEnabled,
+      StereoParam.haasEnabled,
+      StereoParam.focusEnabled,
+    ];
+    foreach (i; 0 .. 4) {
+      const float tx = x0 + cast(float) i * (tabW2 + 5.0f);
+      if (inRect(x, y, tx, DECK_Y, 26.0f, tabH)) { toggleBool(tabPwr[i]); return Click.handled; }
+      if (inRect(x, y, tx + 26.0f, DECK_Y, tabW2 - 26.0f, tabH)) { _activeTab = i; return Click.handled; }
     }
 
     const float dialY = DECK_Y + tabH + 56.0f;
     static immutable float[5] d5 = [100.0f, 272.0f, 444.0f, 616.0f, 788.0f];
-    static immutable float[4] d4 = [132.0f, 340.0f, 548.0f, 756.0f];
     if (_activeTab == 0) {
       if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(StereoParam.widthPct, y, dbl);
       if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(StereoParam.asymDeg, y, dbl);
@@ -668,11 +818,18 @@ package:
       if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(StereoParam.spreadHighHz, y, dbl);
       if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(StereoParam.spreadBands, y, dbl);
       if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(StereoParam.spreadTilt, y, dbl);
+    } else if (_activeTab == 2) {
+      if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(StereoParam.haasMs, y, dbl);
+      if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(StereoParam.haasMix, y, dbl);
+      if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(StereoParam.haasLowCutHz, y, dbl);
+      if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(StereoParam.haasHighCutHz, y, dbl);
+      if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(StereoParam.haasModPct, y, dbl);
     } else {
-      if (hitDial(x, y, x0 + d4[0], dialY)) return startParamDrag(StereoParam.monoFreqHz, y, dbl);
-      if (hitDial(x, y, x0 + d4[1], dialY)) return startParamDrag(StereoParam.monoAmount, y, dbl);
-      if (hitDial(x, y, x0 + d4[2], dialY)) return startParamDrag(StereoParam.haasMs, y, dbl);
-      if (hitDial(x, y, x0 + d4[3], dialY)) return startParamDrag(StereoParam.balancePct, y, dbl);
+      if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(StereoParam.monoFreqHz, y, dbl);
+      if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(StereoParam.monoAmount, y, dbl);
+      if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(StereoParam.balancePct, y, dbl);
+      if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(StereoParam.midGainDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(StereoParam.sideGainDb, y, dbl);
     }
     return Click.unhandled;
   }
@@ -952,7 +1109,8 @@ private:
   UIWindowResizer _resizer;
 
   bool _presetMenuOpen = false;
-  int _activeTab = 0; // 0 = IMAGER (S1), 1 = SPREADER (PS22), 2 = FOCUS
+  int _activeTab = 0; // 0 = IMAGER (S1), 1 = SPREADER (PS22), 2 = HAAS, 3 = FOCUS
+  int _scopeMode = 2; // 0 = RADAR (iZotope Polar Level), 1 = LISSAJOUS (360° X-Y), 2 = BOTH
   int _dragParamIdx = -1;
   double _dragStartNorm = 0.0;
   float _dragStartY = 0.0f;
@@ -1018,10 +1176,23 @@ unittest {
         fclose(f);
       }
     }
-    dumpPpm("stereo_imager.ppm");
-    // Click SPREADER (PS22) tab (logical x=250, y=372 -> physical x=146, y=217 at 560x295)
+    dumpPpm("stereo_both_imager.ppm");
+
+    // 2. Click `RADAR` pill (logical x=100, y=71 -> phys x=58, y=41) + `SPREADER (PS22)` tab (logical x=250, y=372 -> phys x=146, y=217)
+    gui.testClick(58, 41);
     gui.testClick(146, 217);
     gui.testDraw();
-    dumpPpm("stereo_spreader.ppm");
+    dumpPpm("stereo_radar_spreader.ppm");
+
+    // 3. Load "Haas Guitar Double" preset, pump audio, click `LISSAJOUS` pill (logical x=178, y=71 -> phys x=104, y=41) + `HAAS` tab (logical x=400, y=372 -> phys x=233, y=217)
+    client.applyFactoryPreset(2);
+    foreach (blk; 0 .. 12) {
+      client.processAudio(inPtrs[], outPtrs[], 256, ti);
+      gui.testAnimate(0.02, 0.5 + cast(double) blk * 0.02);
+    }
+    gui.testClick(104, 41);
+    gui.testClick(233, 217);
+    gui.testDraw();
+    dumpPpm("stereo_lissajous_haas.ppm");
   }
 }

@@ -4,7 +4,8 @@
  * Unified Stereo Imager & Mono-Compatible Pseudo-Stereo Maker:
  * - IMAGER (Waves S1 style): Width, Asymmetry, Rotation, Blumlein Shuffler, L/R Swap & Phase
  * - SPREADER (Waves PS22 style): Mono-compatible complementary frequency-alternating stereoizer
- * - FOCUS: LR4 Bass Mono Maker + Haas Micro-Delay + L/R Balance + Mono Check
+ * - HAAS: Precedence micro-delay with wet mix, low/high tone shaping, and subtle anti-comb LFO mod
+ * - FOCUS: LR4 Bass Mono Maker + L/R Balance + Mid/Side Trim
  *
  * Copyright: kdr 2026.
  * License: Boost License 1.0.
@@ -51,24 +52,33 @@ enum StereoParam : int {
   spreadBands = 13,    // 4..16 alternating complementary bands
   spreadTilt = 14,     // -100..+100% (L/R spectral tilt)
 
-  // 3. FOCUS (Bass Mono Maker + Haas Micro-Delay + Balance)
-  focusEnabled = 15,   // bool
-  monoFreqHz = 16,     // 20..400 Hz (LR4 low-end mono-maker cutoff)
-  monoAmount = 17,     // 0..100% (how tightly low-end is centered)
-  haasMs = 18,         // -20..+20 ms (precedence micro-delay)
-  balancePct = 19,     // -100..+100% (L/R pan balance)
+  // 3. HAAS (Dedicated precedence micro-delay widener)
+  haasEnabled = 15,    // bool
+  haasMs = 16,         // -35..+35 ms (<0 delays L, >0 delays R)
+  haasMix = 17,        // 0..100% wet blend on delayed side
+  haasLowCutHz = 18,   // 20..600 Hz (keeps sub-bass phase-coherent)
+  haasHighCutHz = 19,  // 1500..20000 Hz (warms delayed channel)
+  haasModPct = 20,     // 0..100% subtle LFO micro-drift to soften comb filtering
+
+  // 4. FOCUS (LR4 Bass Mono Maker + Balance + M/S Trim)
+  focusEnabled = 21,   // bool
+  monoFreqHz = 22,     // 20..400 Hz (LR4 low-end mono-maker cutoff)
+  monoAmount = 23,     // 0..100% (how tightly low-end is centered)
+  balancePct = 24,     // -100..+100% (L/R pan balance)
+  midGainDb = 25,      // -12..+12 dB
+  sideGainDb = 26,     // -12..+12 dB
 
   // Global / Master
-  monitorMode = 20,    // STEREO / MONO / SIDE
-  mixPct = 21,         // 0..100%
-  outGainDb = 22,      // -24..+12 dB
-  bypass = 23,         // bool
+  monitorMode = 27,    // STEREO / MONO / SIDE
+  mixPct = 28,         // 0..100%
+  outGainDb = 29,      // -24..+12 dB
+  bypass = 30,         // bool
 
   // Persisted factory preset index (non-automatable, kept at end)
-  presetIndex = 24,
+  presetIndex = 31,
 }
 
-enum int TOTAL_STEREO_PARAMS = 25;
+enum int TOTAL_STEREO_PARAMS = 32;
 
 Parameter[] buildStereoParameters() nothrow @nogc {
   Vec!Parameter params = makeVec!Parameter(TOTAL_STEREO_PARAMS);
@@ -107,17 +117,33 @@ Parameter[] buildStereoParameters() nothrow @nogc {
   params[StereoParam.spreadTilt] = mallocNew!LinearFloatParameter(
     StereoParam.spreadTilt, "Spread Tilt", "%", -100.0f, 100.0f, 0.0f);
 
-  // FOCUS (Bass Mono + Haas)
+  // HAAS
+  params[StereoParam.haasEnabled] = mallocNew!BoolParameter(
+    StereoParam.haasEnabled, "Haas On", false);
+  params[StereoParam.haasMs] = mallocNew!LinearFloatParameter(
+    StereoParam.haasMs, "Haas Delay", "ms", -35.0f, 35.0f, 12.0f);
+  params[StereoParam.haasMix] = mallocNew!LinearFloatParameter(
+    StereoParam.haasMix, "Haas Mix", "%", 0.0f, 100.0f, 75.0f);
+  params[StereoParam.haasLowCutHz] = mallocNew!LogFloatParameter(
+    StereoParam.haasLowCutHz, "Haas Low Cut", "Hz", 20.0f, 600.0f, 140.0f);
+  params[StereoParam.haasHighCutHz] = mallocNew!LogFloatParameter(
+    StereoParam.haasHighCutHz, "Haas High Cut", "Hz", 1500.0f, 20000.0f, 9000.0f);
+  params[StereoParam.haasModPct] = mallocNew!LinearFloatParameter(
+    StereoParam.haasModPct, "Haas Mod", "%", 0.0f, 100.0f, 18.0f);
+
+  // FOCUS
   params[StereoParam.focusEnabled] = mallocNew!BoolParameter(
     StereoParam.focusEnabled, "Focus On", true);
   params[StereoParam.monoFreqHz] = mallocNew!LogFloatParameter(
     StereoParam.monoFreqHz, "Bass Mono Freq", "Hz", 20.0f, 400.0f, 110.0f);
   params[StereoParam.monoAmount] = mallocNew!LinearFloatParameter(
     StereoParam.monoAmount, "Bass Mono Amt", "%", 0.0f, 100.0f, 100.0f);
-  params[StereoParam.haasMs] = mallocNew!LinearFloatParameter(
-    StereoParam.haasMs, "Haas Delay", "ms", -20.0f, 20.0f, 0.0f);
   params[StereoParam.balancePct] = mallocNew!LinearFloatParameter(
     StereoParam.balancePct, "Balance", "%", -100.0f, 100.0f, 0.0f);
+  params[StereoParam.midGainDb] = mallocNew!LinearFloatParameter(
+    StereoParam.midGainDb, "Mid Gain", "dB", -12.0f, 12.0f, 0.0f);
+  params[StereoParam.sideGainDb] = mallocNew!LinearFloatParameter(
+    StereoParam.sideGainDb, "Side Gain", "dB", -12.0f, 12.0f, 0.0f);
 
   // Global
   params[StereoParam.monitorMode] = mallocNew!EnumParameter(
