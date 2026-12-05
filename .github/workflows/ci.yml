@@ -38,7 +38,7 @@ jobs:
           - epiano2
           - stutter
           - eq
-          - bassy
+          - bassin
         compiler:
           - 'ldc-latest'
     steps:

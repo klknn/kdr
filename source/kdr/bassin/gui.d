@@ -1,5 +1,5 @@
 /**
- * BassyGUI: KDR Obsidian + Satin-Matte + Frosted-Glass UI for kdr-bassy.
+ * BassinGUI: KDR Obsidian + Satin-Matte + Frosted-Glass UI for kdr-bassin.
  *
  * Features:
  * - Compact 760x460 default window (logical 960x580, resizable 0.85x..1.75x)
@@ -11,7 +11,7 @@
  * Copyright: kdr 2026.
  * License: Boost License 1.0.
  */
-module kdr.bassy.gui;
+module kdr.bassin.gui;
 
 import core.stdc.stdio : snprintf;
 import std.math : cos, sin, pow, log, log10, exp, sqrt, fabs, PI;
@@ -26,10 +26,10 @@ import dplug.gui : GUIGraphics, UIElement, UIContext, flagPBR, flagRaw, flagAnim
 import dplug.flatwidgets.windowresizer : UIWindowResizer;
 version (unittest) import dplug.window.window : MouseButton, WindowPixelFormat;
 
-import kdr.bassy.params;
-import kdr.bassy.presets : BassyConfig, bassyPresetNames;
-import kdr.bassy.dsp : BassyEngine;
-import kdr.bassy.client : BassyClient;
+import kdr.bassin.params;
+import kdr.bassin.presets : BassinConfig, bassinPresetNames;
+import kdr.bassin.dsp : BassinEngine;
+import kdr.bassin.client : BassinClient;
 
 private enum float PI_F = cast(float) PI;
 
@@ -68,11 +68,11 @@ private enum RGBA colHarmGold   = RGBA(255, 184,  92, 255); // Upper Harmonics a
 private enum RGBA colPhaseCyan  = RGBA(118, 212, 255, 255); // KDR/EQ-style Phase View trace
 private enum RGBA colPreSlate   = RGBA(124, 148, 198, 155); // Pre (dry) spectrum
 
-private class BassyCanvasOverlay : UIElement {
+private class BassinCanvasOverlay : UIElement {
 public:
   @nogc nothrow:
 
-  this(UIContext context, BassyGUI host) {
+  this(UIContext context, BassinGUI host) {
     super(context, flagRaw | flagAnimated);
     _host = host;
   }
@@ -99,15 +99,15 @@ public:
   }
 
 private:
-  BassyGUI _host;
+  BassinGUI _host;
   Canvas _canvas;
 }
 
-class BassyGUI : GUIGraphics, IParameterListener {
+class BassinGUI : GUIGraphics, IParameterListener {
 public:
 nothrow @nogc:
 
-  this(BassyClient client, Parameter[] params) {
+  this(BassinClient client, Parameter[] params) {
     static immutable float[5] scales = [0.85f, 1.0f, 1.25f, 1.5f, 1.75f];
     super(makeSizeConstraintsDiscrete(DEFAULT_WIDTH, DEFAULT_HEIGHT, scales[]), flagPBR);
 
@@ -124,7 +124,7 @@ nothrow @nogc:
     }
     if (_client !is null) _client.syncConfigFromParams();
 
-    _overlay = mallocNew!BassyCanvasOverlay(context(), this);
+    _overlay = mallocNew!BassinCanvasOverlay(context(), this);
     addChild(_overlay);
 
     _resizer = mallocNew!UIWindowResizer(context());
@@ -215,9 +215,9 @@ package:
     float[N] re;
     float[N] im;
     bool hasSig = false;
-    const int st = (writeIdx - N) & (BassyEngine.SCOPE_LEN - 1);
+    const int st = (writeIdx - N) & (BassinEngine.SCOPE_LEN - 1);
     foreach (i; 0 .. N) {
-      const float s = ring[(st + i) & (BassyEngine.SCOPE_LEN - 1)];
+      const float s = ring[(st + i) & (BassinEngine.SCOPE_LEN - 1)];
       if (fabs(s) > 1e-5f) hasSig = true;
       const float win = 0.5f * (1.0f - cos(2.0f * PI_F * cast(float) i / cast(float)(N - 1)));
       re[i] = s * win;
@@ -329,7 +329,7 @@ package:
   }
 
   // ===========================================================================
-  // 2. Top Dock (`KDR/BASSY` | Preset Browser | Audition Solo | Global Controls)
+  // 2. Top Dock (`KDR/BASSIN` | Preset Browser | Audition Solo | Global Controls)
   // ===========================================================================
 
   private void drawTopDock(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
@@ -341,15 +341,15 @@ package:
       const float lPx = snapF(15.0f * scale);
       const float lx = snapF(16.0f * scale - cast(float) dirty.min.x);
       const float ly = snapF(cy * scale - cast(float) dirty.min.y);
-      cropped.fillText(_logoFont, "KDR/BASSY", lPx, 0.35f * scale, colTextBright,
+      cropped.fillText(_logoFont, "KDR/BASSIN", lPx, 0.35f * scale, colTextBright,
                        lx, ly, HorizontalAlignment.left, VerticalAlignment.center);
     }
 
     drawVLine(c, 130, 12, barH - 10, RGBA(200, 220, 255, 22));
 
     // Factory Preset Browser (`x = 136 .. 314`)
-    const int pIdx = getIntParam(BassyParam.presetIndex, 0);
-    const string pName = (pIdx >= 0 && pIdx < NUM_BASSY_PRESETS) ? bassyPresetNames[pIdx] : "RBass Warm Lift";
+    const int pIdx = getIntParam(BassinParam.presetIndex, 0);
+    const string pName = (pIdx >= 0 && pIdx < NUM_BASSIN_PRESETS) ? bassinPresetNames[pIdx] : "RBass Warm Lift";
     drawSoftWell(c, 136, py, 18, ph, 7.0f);
     drawTxt(cropped, dirty, scale, "<", 145, cy, 11.0f, colTextMuted, HorizontalAlignment.center);
     drawSoftWell(c, 156, py, 138, ph, 8.0f);
@@ -360,7 +360,7 @@ package:
     drawVLine(c, 320, 12, barH - 10, RGBA(200, 220, 255, 22));
 
     // Audition / Monitor Solo Selector (`FULL | HARM | SUB`, x = 326 .. 472)
-    const int mon = getIntParam(BassyParam.monitorMode, 0);
+    const int mon = getIntParam(BassinParam.monitorMode, 0);
     static immutable string[3] monLbls = ["FULL", "HARM", "SUB"];
     static immutable RGBA[3] monCols = [colPurple, colHarmGold, colSubRed];
     foreach (i; 0 .. 3) {
@@ -376,25 +376,25 @@ package:
     drawVLine(c, 478, 12, barH - 10, RGBA(200, 220, 255, 22));
 
     // PHASE VIEW (default ON) + MONO LOW + SOFT CLIP pills (`x = 484 .. 682`)
-    drawLedToggle(c, cropped, dirty, scale, 484, py, 66, ph, "PHASE", getBoolParam(BassyParam.showPhase, true), colPhaseCyan);
-    drawLedToggle(c, cropped, dirty, scale, 554, py, 64, ph, "MONO", getBoolParam(BassyParam.monoLow, true), colPurple);
-    drawLedToggle(c, cropped, dirty, scale, 622, py, 60, ph, "CLIP", getBoolParam(BassyParam.softClip, true), colHarmGold);
+    drawLedToggle(c, cropped, dirty, scale, 484, py, 66, ph, "PHASE", getBoolParam(BassinParam.showPhase, true), colPhaseCyan);
+    drawLedToggle(c, cropped, dirty, scale, 554, py, 64, ph, "MONO", getBoolParam(BassinParam.monoLow, true), colPurple);
+    drawLedToggle(c, cropped, dirty, scale, 622, py, 60, ph, "CLIP", getBoolParam(BassinParam.softClip, true), colHarmGold);
 
     // MIX readout (`x = 688 .. 774`)
     char[24] buf;
-    const float mixPct = getFloatParam(BassyParam.mix, 100.0f);
+    const float mixPct = getFloatParam(BassinParam.mix, 100.0f);
     drawSoftWell(c, 688, py, 86, ph, 8.0f);
     drawTxt(cropped, dirty, scale, "MIX", 706, cy, 9.5f, colTextDim, HorizontalAlignment.center);
     drawTxtFit(cropped, dirty, scale, fmtPct(mixPct, buf), 746, cy, 44, 10.0f, colTextBright, HorizontalAlignment.center);
 
     // OUT gain readout (`x = 780 .. 898`)
-    const float outDb = getFloatParam(BassyParam.outputGainDb, 0.0f);
+    const float outDb = getFloatParam(BassinParam.outputGainDb, 0.0f);
     drawSoftWell(c, 780, py, 118, ph, 8.0f);
     drawSpeakerIcon(c, 796, cy, colTextBright);
     drawTxtFit(cropped, dirty, scale, fmtDb1(outDb, buf), 848, cy, 76, 10.0f, colTextBright, HorizontalAlignment.center);
 
     // Power / Bypass icon (`x = 904 .. 944`)
-    const bool byp = getBoolParam(BassyParam.bypass, false);
+    const bool byp = getBoolParam(BassinParam.bypass, false);
     drawGlassPanel(c, 904, py, 40, ph,
                    byp ? RGBA(255, 88, 126, 26) : RGBA(182, 136, 255, 26),
                    byp ? RGBA(255, 88, 126, 120) : RGBA(182, 136, 255, 110), 8.0f);
@@ -442,7 +442,7 @@ package:
     }
 
     // 0. KDR/EQ-style Cyclic Color-Gradient Phase Shift Backdrop (drawn BEHIND FFT & curves, ON by default!)
-    if (getBoolParam(BassyParam.showPhase, true)) {
+    if (getBoolParam(BassinParam.showPhase, true)) {
       drawPhaseColorBackdrop(c, cropped, dirty, scale, gx0, gw, gy0 + 14.0f, baseY);
     }
 
@@ -453,16 +453,16 @@ package:
     drawSpectrumTrace(c, _postSpec[], gx0, gw, gy0 + 18.0f, baseY, colPurple, true);
 
     // 3. Analytic Resonant Sub-Bass Curve (Rose-Red) & Upper Harmonics Curve (Amber-Gold) + Dynamic EQ Ribbon!
-    const bool subOn     = getBoolParam(BassyParam.subEnabled, true);
-    const bool harmOn    = getBoolParam(BassyParam.harmEnabled, true);
-    const float subHz    = getFloatParam(BassyParam.subFreq, 45.0f);
-    const float subReso  = getFloatParam(BassyParam.subReso, 52.0f);
-    const float subAmt   = getFloatParam(BassyParam.subAmount, 38.0f);
-    const float subDyn   = getFloatParam(BassyParam.subDyn, 0.0f);
-    const float xoverHz  = getFloatParam(BassyParam.xoverFreq, 68.0f);
-    const float harmInt  = getFloatParam(BassyParam.harmIntensity, 42.0f);
-    const float harmDec  = getFloatParam(BassyParam.harmDecay, 55.0f);
-    const float harmDyn  = getFloatParam(BassyParam.harmDyn, 0.0f);
+    const bool subOn     = getBoolParam(BassinParam.subEnabled, true);
+    const bool harmOn    = getBoolParam(BassinParam.harmEnabled, true);
+    const float subHz    = getFloatParam(BassinParam.subFreq, 45.0f);
+    const float subReso  = getFloatParam(BassinParam.subReso, 52.0f);
+    const float subAmt   = getFloatParam(BassinParam.subAmount, 38.0f);
+    const float subDyn   = getFloatParam(BassinParam.subDyn, 0.0f);
+    const float xoverHz  = getFloatParam(BassinParam.xoverFreq, 68.0f);
+    const float harmInt  = getFloatParam(BassinParam.harmIntensity, 42.0f);
+    const float harmDec  = getFloatParam(BassinParam.harmDecay, 55.0f);
+    const float harmDyn  = getFloatParam(BassinParam.harmDyn, 0.0f);
     const float liveSubM  = (_client !is null) ? _client.engine.liveSubDynMul  : 1.0f;
     const float liveHarmM = (_client !is null) ? _client.engine.liveHarmDynMul : 1.0f;
 
@@ -472,8 +472,8 @@ package:
       const float frac = cast(float) i / cast(float)(CN - 1);
       const float hz = GRAPH_MIN_HZ * pow(GRAPH_MAX_HZ / GRAPH_MIN_HZ, frac);
       cx[i] = gx0 + frac * gw;
-      const float sDb = subOn ? BassyEngine.evalSubResonatorCurveDb(hz, subHz, subReso, subAmt) : 0.0f;
-      const float hDb = harmOn ? BassyEngine.evalHarmBandCurveDb(hz, xoverHz, harmDec, harmInt) : 0.0f;
+      const float sDb = subOn ? BassinEngine.evalSubResonatorCurveDb(hz, subHz, subReso, subAmt) : 0.0f;
+      const float hDb = harmOn ? BassinEngine.evalHarmBandCurveDb(hz, xoverHz, harmDec, harmInt) : 0.0f;
       subY[i]     = baseY - (sDb / 18.0f) * (gh * 0.72f);
       subDynY[i]  = baseY - (clampF(sDb * liveSubM,  0.0f, 22.0f) / 18.0f) * (gh * 0.72f);
       harmY[i]    = baseY - (hDb / 18.0f) * (gh * 0.72f);
@@ -619,15 +619,15 @@ package:
   /// KDR/EQ-style atmospheric Phase Color Gradient Backdrop + delicate cyclic-colored phase contour!
   private void drawPhaseColorBackdrop(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
                                       float gx0, float gw, float topY, float botY) {
-    BassyConfig pCfg;
+    BassinConfig pCfg;
     if (_client !is null) pCfg = _client.cachedCfg;
     else {
-      pCfg.xoverFreq  = getFloatParam(BassyParam.xoverFreq, 68.0f);
-      pCfg.subFreq    = getFloatParam(BassyParam.subFreq, 45.0f);
-      pCfg.subReso    = getFloatParam(BassyParam.subReso, 52.0f);
-      pCfg.subAmount  = getFloatParam(BassyParam.subAmount, 38.0f);
-      pCfg.subHpf     = cast(SubHpfMode) getIntParam(BassyParam.subHpf, 2);
-      pCfg.subEnabled = getBoolParam(BassyParam.subEnabled, true);
+      pCfg.xoverFreq  = getFloatParam(BassinParam.xoverFreq, 68.0f);
+      pCfg.subFreq    = getFloatParam(BassinParam.subFreq, 45.0f);
+      pCfg.subReso    = getFloatParam(BassinParam.subReso, 52.0f);
+      pCfg.subAmount  = getFloatParam(BassinParam.subAmount, 38.0f);
+      pCfg.subHpf     = cast(SubHpfMode) getIntParam(BassinParam.subHpf, 2);
+      pCfg.subEnabled = getBoolParam(BassinParam.subEnabled, true);
     }
 
     enum int COLS = 160;
@@ -643,7 +643,7 @@ package:
     foreach (i; 0 .. COLS) {
       const float frac = (cast(float) i + 0.5f) / cast(float) COLS;
       const float hz = GRAPH_MIN_HZ * pow(GRAPH_MAX_HZ / GRAPH_MIN_HZ, frac);
-      rawRad[i] = BassyEngine.evalUnwrappedPhaseRad(hz, pCfg);
+      rawRad[i] = BassinEngine.evalUnwrappedPhaseRad(hz, pCfg);
       float d = rawRad[i] * (180.0f / PI_F);
       while (d >  180.0f) d -= 360.0f;
       while (d < -180.0f) d += 360.0f;
@@ -704,9 +704,9 @@ package:
     char[24] buf;
     char[16] nBuf;
 
-    const bool subOn  = getBoolParam(BassyParam.subEnabled, true);
-    const bool harmOn = getBoolParam(BassyParam.harmEnabled, true);
-    const bool satOn  = getBoolParam(BassyParam.satEnabled, true);
+    const bool subOn  = getBoolParam(BassinParam.subEnabled, true);
+    const bool harmOn = getBoolParam(BassinParam.harmEnabled, true);
+    const bool satOn  = getBoolParam(BassinParam.satEnabled, true);
     static immutable string[3] tabNames = ["RESONATOR", "HARMONIZER", "SATURATOR"];
     static immutable RGBA[3] tabCols = [colSubRed, colHarmGold, colPurple];
     const bool[3] tabOn = [subOn, harmOn, satOn];
@@ -751,17 +751,17 @@ package:
     if (fillW > 1.0f) fillBox(c, barX, DECK_Y + 11.0f, fillW, 5.0f, activeCol);
 
     if (_activeTab == 0) {
-      const int hpfIdx = getIntParam(BassyParam.subHpf, 2);
+      const int hpfIdx = getIntParam(BassinParam.subHpf, 2);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
       drawTxt(cropped, dirty, scale, "HPF", selX + 20.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
       drawTxtFit(cropped, dirty, scale, subHpfModeNames[clampI(hpfIdx, 0, 4)], selX + 74.0f, DECK_Y + 13.0f, 64.0f, 10.0f, colTextBright, HorizontalAlignment.center);
     } else if (_activeTab == 1) {
-      const int hmIdx = getIntParam(BassyParam.harmMode, 0);
+      const int hmIdx = getIntParam(BassinParam.harmMode, 0);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
       drawTxt(cropped, dirty, scale, "MODE", selX + 24.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
       drawTxtFit(cropped, dirty, scale, harmonicModeNames[clampI(hmIdx, 0, 3)], selX + 80.0f, DECK_Y + 13.0f, 58.0f, 10.0f, colHarmGold, HorizontalAlignment.center);
     } else {
-      const int smIdx = getIntParam(BassyParam.satMode, 0);
+      const int smIdx = getIntParam(BassinParam.satMode, 0);
       drawSoftWell(c, selX, DECK_Y + 2.0f, 118.0f, 22.0f, 7.0f);
       drawTxt(cropped, dirty, scale, "MODE", selX + 24.0f, DECK_Y + 13.0f, 9.0f, colTextDim, HorizontalAlignment.center);
       drawTxtFit(cropped, dirty, scale, satModeNames[clampI(smIdx, 0, 3)], selX + 80.0f, DECK_Y + 13.0f, 58.0f, 10.0f, colPurple, HorizontalAlignment.center);
@@ -771,50 +771,50 @@ package:
     static immutable float[7] d7 = [66.0f, 192.0f, 318.0f, 444.0f, 570.0f, 696.0f, 822.0f];
     static immutable float[6] d6 = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
     if (_activeTab == 0) {
-      const float sHz = getFloatParam(BassyParam.subFreq, 45.0f);
-      drawDial(c, cropped, dirty, scale, x0 + d7[0], dialY, dR, getNormParam(BassyParam.subFreq), false, colSubRed,
+      const float sHz = getFloatParam(BassinParam.subFreq, 45.0f);
+      drawDial(c, cropped, dirty, scale, x0 + d7[0], dialY, dR, getNormParam(BassinParam.subFreq), false, colSubRed,
                "SUB FREQ", fmtHzNote(sHz, nBuf, buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[1], dialY, dR, getNormParam(BassyParam.subReso), false, colSubRed,
-               "RESONANCE", fmtPct(getFloatParam(BassyParam.subReso, 52.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[2], dialY, dR, getNormParam(BassyParam.subAmount), false, colSubRed,
-               "SUB LEVEL", fmtPct(getFloatParam(BassyParam.subAmount, 38.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[3], dialY, dR, getNormParam(BassyParam.subDyn), true, colSubRed,
-               "DYN", fmtSignedPct(getFloatParam(BassyParam.subDyn, 0.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[4], dialY, dR, getNormParam(BassyParam.subAttackMs), false, colSubRed,
-               "ATTACK", fmtMs1(getFloatParam(BassyParam.subAttackMs, 4.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[5], dialY, dR, getNormParam(BassyParam.subDecayMs), false, colSubRed,
-               "DECAY", fmtMs(getFloatParam(BassyParam.subDecayMs, 140.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[6], dialY, dR, getNormParam(BassyParam.subOctBlend), false, colSubRed,
-               "OCT BLEND", fmtPct(getFloatParam(BassyParam.subOctBlend, 55.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[1], dialY, dR, getNormParam(BassinParam.subReso), false, colSubRed,
+               "RESONANCE", fmtPct(getFloatParam(BassinParam.subReso, 52.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[2], dialY, dR, getNormParam(BassinParam.subAmount), false, colSubRed,
+               "SUB LEVEL", fmtPct(getFloatParam(BassinParam.subAmount, 38.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[3], dialY, dR, getNormParam(BassinParam.subDyn), true, colSubRed,
+               "DYN", fmtSignedPct(getFloatParam(BassinParam.subDyn, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[4], dialY, dR, getNormParam(BassinParam.subAttackMs), false, colSubRed,
+               "ATTACK", fmtMs1(getFloatParam(BassinParam.subAttackMs, 4.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[5], dialY, dR, getNormParam(BassinParam.subDecayMs), false, colSubRed,
+               "DECAY", fmtMs(getFloatParam(BassinParam.subDecayMs, 140.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[6], dialY, dR, getNormParam(BassinParam.subOctBlend), false, colSubRed,
+               "OCT BLEND", fmtPct(getFloatParam(BassinParam.subOctBlend, 55.0f), buf));
     } else if (_activeTab == 1) {
-      drawDial(c, cropped, dirty, scale, x0 + d7[0], dialY, dR, getNormParam(BassyParam.xoverFreq), false, colHarmGold,
-               "HARM FREQ", fmtHz(getFloatParam(BassyParam.xoverFreq, 68.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[1], dialY, dR, getNormParam(BassyParam.harmIntensity), false, colHarmGold,
-               "INTENSITY", fmtPct(getFloatParam(BassyParam.harmIntensity, 42.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[2], dialY, dR, getNormParam(BassyParam.harmDecay), false, colHarmGold,
-               "DECAY", fmtPct(getFloatParam(BassyParam.harmDecay, 55.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[3], dialY, dR, getNormParam(BassyParam.harmDyn), true, colHarmGold,
-               "DYN", fmtSignedPct(getFloatParam(BassyParam.harmDyn, 0.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[4], dialY, dR, getNormParam(BassyParam.harmAttackMs), false, colHarmGold,
-               "ATTACK", fmtMs1(getFloatParam(BassyParam.harmAttackMs, 2.5f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d7[5], dialY, dR, getNormParam(BassyParam.harmPunch), false, colHarmGold,
-               "PUNCH", fmtPct(getFloatParam(BassyParam.harmPunch, 35.0f), buf));
-      const float obDb = getFloatParam(BassyParam.origBassDb, 0.0f);
-      drawDial(c, cropped, dirty, scale, x0 + d7[6], dialY, dR, getNormParam(BassyParam.origBassDb), true, colPurple,
+      drawDial(c, cropped, dirty, scale, x0 + d7[0], dialY, dR, getNormParam(BassinParam.xoverFreq), false, colHarmGold,
+               "HARM FREQ", fmtHz(getFloatParam(BassinParam.xoverFreq, 68.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[1], dialY, dR, getNormParam(BassinParam.harmIntensity), false, colHarmGold,
+               "INTENSITY", fmtPct(getFloatParam(BassinParam.harmIntensity, 42.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[2], dialY, dR, getNormParam(BassinParam.harmDecay), false, colHarmGold,
+               "DECAY", fmtPct(getFloatParam(BassinParam.harmDecay, 55.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[3], dialY, dR, getNormParam(BassinParam.harmDyn), true, colHarmGold,
+               "DYN", fmtSignedPct(getFloatParam(BassinParam.harmDyn, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[4], dialY, dR, getNormParam(BassinParam.harmAttackMs), false, colHarmGold,
+               "ATTACK", fmtMs1(getFloatParam(BassinParam.harmAttackMs, 2.5f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d7[5], dialY, dR, getNormParam(BassinParam.harmPunch), false, colHarmGold,
+               "PUNCH", fmtPct(getFloatParam(BassinParam.harmPunch, 35.0f), buf));
+      const float obDb = getFloatParam(BassinParam.origBassDb, 0.0f);
+      drawDial(c, cropped, dirty, scale, x0 + d7[6], dialY, dR, getNormParam(BassinParam.origBassDb), true, colPurple,
                "ORIG BASS", (obDb <= -23.5f) ? "OFF" : fmtDb1(obDb, buf));
     } else {
-      drawDial(c, cropped, dirty, scale, x0 + d6[0], dialY, dR, getNormParam(BassyParam.satDrive), false, colPurple,
-               "DRIVE", fmtPct(getFloatParam(BassyParam.satDrive, 28.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d6[1], dialY, dR, getNormParam(BassyParam.satBias), true, colPurple,
-               "BIAS", fmtSignedPct(getFloatParam(BassyParam.satBias, 15.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d6[2], dialY, dR, getNormParam(BassyParam.satTone), true, colPurple,
-               "TONE", fmtSignedPct(getFloatParam(BassyParam.satTone, 0.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d6[3], dialY, dR, getNormParam(BassyParam.satDyn), true, colPurple,
-               "DYN", fmtSignedPct(getFloatParam(BassyParam.satDyn, 25.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d6[4], dialY, dR, getNormParam(BassyParam.satMix), false, colPurple,
-               "MIX", fmtPct(getFloatParam(BassyParam.satMix, 45.0f), buf));
-      drawDial(c, cropped, dirty, scale, x0 + d6[5], dialY, dR, getNormParam(BassyParam.satTrimDb), true, colPurple,
-               "TRIM", fmtDb1(getFloatParam(BassyParam.satTrimDb, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[0], dialY, dR, getNormParam(BassinParam.satDrive), false, colPurple,
+               "DRIVE", fmtPct(getFloatParam(BassinParam.satDrive, 28.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[1], dialY, dR, getNormParam(BassinParam.satBias), true, colPurple,
+               "BIAS", fmtSignedPct(getFloatParam(BassinParam.satBias, 15.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[2], dialY, dR, getNormParam(BassinParam.satTone), true, colPurple,
+               "TONE", fmtSignedPct(getFloatParam(BassinParam.satTone, 0.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[3], dialY, dR, getNormParam(BassinParam.satDyn), true, colPurple,
+               "DYN", fmtSignedPct(getFloatParam(BassinParam.satDyn, 25.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[4], dialY, dR, getNormParam(BassinParam.satMix), false, colPurple,
+               "MIX", fmtPct(getFloatParam(BassinParam.satMix, 45.0f), buf));
+      drawDial(c, cropped, dirty, scale, x0 + d6[5], dialY, dR, getNormParam(BassinParam.satTrimDb), true, colPurple,
+               "TRIM", fmtDb1(getFloatParam(BassinParam.satTrimDb, 0.0f), buf));
     }
   }
 
@@ -891,7 +891,7 @@ package:
     final switch (m) {
       case PopupMenu.none: return g;
       case PopupMenu.preset:
-        ax = 156; ay = 10; aw = 138; ah = 24; mw = 184; cnt = NUM_BASSY_PRESETS; break;
+        ax = 156; ay = 10; aw = 138; ah = 24; mw = 184; cnt = NUM_BASSIN_PRESETS; break;
       case PopupMenu.subHpf:
         ax = GRAPH_X + GRAPH_W - 118; ay = DECK_Y + 2; aw = 118; ah = 22; mw = 118; cnt = 5; break;
       case PopupMenu.harmMode:
@@ -918,10 +918,10 @@ package:
     if (!g.valid) { _openMenu = PopupMenu.none; return; }
 
     drawGlassPanel(c, g.x, g.y, g.w, g.h, RGBA(14, 17, 28, 240), RGBA(214, 228, 255, 68), 12.0f);
-    const int cur = (_openMenu == PopupMenu.preset) ? getIntParam(BassyParam.presetIndex, 0)
-      : ((_openMenu == PopupMenu.subHpf) ? getIntParam(BassyParam.subHpf, 2)
-      : ((_openMenu == PopupMenu.harmMode) ? getIntParam(BassyParam.harmMode, 0)
-                                           : getIntParam(BassyParam.satMode, 0)));
+    const int cur = (_openMenu == PopupMenu.preset) ? getIntParam(BassinParam.presetIndex, 0)
+      : ((_openMenu == PopupMenu.subHpf) ? getIntParam(BassinParam.subHpf, 2)
+      : ((_openMenu == PopupMenu.harmMode) ? getIntParam(BassinParam.harmMode, 0)
+                                           : getIntParam(BassinParam.satMode, 0)));
 
     foreach (i; 0 .. g.count) {
       const float ry = g.y + 6.0f + cast(float) i * g.rowH;
@@ -931,7 +931,7 @@ package:
       string lbl = "";
       final switch (_openMenu) {
         case PopupMenu.none: break;
-        case PopupMenu.preset: lbl = bassyPresetNames[i]; break;
+        case PopupMenu.preset: lbl = bassinPresetNames[i]; break;
         case PopupMenu.subHpf: lbl = subHpfModeNames[i]; break;
         case PopupMenu.harmMode: lbl = harmonicModeNames[i]; break;
         case PopupMenu.satMode: lbl = satModeNames[i]; break;
@@ -954,9 +954,9 @@ package:
         const int idx = cast(int)((y - (g.y + 6.0f)) / g.rowH);
         if (idx >= 0 && idx < g.count) {
           if (_openMenu == PopupMenu.preset && _client !is null) _client.applyFactoryPreset(idx);
-          else if (_openMenu == PopupMenu.subHpf) setIntParam(BassyParam.subHpf, idx);
-          else if (_openMenu == PopupMenu.harmMode) setIntParam(BassyParam.harmMode, idx);
-          else if (_openMenu == PopupMenu.satMode) setIntParam(BassyParam.satMode, idx);
+          else if (_openMenu == PopupMenu.subHpf) setIntParam(BassinParam.subHpf, idx);
+          else if (_openMenu == PopupMenu.harmMode) setIntParam(BassinParam.harmMode, idx);
+          else if (_openMenu == PopupMenu.satMode) setIntParam(BassinParam.satMode, idx);
         }
       }
       _openMenu = PopupMenu.none;
@@ -966,26 +966,26 @@ package:
     // Top Dock
     if (y <= 44.0f) {
       if (inRect(x, y, 136, 10, 18, 24) && _client !is null) {
-        _client.applyFactoryPreset(getIntParam(BassyParam.presetIndex, 0) - 1);
+        _client.applyFactoryPreset(getIntParam(BassinParam.presetIndex, 0) - 1);
         return Click.handled;
       }
       if (inRect(x, y, 156, 10, 138, 24)) { _openMenu = PopupMenu.preset; return Click.handled; }
       if (inRect(x, y, 296, 10, 18, 24) && _client !is null) {
-        _client.applyFactoryPreset(getIntParam(BassyParam.presetIndex, 0) + 1);
+        _client.applyFactoryPreset(getIntParam(BassinParam.presetIndex, 0) + 1);
         return Click.handled;
       }
       foreach (i; 0 .. 3) {
         if (inRect(x, y, 326.0f + cast(float) i * 49.0f, 10, 46, 24)) {
-          setIntParam(BassyParam.monitorMode, i);
+          setIntParam(BassinParam.monitorMode, i);
           return Click.handled;
         }
       }
-      if (inRect(x, y, 484, 10, 66, 24)) { toggleBool(BassyParam.showPhase); return Click.handled; }
-      if (inRect(x, y, 554, 10, 64, 24)) { toggleBool(BassyParam.monoLow); return Click.handled; }
-      if (inRect(x, y, 622, 10, 60, 24)) { toggleBool(BassyParam.softClip); return Click.handled; }
-      if (inRect(x, y, 688, 10, 86, 24)) return startParamDrag(BassyParam.mix, y, dbl);
-      if (inRect(x, y, 780, 10, 118, 24)) return startParamDrag(BassyParam.outputGainDb, y, dbl);
-      if (inRect(x, y, 904, 10, 40, 24)) { toggleBool(BassyParam.bypass); return Click.handled; }
+      if (inRect(x, y, 484, 10, 66, 24)) { toggleBool(BassinParam.showPhase); return Click.handled; }
+      if (inRect(x, y, 554, 10, 64, 24)) { toggleBool(BassinParam.monoLow); return Click.handled; }
+      if (inRect(x, y, 622, 10, 60, 24)) { toggleBool(BassinParam.softClip); return Click.handled; }
+      if (inRect(x, y, 688, 10, 86, 24)) return startParamDrag(BassinParam.mix, y, dbl);
+      if (inRect(x, y, 780, 10, 118, 24)) return startParamDrag(BassinParam.outputGainDb, y, dbl);
+      if (inRect(x, y, 904, 10, 40, 24)) { toggleBool(BassinParam.bypass); return Click.handled; }
       return Click.handled;
     }
 
@@ -1011,7 +1011,7 @@ package:
     // Compact Single-Row Tabbed Lower Deck (`⏻ RESONATOR` | `⏻ HARMONIZER` | `⏻ SATURATOR`)
     const float x0 = GRAPH_X, w = GRAPH_W;
     const float tabW2 = 138.0f, tabH = 28.0f;
-    static immutable int[3] tabPowerParams = [BassyParam.subEnabled, BassyParam.harmEnabled, BassyParam.satEnabled];
+    static immutable int[3] tabPowerParams = [BassinParam.subEnabled, BassinParam.harmEnabled, BassinParam.satEnabled];
     foreach (i; 0 .. 3) {
       const float tx = x0 + cast(float) i * (tabW2 + 6.0f);
       if (inRect(x, y, tx, DECK_Y, 28.0f, tabH)) { toggleBool(tabPowerParams[i]); return Click.handled; }
@@ -1028,28 +1028,28 @@ package:
     static immutable float[7] d7 = [66.0f, 192.0f, 318.0f, 444.0f, 570.0f, 696.0f, 822.0f];
     static immutable float[6] d6 = [78.0f, 224.0f, 370.0f, 516.0f, 662.0f, 808.0f];
     if (_activeTab == 0) {
-      if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassyParam.subFreq, y, dbl);
-      if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassyParam.subReso, y, dbl);
-      if (hitDial(x, y, x0 + d7[2], dialY)) return startParamDrag(BassyParam.subAmount, y, dbl);
-      if (hitDial(x, y, x0 + d7[3], dialY)) return startParamDrag(BassyParam.subDyn, y, dbl);
-      if (hitDial(x, y, x0 + d7[4], dialY)) return startParamDrag(BassyParam.subAttackMs, y, dbl);
-      if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassyParam.subDecayMs, y, dbl);
-      if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassyParam.subOctBlend, y, dbl);
+      if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassinParam.subFreq, y, dbl);
+      if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassinParam.subReso, y, dbl);
+      if (hitDial(x, y, x0 + d7[2], dialY)) return startParamDrag(BassinParam.subAmount, y, dbl);
+      if (hitDial(x, y, x0 + d7[3], dialY)) return startParamDrag(BassinParam.subDyn, y, dbl);
+      if (hitDial(x, y, x0 + d7[4], dialY)) return startParamDrag(BassinParam.subAttackMs, y, dbl);
+      if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassinParam.subDecayMs, y, dbl);
+      if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassinParam.subOctBlend, y, dbl);
     } else if (_activeTab == 1) {
-      if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassyParam.xoverFreq, y, dbl);
-      if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassyParam.harmIntensity, y, dbl);
-      if (hitDial(x, y, x0 + d7[2], dialY)) return startParamDrag(BassyParam.harmDecay, y, dbl);
-      if (hitDial(x, y, x0 + d7[3], dialY)) return startParamDrag(BassyParam.harmDyn, y, dbl);
-      if (hitDial(x, y, x0 + d7[4], dialY)) return startParamDrag(BassyParam.harmAttackMs, y, dbl);
-      if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassyParam.harmPunch, y, dbl);
-      if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassyParam.origBassDb, y, dbl);
+      if (hitDial(x, y, x0 + d7[0], dialY)) return startParamDrag(BassinParam.xoverFreq, y, dbl);
+      if (hitDial(x, y, x0 + d7[1], dialY)) return startParamDrag(BassinParam.harmIntensity, y, dbl);
+      if (hitDial(x, y, x0 + d7[2], dialY)) return startParamDrag(BassinParam.harmDecay, y, dbl);
+      if (hitDial(x, y, x0 + d7[3], dialY)) return startParamDrag(BassinParam.harmDyn, y, dbl);
+      if (hitDial(x, y, x0 + d7[4], dialY)) return startParamDrag(BassinParam.harmAttackMs, y, dbl);
+      if (hitDial(x, y, x0 + d7[5], dialY)) return startParamDrag(BassinParam.harmPunch, y, dbl);
+      if (hitDial(x, y, x0 + d7[6], dialY)) return startParamDrag(BassinParam.origBassDb, y, dbl);
     } else {
-      if (hitDial(x, y, x0 + d6[0], dialY)) return startParamDrag(BassyParam.satDrive, y, dbl);
-      if (hitDial(x, y, x0 + d6[1], dialY)) return startParamDrag(BassyParam.satBias, y, dbl);
-      if (hitDial(x, y, x0 + d6[2], dialY)) return startParamDrag(BassyParam.satTone, y, dbl);
-      if (hitDial(x, y, x0 + d6[3], dialY)) return startParamDrag(BassyParam.satDyn, y, dbl);
-      if (hitDial(x, y, x0 + d6[4], dialY)) return startParamDrag(BassyParam.satMix, y, dbl);
-      if (hitDial(x, y, x0 + d6[5], dialY)) return startParamDrag(BassyParam.satTrimDb, y, dbl);
+      if (hitDial(x, y, x0 + d6[0], dialY)) return startParamDrag(BassinParam.satDrive, y, dbl);
+      if (hitDial(x, y, x0 + d6[1], dialY)) return startParamDrag(BassinParam.satBias, y, dbl);
+      if (hitDial(x, y, x0 + d6[2], dialY)) return startParamDrag(BassinParam.satTone, y, dbl);
+      if (hitDial(x, y, x0 + d6[3], dialY)) return startParamDrag(BassinParam.satDyn, y, dbl);
+      if (hitDial(x, y, x0 + d6[4], dialY)) return startParamDrag(BassinParam.satMix, y, dbl);
+      if (hitDial(x, y, x0 + d6[5], dialY)) return startParamDrag(BassinParam.satTrimDb, y, dbl);
     }
 
     return Click.unhandled;
@@ -1094,8 +1094,8 @@ package:
     const float baseY = gy1 - 12.0f, gh = gy1 - gy0;
     const float hz = clampF(graphXToHz(x, gx0, gw), MIN_SUB_HZ, MAX_SUB_HZ);
     const float reso = clampF((baseY - y) / (gh * 0.72f) * 95.0f, 0.0f, 95.0f);
-    if (auto fp = cast(FloatParameter) _params[BassyParam.subFreq]) setNormParam(BassyParam.subFreq, fp.toNormalized(hz));
-    if (auto fp = cast(FloatParameter) _params[BassyParam.subReso]) setNormParam(BassyParam.subReso, fp.toNormalized(reso));
+    if (auto fp = cast(FloatParameter) _params[BassinParam.subFreq]) setNormParam(BassinParam.subFreq, fp.toNormalized(hz));
+    if (auto fp = cast(FloatParameter) _params[BassinParam.subReso]) setNormParam(BassinParam.subReso, fp.toNormalized(reso));
   }
 
   private void applyHarmNodeDrag(float x, float y) {
@@ -1104,8 +1104,8 @@ package:
     const float baseY = gy1 - 12.0f, gh = gy1 - gy0;
     const float hz = clampF(graphXToHz(x, gx0, gw), MIN_XOVER_HZ, MAX_XOVER_HZ);
     const float intens = clampF((baseY - y) / (gh * 0.72f) * 100.0f, 0.0f, 100.0f);
-    if (auto fp = cast(FloatParameter) _params[BassyParam.xoverFreq]) setNormParam(BassyParam.xoverFreq, fp.toNormalized(hz));
-    if (auto fp = cast(FloatParameter) _params[BassyParam.harmIntensity]) setNormParam(BassyParam.harmIntensity, fp.toNormalized(intens));
+    if (auto fp = cast(FloatParameter) _params[BassinParam.xoverFreq]) setNormParam(BassinParam.xoverFreq, fp.toNormalized(hz));
+    if (auto fp = cast(FloatParameter) _params[BassinParam.harmIntensity]) setNormParam(BassinParam.harmIntensity, fp.toNormalized(intens));
   }
 
   // ===========================================================================
@@ -1430,12 +1430,12 @@ private:
   enum DragMode { none, param, subNode, harmNode }
   enum int SPEC_BINS = 96;
 
-  BassyClient _client;
+  BassinClient _client;
   Parameter[] _params;
   bool _hasClient = false;
   Font _font;
   Font _logoFont;
-  BassyCanvasOverlay _overlay;
+  BassinCanvasOverlay _overlay;
   UIWindowResizer _resizer;
 
   PopupMenu _openMenu = PopupMenu.none;
@@ -1459,7 +1459,7 @@ private:
 }
 
 // =============================================================================
-// Offscreen GUI Unit Test + Preview Capture (`KDR_BASSY_DUMP_PREVIEW`)
+// Offscreen GUI Unit Test + Preview Capture (`KDR_BASSIN_DUMP_PREVIEW`)
 // =============================================================================
 
 unittest {
@@ -1467,13 +1467,13 @@ unittest {
   import core.stdc.stdlib : getenv;
   import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
 
-  auto client = new BassyClient();
+  auto client = new BassinClient();
   client.reset(48000.0, 256, 2, 2);
   client.applyFactoryPreset(2); // "808 Resonant Sub" showcase!
-  auto gui = mallocNew!BassyGUI(client, client.params());
+  auto gui = mallocNew!BassinGUI(client, client.params());
   scope(exit) destroyFree(gui);
 
-  // Pump a rich 68 Hz bass + kick pulse through BassyClient so Pre/Post FFT & meters come alive!
+  // Pump a rich 68 Hz bass + kick pulse through BassinClient so Pre/Post FFT & meters come alive!
   float[256] inL, inR, outL, outR;
   const(float)*[2] inPtrs = [inL.ptr, inR.ptr];
   float*[2] outPtrs = [outL.ptr, outR.ptr];
@@ -1494,7 +1494,7 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  if (auto dumpDir = getenv("KDR_BASSY_DUMP_PREVIEW")) {
+  if (auto dumpDir = getenv("KDR_BASSIN_DUMP_PREVIEW")) {
     void dumpPpm(const(char)* name) {
       char[256] path;
       snprintf(path.ptr, path.length, "%s/%s", dumpDir, name);
@@ -1511,14 +1511,14 @@ unittest {
         fclose(f);
       }
     }
-    dumpPpm("bassy_main.ppm");
+    dumpPpm("bassin_main.ppm");
     // Click HARMONIZER tab label (logical x=230, y=372 -> physical x=134, y=217 at 560x295)
     gui.testClick(134, 217);
     gui.testDraw();
-    dumpPpm("bassy_harm.ppm");
+    dumpPpm("bassin_harm.ppm");
     // Click SATURATOR tab label (logical x=374, y=372 -> physical x=218, y=217 at 560x295)
     gui.testClick(218, 217);
     gui.testDraw();
-    dumpPpm("bassy_sat.ppm");
+    dumpPpm("bassin_sat.ppm");
   }
 }

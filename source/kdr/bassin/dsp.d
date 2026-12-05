@@ -1,5 +1,5 @@
 /**
- * kdr-bassy DSP Engine: Psychoacoustic Upper Harmonics (Waves RBass / MaxxBass style)
+ * kdr-bassin DSP Engine: Psychoacoustic Upper Harmonics (Waves RBass / MaxxBass style)
  * + High-Resonance Sub-Bass & Sub-Octave Generator.
  *
  * 100% @nogc nothrow real-time safe.
@@ -7,12 +7,12 @@
  * Copyright: kdr 2026.
  * License: Boost License 1.0.
  */
-module kdr.bassy.dsp;
+module kdr.bassin.dsp;
 
 import std.math : cos, sin, tan, sqrt, pow, exp, fabs, tanh, isFinite, log10, PI;
 
-import kdr.bassy.params;
-import kdr.bassy.presets : BassyConfig;
+import kdr.bassin.params;
+import kdr.bassin.presets : BassinConfig;
 
 private enum float TWO_PI = 2.0f * cast(float) PI;
 
@@ -115,8 +115,8 @@ struct LR4Crossover {
   }
 }
 
-/// Main kdr-bassy stereo DSP engine.
-struct BassyEngine {
+/// Main kdr-bassin stereo DSP engine.
+struct BassinEngine {
   enum int SCOPE_LEN = 1024; // 1024-pt ring for crisp low-end FFT (46.8 Hz/bin @ 48k, interpolated)
 
   double sampleRate = 48000.0;
@@ -208,7 +208,7 @@ struct BassyEngine {
     satToneL = 0.0f; satToneR = 0.0f;
   }
 
-  private void updateFilters(ref const BassyConfig cfg) {
+  private void updateFilters(ref const BassinConfig cfg) {
     const float sr = cast(float) sampleRate;
     const bool xoverChanged = fabs(cfg.xoverFreq - lastXoverHz) > 0.05f;
     const bool decayChanged = fabs(cfg.harmDecay - lastHarmDecay) > 0.05f;
@@ -266,7 +266,7 @@ struct BassyEngine {
       const(float)* inL, const(float)* inR,
       float* outL, float* outR,
       int frames,
-      ref const BassyConfig cfg) {
+      ref const BassinConfig cfg) {
     if (frames <= 0) return;
 
     updateFilters(cfg);
@@ -572,7 +572,7 @@ struct BassyEngine {
   }
 
   /// Unwrapped analytic phase shift in radians for KDR/EQ-style color-gradient Phase Backdrop + group delay!
-  static float evalUnwrappedPhaseRad(float hz, ref const BassyConfig cfg) pure @nogc nothrow @safe {
+  static float evalUnwrappedPhaseRad(float hz, ref const BassinConfig cfg) pure @nogc nothrow @safe {
     import std.math : atan2;
     float rad = 0.0f;
 
@@ -602,7 +602,7 @@ struct BassyEngine {
   }
 
   /// Analytic wrapped phase shift in degrees [-180..+180] for KDR/EQ-style Phase View!
-  static float evalPhaseDeg(float hz, ref const BassyConfig cfg) pure @nogc nothrow @safe {
+  static float evalPhaseDeg(float hz, ref const BassinConfig cfg) pure @nogc nothrow @safe {
     float deg = evalUnwrappedPhaseRad(hz, cfg) * (180.0f / cast(float) PI);
     while (deg >  180.0f) deg -= 360.0f;
     while (deg < -180.0f) deg += 360.0f;
@@ -634,7 +634,7 @@ struct BassyEngine {
 // =============================================================================
 
 unittest {
-  BassyEngine eng;
+  BassinEngine eng;
   eng.init(48000.0);
 
   enum int N = 4096;
@@ -646,7 +646,7 @@ unittest {
     inL[i] = s;
     inR[i] = s;
   }
-  BassyConfig cfg;
+  BassinConfig cfg;
   cfg.xoverFreq = 80.0f;
   cfg.harmIntensity = 75.0f;
   cfg.harmDecay = 65.0f;

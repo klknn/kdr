@@ -1,15 +1,15 @@
 /**
- * Curated factory presets for kdr-bassy showcasing RBass warm harmonic lift,
+ * Curated factory presets for kdr-bassin showcasing RBass warm harmonic lift,
  * MaxxBass small-speaker bass replacement, and high-resonance 808 sub-bass.
  *
  * Copyright: kdr 2026.
  * License: Boost License 1.0.
  */
-module kdr.bassy.presets;
+module kdr.bassin.presets;
 
-import kdr.bassy.params;
+import kdr.bassin.params;
 
-struct BassyConfig {
+struct BassinConfig {
   float xoverFreq = 68.0f;
   float harmIntensity = 42.0f;
   float harmDecay = 55.0f;
@@ -47,7 +47,7 @@ struct BassyConfig {
   bool bypass = false;
 }
 
-static immutable string[NUM_BASSY_PRESETS] bassyPresetNames = [
+static immutable string[NUM_BASSIN_PRESETS] bassinPresetNames = [
   "RBass Warm Lift",
   "MaxxBass Club Cut",
   "808 Resonant Sub",
@@ -59,8 +59,8 @@ static immutable string[NUM_BASSY_PRESETS] bassyPresetNames = [
 ];
 
 @nogc nothrow pure @safe
-void loadBassyPreset(int idx, ref BassyConfig cfg) {
-  cfg = BassyConfig.init;
+void loadBassinPreset(int idx, ref BassinConfig cfg) {
+  cfg = BassinConfig.init;
   switch (idx) {
     case 0: // RBass Warm Lift
       cfg.xoverFreq = 68.0f; cfg.harmIntensity = 42.0f; cfg.harmDecay = 55.0f;

@@ -1,5 +1,5 @@
 /**
- * kdr-bassy parameter definitions, enums, and @nogc formatting helpers.
+ * kdr-bassin parameter definitions, enums, and @nogc formatting helpers.
  *
  * Psychoacoustic Bass Enhancer & Resonant Sub-Bass Generator:
  * - Upper Harmonics (Waves RBass / MaxxBass style missing-fundamental generator)
@@ -8,7 +8,7 @@
  * Copyright: kdr 2026.
  * License: Boost License 1.0.
  */
-module kdr.bassy.params;
+module kdr.bassin.params;
 
 import core.stdc.stdio : snprintf;
 import std.math : log2, exp2, fabs, round;
@@ -26,7 +26,7 @@ enum float MIN_XOVER_HZ = 28.0f;
 enum float MAX_XOVER_HZ = 250.0f;
 enum float MIN_SUB_HZ   = 24.0f;
 enum float MAX_SUB_HZ   = 110.0f;
-enum int   NUM_BASSY_PRESETS = 8;
+enum int   NUM_BASSIN_PRESETS = 8;
 
 // =============================================================================
 // Enums & Labels
@@ -100,7 +100,7 @@ static immutable string[] satModeNames = [
 // Parameter Layout
 // =============================================================================
 
-enum BassyParam : int {
+enum BassinParam : int {
   // Upper Harmonics (RBass / MaxxBass)
   xoverFreq = 0,      // 28..250 Hz (default 68 Hz)
   harmIntensity = 1,  // 0..100% (default 42%)
@@ -148,88 +148,88 @@ enum BassyParam : int {
   presetIndex = 33,
 }
 
-enum int TOTAL_BASSY_PARAMS = 34;
+enum int TOTAL_BASSIN_PARAMS = 34;
 
-/// Build all Dplug parameters for kdr-bassy (@nogc nothrow).
-Parameter[] buildBassyParameters() nothrow @nogc {
-  Vec!Parameter params = makeVec!Parameter(TOTAL_BASSY_PARAMS);
+/// Build all Dplug parameters for kdr-bassin (@nogc nothrow).
+Parameter[] buildBassinParameters() nothrow @nogc {
+  Vec!Parameter params = makeVec!Parameter(TOTAL_BASSIN_PARAMS);
 
   // Upper Harmonics
-  params[BassyParam.xoverFreq] = mallocNew!LogFloatParameter(
-    BassyParam.xoverFreq, "Harmonic Freq", "Hz", MIN_XOVER_HZ, MAX_XOVER_HZ, 68.0f);
-  params[BassyParam.harmIntensity] = mallocNew!LinearFloatParameter(
-    BassyParam.harmIntensity, "Harmonic Intensity", "%", 0.0f, 100.0f, 42.0f);
-  params[BassyParam.harmDecay] = mallocNew!LinearFloatParameter(
-    BassyParam.harmDecay, "Harmonic Decay", "%", 0.0f, 100.0f, 55.0f);
-  params[BassyParam.harmPunch] = mallocNew!LinearFloatParameter(
-    BassyParam.harmPunch, "Harmonic Punch", "%", 0.0f, 100.0f, 35.0f);
-  params[BassyParam.harmMode] = mallocNew!EnumParameter(
-    BassyParam.harmMode, "Harmonic Mode", harmonicModeNames, HarmonicMode.warm);
-  params[BassyParam.origBassDb] = mallocNew!LinearFloatParameter(
-    BassyParam.origBassDb, "Original Bass", "dB", -24.0f, 6.0f, 0.0f);
+  params[BassinParam.xoverFreq] = mallocNew!LogFloatParameter(
+    BassinParam.xoverFreq, "Harmonic Freq", "Hz", MIN_XOVER_HZ, MAX_XOVER_HZ, 68.0f);
+  params[BassinParam.harmIntensity] = mallocNew!LinearFloatParameter(
+    BassinParam.harmIntensity, "Harmonic Intensity", "%", 0.0f, 100.0f, 42.0f);
+  params[BassinParam.harmDecay] = mallocNew!LinearFloatParameter(
+    BassinParam.harmDecay, "Harmonic Decay", "%", 0.0f, 100.0f, 55.0f);
+  params[BassinParam.harmPunch] = mallocNew!LinearFloatParameter(
+    BassinParam.harmPunch, "Harmonic Punch", "%", 0.0f, 100.0f, 35.0f);
+  params[BassinParam.harmMode] = mallocNew!EnumParameter(
+    BassinParam.harmMode, "Harmonic Mode", harmonicModeNames, HarmonicMode.warm);
+  params[BassinParam.origBassDb] = mallocNew!LinearFloatParameter(
+    BassinParam.origBassDb, "Original Bass", "dB", -24.0f, 6.0f, 0.0f);
 
   // Lower Resonant Sub-Bass
-  params[BassyParam.subFreq] = mallocNew!LogFloatParameter(
-    BassyParam.subFreq, "Sub Freq", "Hz", MIN_SUB_HZ, MAX_SUB_HZ, 45.0f);
-  params[BassyParam.subReso] = mallocNew!LinearFloatParameter(
-    BassyParam.subReso, "Sub Resonance", "%", 0.0f, 95.0f, 52.0f);
-  params[BassyParam.subAmount] = mallocNew!LinearFloatParameter(
-    BassyParam.subAmount, "Sub Amount", "%", 0.0f, 100.0f, 38.0f);
-  params[BassyParam.subDecayMs] = mallocNew!LogFloatParameter(
-    BassyParam.subDecayMs, "Sub Decay", "ms", 15.0f, 600.0f, 140.0f);
-  params[BassyParam.subOctBlend] = mallocNew!LinearFloatParameter(
-    BassyParam.subOctBlend, "Sub Octave Blend", "%", 0.0f, 100.0f, 55.0f);
-  params[BassyParam.subHpf] = mallocNew!EnumParameter(
-    BassyParam.subHpf, "Sub HPF", subHpfModeNames, SubHpfMode.hz25);
+  params[BassinParam.subFreq] = mallocNew!LogFloatParameter(
+    BassinParam.subFreq, "Sub Freq", "Hz", MIN_SUB_HZ, MAX_SUB_HZ, 45.0f);
+  params[BassinParam.subReso] = mallocNew!LinearFloatParameter(
+    BassinParam.subReso, "Sub Resonance", "%", 0.0f, 95.0f, 52.0f);
+  params[BassinParam.subAmount] = mallocNew!LinearFloatParameter(
+    BassinParam.subAmount, "Sub Amount", "%", 0.0f, 100.0f, 38.0f);
+  params[BassinParam.subDecayMs] = mallocNew!LogFloatParameter(
+    BassinParam.subDecayMs, "Sub Decay", "ms", 15.0f, 600.0f, 140.0f);
+  params[BassinParam.subOctBlend] = mallocNew!LinearFloatParameter(
+    BassinParam.subOctBlend, "Sub Octave Blend", "%", 0.0f, 100.0f, 55.0f);
+  params[BassinParam.subHpf] = mallocNew!EnumParameter(
+    BassinParam.subHpf, "Sub HPF", subHpfModeNames, SubHpfMode.hz25);
 
   // Global / Output
-  params[BassyParam.monoLow] = mallocNew!BoolParameter(
-    BassyParam.monoLow, "Mono Low", true);
-  params[BassyParam.softClip] = mallocNew!BoolParameter(
-    BassyParam.softClip, "Soft Clip", true);
-  params[BassyParam.monitorMode] = mallocNew!EnumParameter(
-    BassyParam.monitorMode, "Monitor", monitorModeNames, MonitorMode.full);
-  params[BassyParam.mix] = mallocNew!LinearFloatParameter(
-    BassyParam.mix, "Mix", "%", 0.0f, 100.0f, 100.0f);
-  params[BassyParam.outputGainDb] = mallocNew!LinearFloatParameter(
-    BassyParam.outputGainDb, "Output Gain", "dB", -24.0f, 12.0f, 0.0f);
-  params[BassyParam.bypass] = mallocNew!BoolParameter(
-    BassyParam.bypass, "Bypass", false);
+  params[BassinParam.monoLow] = mallocNew!BoolParameter(
+    BassinParam.monoLow, "Mono Low", true);
+  params[BassinParam.softClip] = mallocNew!BoolParameter(
+    BassinParam.softClip, "Soft Clip", true);
+  params[BassinParam.monitorMode] = mallocNew!EnumParameter(
+    BassinParam.monitorMode, "Monitor", monitorModeNames, MonitorMode.full);
+  params[BassinParam.mix] = mallocNew!LinearFloatParameter(
+    BassinParam.mix, "Mix", "%", 0.0f, 100.0f, 100.0f);
+  params[BassinParam.outputGainDb] = mallocNew!LinearFloatParameter(
+    BassinParam.outputGainDb, "Output Gain", "dB", -24.0f, 12.0f, 0.0f);
+  params[BassinParam.bypass] = mallocNew!BoolParameter(
+    BassinParam.bypass, "Bypass", false);
 
-  params[BassyParam.subAttackMs] = mallocNew!LogFloatParameter(
-    BassyParam.subAttackMs, "Sub Attack", "ms", 0.5f, 120.0f, 4.0f);
-  params[BassyParam.harmAttackMs] = mallocNew!LogFloatParameter(
-    BassyParam.harmAttackMs, "Harmonic Attack", "ms", 0.5f, 80.0f, 2.5f);
-  params[BassyParam.showPhase] = mallocNew!BoolParameter(
-    BassyParam.showPhase, "Phase View", true).nonAutomatable();
-  params[BassyParam.subEnabled] = mallocNew!BoolParameter(
-    BassyParam.subEnabled, "Resonator On", true);
-  params[BassyParam.harmEnabled] = mallocNew!BoolParameter(
-    BassyParam.harmEnabled, "Harmonizer On", true);
-  params[BassyParam.subDyn] = mallocNew!LinearFloatParameter(
-    BassyParam.subDyn, "Sub Dynamic", "%", -100.0f, 100.0f, 0.0f);
-  params[BassyParam.harmDyn] = mallocNew!LinearFloatParameter(
-    BassyParam.harmDyn, "Harmonic Dynamic", "%", -100.0f, 100.0f, 0.0f);
+  params[BassinParam.subAttackMs] = mallocNew!LogFloatParameter(
+    BassinParam.subAttackMs, "Sub Attack", "ms", 0.5f, 120.0f, 4.0f);
+  params[BassinParam.harmAttackMs] = mallocNew!LogFloatParameter(
+    BassinParam.harmAttackMs, "Harmonic Attack", "ms", 0.5f, 80.0f, 2.5f);
+  params[BassinParam.showPhase] = mallocNew!BoolParameter(
+    BassinParam.showPhase, "Phase View", true).nonAutomatable();
+  params[BassinParam.subEnabled] = mallocNew!BoolParameter(
+    BassinParam.subEnabled, "Resonator On", true);
+  params[BassinParam.harmEnabled] = mallocNew!BoolParameter(
+    BassinParam.harmEnabled, "Harmonizer On", true);
+  params[BassinParam.subDyn] = mallocNew!LinearFloatParameter(
+    BassinParam.subDyn, "Sub Dynamic", "%", -100.0f, 100.0f, 0.0f);
+  params[BassinParam.harmDyn] = mallocNew!LinearFloatParameter(
+    BassinParam.harmDyn, "Harmonic Dynamic", "%", -100.0f, 100.0f, 0.0f);
 
-  params[BassyParam.satEnabled] = mallocNew!BoolParameter(
-    BassyParam.satEnabled, "Saturator On", true);
-  params[BassyParam.satMode] = mallocNew!EnumParameter(
-    BassyParam.satMode, "Saturator Mode", satModeNames, SatMode.tape);
-  params[BassyParam.satDrive] = mallocNew!LinearFloatParameter(
-    BassyParam.satDrive, "Saturator Drive", "%", 0.0f, 100.0f, 28.0f);
-  params[BassyParam.satBias] = mallocNew!LinearFloatParameter(
-    BassyParam.satBias, "Saturator Bias", "%", -100.0f, 100.0f, 15.0f);
-  params[BassyParam.satTone] = mallocNew!LinearFloatParameter(
-    BassyParam.satTone, "Saturator Tone", "%", -100.0f, 100.0f, 0.0f);
-  params[BassyParam.satDyn] = mallocNew!LinearFloatParameter(
-    BassyParam.satDyn, "Saturator Dynamic", "%", -100.0f, 100.0f, 25.0f);
-  params[BassyParam.satMix] = mallocNew!LinearFloatParameter(
-    BassyParam.satMix, "Saturator Mix", "%", 0.0f, 100.0f, 45.0f);
-  params[BassyParam.satTrimDb] = mallocNew!LinearFloatParameter(
-    BassyParam.satTrimDb, "Saturator Trim", "dB", -12.0f, 12.0f, 0.0f);
+  params[BassinParam.satEnabled] = mallocNew!BoolParameter(
+    BassinParam.satEnabled, "Saturator On", true);
+  params[BassinParam.satMode] = mallocNew!EnumParameter(
+    BassinParam.satMode, "Saturator Mode", satModeNames, SatMode.tape);
+  params[BassinParam.satDrive] = mallocNew!LinearFloatParameter(
+    BassinParam.satDrive, "Saturator Drive", "%", 0.0f, 100.0f, 28.0f);
+  params[BassinParam.satBias] = mallocNew!LinearFloatParameter(
+    BassinParam.satBias, "Saturator Bias", "%", -100.0f, 100.0f, 15.0f);
+  params[BassinParam.satTone] = mallocNew!LinearFloatParameter(
+    BassinParam.satTone, "Saturator Tone", "%", -100.0f, 100.0f, 0.0f);
+  params[BassinParam.satDyn] = mallocNew!LinearFloatParameter(
+    BassinParam.satDyn, "Saturator Dynamic", "%", -100.0f, 100.0f, 25.0f);
+  params[BassinParam.satMix] = mallocNew!LinearFloatParameter(
+    BassinParam.satMix, "Saturator Mix", "%", 0.0f, 100.0f, 45.0f);
+  params[BassinParam.satTrimDb] = mallocNew!LinearFloatParameter(
+    BassinParam.satTrimDb, "Saturator Trim", "dB", -12.0f, 12.0f, 0.0f);
 
-  params[BassyParam.presetIndex] = mallocNew!IntegerParameter(
-    BassyParam.presetIndex, "Preset", "", 0, NUM_BASSY_PRESETS - 1, 0).nonAutomatable();
+  params[BassinParam.presetIndex] = mallocNew!IntegerParameter(
+    BassinParam.presetIndex, "Preset", "", 0, NUM_BASSIN_PRESETS - 1, 0).nonAutomatable();
 
   return params.releaseData();
 }
@@ -264,11 +264,11 @@ const(char)[] formatNoteFromFreq(float hz, ref char[16] buf) {
 }
 
 unittest {
-  Parameter[] ps = buildBassyParameters();
-  assert(ps.length == TOTAL_BASSY_PARAMS);
-  assert(ps[BassyParam.xoverFreq].index == 0);
-  assert(ps[BassyParam.presetIndex].index == TOTAL_BASSY_PARAMS - 1);
-  assert(!ps[BassyParam.presetIndex].isAutomatable());
+  Parameter[] ps = buildBassinParameters();
+  assert(ps.length == TOTAL_BASSIN_PARAMS);
+  assert(ps[BassinParam.xoverFreq].index == 0);
+  assert(ps[BassinParam.presetIndex].index == TOTAL_BASSIN_PARAMS - 1);
+  assert(!ps[BassinParam.presetIndex].isAutomatable());
 
   char[16] b;
   assert(formatNoteFromFreq(55.0f, b) == "A1");
