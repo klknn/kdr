@@ -27,31 +27,19 @@ jobs:
           - windows-latest
           - ubuntu-latest
           - macOS-latest
-        plugin:
-          - synth2
-          - synth2p1
-          - khrm
-          - rezonizer
-          - hott
-          - freeverb
-          - envtool
-          - epiano2
-          - stutter
-          - eq
-          - bassin
         compiler:
           - 'ldc-latest'
     steps:
     # Checkout
     - name: Checkout master branch
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
       with:
         fetch-depth: 0
 
-    # Cache
+    # Cache VST2 SDK
     - name: Cache
       id: kdr-cache
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
         path: ${{ env.VST2_SDK }}
         key: kdr-cache
@@ -76,8 +64,12 @@ jobs:
         cp "./VST3 SDK/pluginterfaces/vst2.x/aeffect.h" ${{ env.VST2_SDK }}/pluginterfaces/vst2.x/aeffect.h
         cp "./VST3 SDK/pluginterfaces/vst2.x/aeffectx.h" ${{ env.VST2_SDK }}/pluginterfaces/vst2.x/aeffectx.h
 
-    - name: Build
+    - name: Build & Archive All Plugins
       run: |
+        $PluginList = @(
+          "synth2", "synth2p1", "khrm", "rezonizer", "hott",
+          "freeverb", "envtool", "epiano2", "stutter", "eq", "bassin"
+        )
         if ("${{ matrix.os }}" -like 'windows*') {
           $Plugins = "-c VST2 -c VST3"
         } elseif ("${{ matrix.os }}" -like 'macOS*') {
@@ -85,25 +77,29 @@ jobs:
         } elseif ("${{ matrix.os }}" -like 'ubuntu*') {
           $Plugins = "-c VST2 -c VST3 -c LV2"
         }
-        $esc = '--%'
-        dub run dplug:dplug-build -- $esc $Plugins --final
-      working-directory: bin/${{ matrix.plugin }}
-
-    - name: Archive zip
-      run: |
-        7z a ${{ matrix.os }}-${{ matrix.plugin }}.zip ./bin/${{ matrix.plugin }}/builds
+        mkdir -Force release_zips | Out-Null
+        foreach ($p in $PluginList) {
+          Write-Host "=== Building $p (${{ matrix.os }}) ==="
+          Push-Location "bin/$p"
+          $esc = '--%'
+          dub run dplug:dplug-build -- $esc $Plugins --final
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Pop-Location
+          7z a "release_zips/${{ matrix.os }}-$p.zip" "./bin/$p/builds"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
 
     - name: Upload
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ matrix.os }}-${{ matrix.plugin }}
-        path: ${{ matrix.os }}-${{ matrix.plugin }}.zip
+        name: ${{ matrix.os }}-plugins
+        path: release_zips/*.zip
 
     - name: Release
-      uses: softprops/action-gh-release@v1
+      uses: softprops/action-gh-release@v2
       if: startsWith(github.ref, 'refs/tags/')
       with:
-        files: ${{ matrix.os }}-${{ matrix.plugin }}.zip
+        files: release_zips/*.zip
 
   Skip:
     if: "contains(github.event.head_commit.message, '[skip ci]')"
