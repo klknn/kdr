@@ -74,6 +74,22 @@ struct Biquad2 {
     a2 = (1.0f - alpha) * invA0;
   }
 
+  /// 2nd-order RBJ All-Pass Filter (exact unity magnitude, 360° phase rotation per stage).
+  void setAllPass(float freq, float q, float sr) {
+    freq = clampFreq(freq, sr);
+    if (q < 0.1f) q = 0.1f;
+    const float w0 = TWO_PI * freq / sr;
+    const float cs = cos(w0);
+    const float sn = sin(w0);
+    const float alpha = sn / (2.0f * q);
+    const float invA0 = 1.0f / (1.0f + alpha);
+    b0 = (1.0f - alpha) * invA0;
+    b1 = (-2.0f * cs) * invA0;
+    b2 = (1.0f + alpha) * invA0;
+    a1 = b1;
+    a2 = b0;
+  }
+
   float process(float x) {
     const float y = b0 * x + z1;
     z1 = b1 * x - a1 * y + z2;
@@ -154,6 +170,13 @@ struct BassinEngine {
   float lastSubReso = -1.0f;
   int   lastSubHpf = -1;
 
+  // Multi-Stage All-Pass Disperser (up to 16 cascaded 2nd-order APFs per channel, BEFORE Saturator!)
+  enum int MAX_DISP_STAGES = 16;
+  Biquad2[MAX_DISP_STAGES] dispApL, dispApR;
+  float lastDispFreqL = -1.0f, lastDispFreqR = -1.0f;
+  float lastDispPinch = -1.0f;
+  int   lastDispStages = -1;
+
   // Saturator DC blocker & 1-pole tone filter states (L/R)
   float satDcXL = 0.0f, satDcYL = 0.0f;
   float satDcXR = 0.0f, satDcYR = 0.0f;
@@ -170,6 +193,7 @@ struct BassinEngine {
   float meterOutL = 0.0f, meterOutR = 0.0f;
   float meterHarm = 0.0f;
   float meterSub = 0.0f;
+  float meterDisp = 0.0f;
   float meterSat = 0.0f;
   float liveSubDynMul = 1.0f;  // Live Dynamic-EQ excursion multiplier for GUI animation
   float liveHarmDynMul = 1.0f; // Live Dynamic-EQ excursion multiplier for GUI animation
@@ -201,8 +225,10 @@ struct BassinEngine {
     lastSubHpf = -1;
     meterInL = 0.0f; meterInR = 0.0f;
     meterOutL = 0.0f; meterOutR = 0.0f;
-    meterHarm = 0.0f; meterSub = 0.0f; meterSat = 0.0f;
+    meterHarm = 0.0f; meterSub = 0.0f; meterDisp = 0.0f; meterSat = 0.0f;
     liveSubDynMul = 1.0f; liveHarmDynMul = 1.0f;
+    foreach (k; 0 .. MAX_DISP_STAGES) { dispApL[k].reset(); dispApR[k].reset(); }
+    lastDispFreqL = -1.0f; lastDispFreqR = -1.0f; lastDispPinch = -1.0f; lastDispStages = -1;
     satDcXL = 0.0f; satDcYL = 0.0f;
     satDcXR = 0.0f; satDcYR = 0.0f;
     satToneL = 0.0f; satToneR = 0.0f;
@@ -297,8 +323,31 @@ struct BassinEngine {
 
     float blkInL = 0.0f, blkInR = 0.0f;
     float blkOutL = 0.0f, blkOutR = 0.0f;
-    float blkHarm = 0.0f, blkSub = 0.0f, blkSat = 0.0f;
+    float blkHarm = 0.0f, blkSub = 0.0f, blkDisp = 0.0f, blkSat = 0.0f;
     float blkSubDyn = 1.0f, blkHarmDyn = 1.0f;
+
+    // Multi-Stage All-Pass Disperser coefficients (updated per-block with stereo spread & dynamic sweep!)
+    const int dispStageIdx = clampI(cast(int) cfg.dispStages, 0, 7);
+    const int dispN = dispStageCounts[dispStageIdx];
+    const float dispMixN = clampF(cfg.dispMix * 0.01f, 0.0f, 1.0f);
+    const float dispSpreadN = clampF(cfg.dispSpread * 0.01f, 0.0f, 1.0f);
+    const float dispDynN = clampF(cfg.dispDyn * 0.01f, -1.0f, 1.0f);
+    if (cfg.dispEnabled) {
+      const float dynEnv = clampF(envLowFast * 3.5f, 0.0f, 1.2f);
+      const float dynOct = dispDynN * dynEnv * 0.85f;
+      const float baseF = clampF(cfg.dispFreq * pow(2.0f, dynOct), 20.0f, 2400.0f);
+      const float fL = clampF(baseF * pow(2.0f, -dispSpreadN * 0.25f), 20.0f, 2400.0f);
+      const float fR = clampF(baseF * pow(2.0f,  dispSpreadN * 0.25f), 20.0f, 2400.0f);
+      const float qD = clampF(cfg.dispPinch, 0.25f, 8.0f);
+      if (fabs(fL - lastDispFreqL) > 0.1f || fabs(fR - lastDispFreqR) > 0.1f ||
+          fabs(qD - lastDispPinch) > 0.01f || dispN != lastDispStages) {
+        foreach (k; 0 .. dispN) {
+          dispApL[k].setAllPass(fL, qD, sr);
+          dispApR[k].setAllPass(fR, qD, sr);
+        }
+        lastDispFreqL = fL; lastDispFreqR = fR; lastDispPinch = qD; lastDispStages = dispN;
+      }
+    }
 
     const float subDynN  = clampF(cfg.subDyn * 0.01f, -1.0f, 1.0f);
     const float harmDynN = clampF(cfg.harmDyn * 0.01f, -1.0f, 1.0f);
@@ -462,6 +511,20 @@ struct BassinEngine {
         wetR = outHpfR.process(wetR);
       }
 
+      // 4A. Multi-Stage All-Pass Disperser (`⏻ DISPERSER`: routed RIGHT BEFORE Saturator!)
+      if (cfg.dispEnabled && dispMixN > 0.001f && cfg.monitorMode == MonitorMode.full) {
+        float apL = wetL;
+        float apR = wetR;
+        foreach (k; 0 .. dispN) {
+          apL = dispApL[k].process(apL);
+          apR = dispApR[k].process(apR);
+        }
+        const float dDiff = 0.5f * (fabs(apL - wetL) + fabs(apR - wetR));
+        if (dDiff > blkDisp) blkDisp = dDiff;
+        wetL = wetL * (1.0f - dispMixN) + apL * dispMixN;
+        wetR = wetR * (1.0f - dispMixN) + apR * dispMixN;
+      }
+
       // 4B. Dedicated Bass Saturator stage (`⏻ SATURATOR`: Tape / Tube / Soft / Fold + Dynamic Drive!)
       if (cfg.satEnabled && satMixN > 0.001f && cfg.monitorMode == MonitorMode.full) {
         const float sDyn = clampF(envLowFast * 3.6f, 0.0f, 1.4f);
@@ -524,6 +587,7 @@ struct BassinEngine {
     meterOutR = (blkOutR > meterOutR) ? blkOutR : (meterOutR * 0.85f + blkOutR * 0.15f);
     meterHarm = (blkHarm > meterHarm) ? blkHarm : (meterHarm * 0.84f + blkHarm * 0.16f);
     meterSub  = (blkSub  > meterSub)  ? blkSub  : (meterSub  * 0.84f + blkSub  * 0.16f);
+    meterDisp = (blkDisp > meterDisp) ? blkDisp : (meterDisp * 0.84f + blkDisp * 0.16f);
     meterSat  = (blkSat  > meterSat)  ? blkSat  : (meterSat  * 0.84f + blkSat  * 0.16f);
     liveSubDynMul  = liveSubDynMul  * 0.72f + blkSubDyn  * 0.28f;
     liveHarmDynMul = liveHarmDynMul * 0.72f + blkHarmDyn * 0.28f;
@@ -597,6 +661,16 @@ struct BassinEngine {
     if (hpfHz > 1.0f) {
       const float rh = hz / hpfHz;
       rad += cast(float) PI - atan2(1.41421356f * rh, 1.0f - rh * rh);
+    }
+
+    // 4. Multi-Stage All-Pass Disperser phase rotation: N * (-2 * atan2(r/Q, 1 - r^2))!
+    if (cfg.dispEnabled && cfg.dispMix > 0.5f) {
+      const int dIdx = clampI(cast(int) cfg.dispStages, 0, 7);
+      const int nStages = dispStageCounts[dIdx];
+      const float rd = hz / (cfg.dispFreq > 10.0f ? cfg.dispFreq : 10.0f);
+      const float qD = clampF(cfg.dispPinch, 0.25f, 8.0f);
+      const float mixW = clampF(cfg.dispMix * 0.01f, 0.0f, 1.0f);
+      rad += cast(float) nStages * (-2.0f * atan2(rd / qD, 1.0f - rd * rd)) * mixW;
     }
     return rad;
   }

@@ -41,6 +41,13 @@ struct BassinConfig {
   float satDyn = 25.0f;
   float satMix = 45.0f;
   float satTrimDb = 0.0f;
+  bool dispEnabled = true;
+  float dispFreq = 110.0f;
+  DispStages dispStages = DispStages.x4;
+  float dispPinch = 1.4f;
+  float dispSpread = 0.0f;
+  float dispDyn = 0.0f;
+  float dispMix = 100.0f;
   MonitorMode monitorMode = MonitorMode.full;
   float mix = 100.0f;
   float outputGainDb = 0.0f;
@@ -76,12 +83,13 @@ void loadBassinPreset(int idx, ref BassinConfig cfg) {
       cfg.subDecayMs = 95.0f; cfg.subOctBlend = 35.0f; cfg.subHpf = SubHpfMode.hz30;
       break;
 
-    case 2: // 808 Resonant Sub (high-Q booming sub underneath!)
+    case 2: // 808 Resonant Sub (high-Q booming sub + 6x All-Pass punch into Tape Saturator!)
       cfg.xoverFreq = 62.0f; cfg.harmIntensity = 36.0f; cfg.harmDecay = 42.0f; cfg.harmAttackMs = 3.0f; cfg.harmDyn = 32.0f;
       cfg.harmPunch = 25.0f; cfg.harmMode = HarmonicMode.tube; cfg.origBassDb = -1.5f;
       cfg.subFreq = 41.2f; // E1
       cfg.subReso = 84.0f; cfg.subAmount = 74.0f; cfg.subAttackMs = 3.5f; cfg.subDyn = 48.0f;
       cfg.subDecayMs = 340.0f; cfg.subOctBlend = 68.0f; cfg.subHpf = SubHpfMode.hz25;
+      cfg.dispEnabled = true; cfg.dispFreq = 125.0f; cfg.dispStages = DispStages.x6; cfg.dispPinch = 1.8f;
       break;
 
     case 3: // Kick Chest & Boom

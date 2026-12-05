@@ -96,6 +96,26 @@ static immutable string[] satModeNames = [
   "Fold",
 ];
 
+/// Multi-Stage All-Pass Disperser stage count (matching KDR/EQ: 1x..16x 2nd-order APF).
+enum DispStages : int {
+  x1 = 0,
+  x2 = 1,
+  x3 = 2,
+  x4 = 3,
+  x6 = 4,
+  x8 = 5,
+  x12 = 6,
+  x16 = 7,
+}
+
+static immutable string[] dispStageNames = [
+  "1x AP", "2x AP", "3x AP", "4x AP", "6x AP", "8x AP", "12x AP", "16x AP",
+];
+
+static immutable int[8] dispStageCounts = [
+  1, 2, 3, 4, 6, 8, 12, 16,
+];
+
 // =============================================================================
 // Parameter Layout
 // =============================================================================
@@ -144,11 +164,20 @@ enum BassinParam : int {
   satMix = 31,        // 0..100%
   satTrimDb = 32,     // -12..+12 dB
 
+  // Multi-Stage All-Pass Disperser (`⏻ DISPERSER`, routed right BEFORE Saturator!)
+  dispEnabled = 33,   // bool: DISPERSER power on/off
+  dispFreq = 34,      // 24..1200 Hz (focal dispersion frequency)
+  dispStages = 35,    // 1x..16x cascaded 2nd-order APF
+  dispPinch = 36,     // 0.2..8.0 (Q / group-delay sharpness)
+  dispSpread = 37,    // 0..100% (stereo L/R dispersion offset)
+  dispDyn = 38,       // -100..+100% (dynamic frequency sweep on hits)
+  dispMix = 39,       // 0..100% (100% = pure all-pass; <100% = phaser comb)
+
   // Persisted factory preset index (non-automatable, kept at end for compatibility)
-  presetIndex = 33,
+  presetIndex = 40,
 }
 
-enum int TOTAL_BASSIN_PARAMS = 34;
+enum int TOTAL_BASSIN_PARAMS = 41;
 
 /// Build all Dplug parameters for kdr-bassin (@nogc nothrow).
 Parameter[] buildBassinParameters() nothrow @nogc {
@@ -227,6 +256,21 @@ Parameter[] buildBassinParameters() nothrow @nogc {
     BassinParam.satMix, "Saturator Mix", "%", 0.0f, 100.0f, 45.0f);
   params[BassinParam.satTrimDb] = mallocNew!LinearFloatParameter(
     BassinParam.satTrimDb, "Saturator Trim", "dB", -12.0f, 12.0f, 0.0f);
+
+  params[BassinParam.dispEnabled] = mallocNew!BoolParameter(
+    BassinParam.dispEnabled, "Disperser On", true);
+  params[BassinParam.dispFreq] = mallocNew!LogFloatParameter(
+    BassinParam.dispFreq, "Disperser Freq", "Hz", 24.0f, 1200.0f, 110.0f);
+  params[BassinParam.dispStages] = mallocNew!EnumParameter(
+    BassinParam.dispStages, "Disperser Stages", dispStageNames, DispStages.x4);
+  params[BassinParam.dispPinch] = mallocNew!LogFloatParameter(
+    BassinParam.dispPinch, "Disperser Pinch", "Q", 0.25f, 8.0f, 1.4f);
+  params[BassinParam.dispSpread] = mallocNew!LinearFloatParameter(
+    BassinParam.dispSpread, "Disperser Spread", "%", 0.0f, 100.0f, 0.0f);
+  params[BassinParam.dispDyn] = mallocNew!LinearFloatParameter(
+    BassinParam.dispDyn, "Disperser Dynamic", "%", -100.0f, 100.0f, 0.0f);
+  params[BassinParam.dispMix] = mallocNew!LinearFloatParameter(
+    BassinParam.dispMix, "Disperser Mix", "%", 0.0f, 100.0f, 100.0f);
 
   params[BassinParam.presetIndex] = mallocNew!IntegerParameter(
     BassinParam.presetIndex, "Preset", "", 0, NUM_BASSIN_PRESETS - 1, 0).nonAutomatable();

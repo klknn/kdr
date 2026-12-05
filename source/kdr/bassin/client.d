@@ -135,6 +135,13 @@ public:
     cachedCfg.satDyn        = readFloat(ps[BassinParam.satDyn]);
     cachedCfg.satMix        = readFloat(ps[BassinParam.satMix]);
     cachedCfg.satTrimDb     = readFloat(ps[BassinParam.satTrimDb]);
+    cachedCfg.dispEnabled   = readBool(ps[BassinParam.dispEnabled]);
+    cachedCfg.dispFreq      = readFloat(ps[BassinParam.dispFreq]);
+    cachedCfg.dispStages    = cast(DispStages) readInt(ps[BassinParam.dispStages]);
+    cachedCfg.dispPinch     = readFloat(ps[BassinParam.dispPinch]);
+    cachedCfg.dispSpread    = readFloat(ps[BassinParam.dispSpread]);
+    cachedCfg.dispDyn       = readFloat(ps[BassinParam.dispDyn]);
+    cachedCfg.dispMix       = readFloat(ps[BassinParam.dispMix]);
     currentPresetIdx        = readInt(ps[BassinParam.presetIndex]);
   }
 
@@ -182,6 +189,13 @@ public:
     writeFloat(ps[BassinParam.satDyn], cfg.satDyn);
     writeFloat(ps[BassinParam.satMix], cfg.satMix);
     writeFloat(ps[BassinParam.satTrimDb], cfg.satTrimDb);
+    writeBool(ps[BassinParam.dispEnabled], cfg.dispEnabled);
+    writeFloat(ps[BassinParam.dispFreq], cfg.dispFreq);
+    writeInt(ps[BassinParam.dispStages], cast(int) cfg.dispStages);
+    writeFloat(ps[BassinParam.dispPinch], cfg.dispPinch);
+    writeFloat(ps[BassinParam.dispSpread], cfg.dispSpread);
+    writeFloat(ps[BassinParam.dispDyn], cfg.dispDyn);
+    writeFloat(ps[BassinParam.dispMix], cfg.dispMix);
     writeInt(ps[BassinParam.presetIndex], presetIdx);
 
     syncConfigFromParams();
