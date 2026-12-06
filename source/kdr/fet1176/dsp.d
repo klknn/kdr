@@ -493,6 +493,9 @@ struct FetEngine {
         vuTarget = (pk > 1e-5f) ? (20.0f * log10(pk) + 14.0f) : -22.0f;
         break;
       }
+      case FetVuMode.cuv:
+        vuTarget = -meterGrDb;
+        break;
       case FetVuMode.off:
         vuTarget = -22.0f;
         break;

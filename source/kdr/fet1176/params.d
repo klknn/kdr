@@ -54,13 +54,15 @@ enum FetVuMode : int {
   gr   = 0,
   out_ = 1,
   in_  = 2,
-  off  = 3,
+  cuv  = 3,
+  off  = 4,
 }
 
 static immutable string[] fetVuNames = [
   "GR",
   "OUT",
   "IN",
+  "CUV",
   "OFF",
 ];
 
