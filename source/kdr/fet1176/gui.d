@@ -77,15 +77,20 @@ public:
   }
 
   override Click onMouseClick(int x, int y, int button, bool isDoubleClick, MouseState mstate) {
-    return _host.handleMouseClick(_host.toLogicalX(x), _host.toLogicalY(y), button, isDoubleClick, mstate);
+    Click res = _host.handleMouseClick(_host.toLogicalX(x), _host.toLogicalY(y), button, isDoubleClick, mstate);
+    _pendingStartDrag = (res == Click.startDrag);
+    return res;
   }
+  override void onBeginDrag() { _pendingStartDrag = false; }
   override void onMouseMove(int x, int y, int dx, int dy, MouseState mstate) {
     _host.handleMouseMove(_host.toLogicalX(x), _host.toLogicalY(y));
   }
   override void onMouseDrag(int x, int y, int dx, int dy, MouseState mstate) {
     _host.handleMouseDrag(_host.toLogicalX(x), _host.toLogicalY(y), mstate);
   }
-  override void onStopDrag() { _host.handleStopDrag(); }
+  override void onStopDrag() {
+    if (!_pendingStartDrag) _host.handleStopDrag();
+  }
   override void onMouseExit() { _host.handleMouseExit(); }
 
   override void onAnimate(double dt, double time) {
@@ -100,6 +105,7 @@ public:
 private:
   FetGUI _host;
   Canvas _canvas;
+  bool _pendingStartDrag = false;
 }
 
 class FetGUI : GUIGraphics, IParameterListener {
@@ -175,6 +181,15 @@ nothrow @nogc:
     bool testClick(int x, int y, MouseButton mb = MouseButton.left, bool dbl = false) {
       MouseState mstate;
       return _windowListener.onMouseClick(x, y, mb, dbl, mstate);
+    }
+    void testMove(int x, int y, int dx, int dy) {
+      MouseState mstate;
+      mstate.leftButtonDown = true;
+      _windowListener.onMouseMove(x, y, dx, dy, mstate);
+    }
+    void testRelease(int x = 0, int y = 0, MouseButton mb = MouseButton.left) {
+      MouseState mstate;
+      _windowListener.onMouseRelease(x, y, mb, mstate);
     }
     void testAnimate(double dt, double time) { _windowListener.onAnimate(dt, time); }
     ImageRef!RGBA testFramebuffer() { return _renderedBuffer.toRef(); }
@@ -909,35 +924,11 @@ package:
     }
   }
 
-  /// Theme-aware rotary dial (uses dark knob cap & dark labels on Whiteface, standard `kdr.ui.drawDial` on Blackface).
+  /// Theme-aware rotary dial delegating directly to shared `kdr.ui.drawDial` (unified from kdr-eq).
   private void drawThemeDial(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
                              float cx, float cy, float r, double normValD, bool bipolar, RGBA accent,
                              string label, const(char)[] valueText) {
-    if (!isWhiteFace()) {
-      ui.drawDial(c, _font, cropped, dirty, scale, cx, cy, r, normValD, bipolar, accent, label, valueText);
-      return;
-    }
-    const float nv = clampF(cast(float) normValD, 0.0f, 1.0f);
-    const float startAng = 0.75f * PI_F, sweepAng = 1.50f * PI_F, valAng = startAng + nv * sweepAng;
-    const float sc = (scale > 0.0f) ? scale : 1.0f;
-    cx = snapToScale(cx, sc);
-    cy = snapToScale(cy, sc);
-    ui.fillCircle(c, cx, cy, r - 3.5f, RGBA(40, 44, 56, 235), sc);
-    ui.strokeCircle(c, cx, cy, r - 3.5f, RGBA(18, 22, 32, 160), physBorder(sc), sc);
-    drawArc(c, cx, cy, r, startAng, startAng + sweepAng, RGBA(110, 120, 144, 85), 3.0f);
-    if (bipolar) {
-      const float midAng = startAng + 0.5f * sweepAng;
-      if (valAng >= midAng) drawArc(c, cx, cy, r, midAng, valAng, accent, 3.2f);
-      else drawArc(c, cx, cy, r, valAng, midAng, accent, 3.2f);
-    } else if (nv > 0.005f) {
-      drawArc(c, cx, cy, r, startAng, valAng, accent, 3.2f);
-    }
-    drawThickLine(c, cx + cos(valAng) * (r * 0.32f), cy + sin(valAng) * (r * 0.32f),
-                  cx + cos(valAng) * (r - 4.5f), cy + sin(valAng) * (r - 4.5f), 2.0f, colTextBright);
-    drawTxt(cropped, dirty, scale, label, cx, cy - r - 8.0f, 10.5f, themeTextMuted(),
-            HorizontalAlignment.center, VerticalAlignment.baseline);
-    drawTxt(cropped, dirty, scale, valueText, cx, cy + r + 15.0f, 11.0f, themeTextPrimary(),
-            HorizontalAlignment.center, VerticalAlignment.baseline);
+    ui.drawDial(c, _font, cropped, dirty, scale, cx, cy, r, normValD, bipolar, accent, label, valueText, isWhiteFace());
   }
 
   private void drawPopupMenu(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
@@ -1056,23 +1047,13 @@ package:
   void handleMouseMove(float x, float y) { _hoverX = x; _hoverY = y; }
   void handleMouseDrag(float x, float y, MouseState mstate) {
     _hoverX = x; _hoverY = y;
-    if (_dragParamIdx >= 0) {
-      const double sens = mstate.shiftPressed ? 0.0018 : 0.0055;
-      setNormParam(_dragParamIdx, _dragStartNorm + cast(double)(_dragStartY - y) * sens);
-    }
+    _paramDrag.drag(_params, _hasClient, y, mstate);
   }
-  void handleStopDrag() { _dragParamIdx = -1; }
+  void handleStopDrag() { _paramDrag.stop(); }
   void handleMouseExit() { _hoverX = -100.0f; _hoverY = -100.0f; }
 
   private Click startParamDrag(int idx, float y, bool dbl) {
-    if (dbl && idx >= 0 && idx < cast(int) _params.length) {
-      setNormParam(idx, _params[idx].getNormalizedDefault());
-      return Click.handled;
-    }
-    _dragParamIdx = idx;
-    _dragStartNorm = getNormParam(idx);
-    _dragStartY = y;
-    return Click.startDrag;
+    return _paramDrag.begin(_params, _hasClient, idx, y, dbl);
   }
 
   // ===========================================================================
@@ -1129,9 +1110,7 @@ private:
 
   bool _presetMenuOpen = false;
   int _activeTab = 0; // 0 = MAIN, 1 = UPWARD / 3-BAND, 2 = ANALOG & SC
-  int _dragParamIdx = -1;
-  double _dragStartNorm = 0.0;
-  float _dragStartY = 0.0f;
+  ui.ParamDragState _paramDrag;
 
   float _hoverX = -100.0f, _hoverY = -100.0f;
   float _renderScale = 1.0f;
@@ -1220,4 +1199,21 @@ unittest {
     gui.testDraw();
     dumpPpm("fet_blue_allin.ppm");
   }
+
+  // Verify Over The Top preset (index 8) + full Dplug _windowListener knob drag
+  client.applyFactoryPreset(8);
+  assert(client.cachedCfg.multiband == true);
+  assert(client.cachedCfg.upwardPct > 80.0f);
+  assert(client.cachedCfg.ratioMask == RATIO_BIT_20);
+
+  gui._activeTab = 0;
+  const float sc = gui.currentScale();
+  const int kx = cast(int)((DECK_X + 100.0f) * sc + 0.5f);
+  const int ky = cast(int)((DECK_Y + 28.0f + 56.0f) * sc + 0.5f);
+  const double beforeIn = gui.getNormParam(FetParam.inputDb);
+  assert(gui.testClick(kx, ky));
+  gui.testMove(kx, ky - 30, 0, -30);
+  gui.testRelease(kx, ky - 30);
+  assert(gui.getNormParam(FetParam.inputDb) > beforeIn + 0.05,
+    "Full Dplug _windowListener knob drag must move Fet1176 inputDb");
 }

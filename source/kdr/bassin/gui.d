@@ -82,15 +82,20 @@ public:
   }
 
   override Click onMouseClick(int x, int y, int button, bool isDoubleClick, MouseState mstate) {
-    return _host.handleMouseClick(_host.toLogicalX(x), _host.toLogicalY(y), button, isDoubleClick, mstate);
+    Click res = _host.handleMouseClick(_host.toLogicalX(x), _host.toLogicalY(y), button, isDoubleClick, mstate);
+    _pendingStartDrag = (res == Click.startDrag);
+    return res;
   }
+  override void onBeginDrag() { _pendingStartDrag = false; }
   override void onMouseMove(int x, int y, int dx, int dy, MouseState mstate) {
     _host.handleMouseMove(_host.toLogicalX(x), _host.toLogicalY(y));
   }
   override void onMouseDrag(int x, int y, int dx, int dy, MouseState mstate) {
     _host.handleMouseDrag(_host.toLogicalX(x), _host.toLogicalY(y), mstate);
   }
-  override void onStopDrag() { _host.handleStopDrag(); }
+  override void onStopDrag() {
+    if (!_pendingStartDrag) _host.handleStopDrag();
+  }
   override void onMouseExit() { _host.handleMouseExit(); }
 
   override void onAnimate(double dt, double time) {
@@ -105,6 +110,7 @@ public:
 private:
   BassinGUI _host;
   Canvas _canvas;
+  bool _pendingStartDrag = false;
 }
 
 class BassinGUI : GUIGraphics, IParameterListener {
@@ -181,6 +187,15 @@ nothrow @nogc:
     bool testClick(int x, int y, MouseButton mb = MouseButton.left, bool dbl = false) {
       MouseState mstate;
       return _windowListener.onMouseClick(x, y, mb, dbl, mstate);
+    }
+    void testMove(int x, int y, int dx, int dy) {
+      MouseState mstate;
+      mstate.leftButtonDown = true;
+      _windowListener.onMouseMove(x, y, dx, dy, mstate);
+    }
+    void testRelease(int x = 0, int y = 0, MouseButton mb = MouseButton.left) {
+      MouseState mstate;
+      _windowListener.onMouseRelease(x, y, mb, mstate);
     }
     void testAnimate(double dt, double time) { _windowListener.onAnimate(dt, time); }
     ImageRef!RGBA testFramebuffer() { return _renderedBuffer.toRef(); }
@@ -1083,9 +1098,8 @@ package:
 
   void handleMouseDrag(float x, float y, MouseState mstate) {
     _hoverX = x; _hoverY = y;
-    if (_dragMode == DragMode.param && _dragParamIdx >= 0) {
-      const double sens = mstate.shiftPressed ? 0.0018 : 0.0055;
-      setNormParam(_dragParamIdx, _dragStartNorm + cast(double)(_dragStartY - y) * sens);
+    if (_dragMode == DragMode.param) {
+      _paramDrag.drag(_params, _hasClient, y, mstate);
     } else if (_dragMode == DragMode.subNode) {
       applySubNodeDrag(x, y);
     } else if (_dragMode == DragMode.harmNode) {
@@ -1097,21 +1111,15 @@ package:
 
   void handleStopDrag() {
     _dragMode = DragMode.none;
-    _dragParamIdx = -1;
+    _paramDrag.stop();
   }
 
   void handleMouseExit() { _hoverX = -100.0f; _hoverY = -100.0f; }
 
   private Click startParamDrag(int idx, float y, bool dbl) {
-    if (dbl && idx >= 0 && idx < cast(int) _params.length) {
-      setNormParam(idx, _params[idx].getNormalizedDefault());
-      return Click.handled;
-    }
-    _dragMode = DragMode.param;
-    _dragParamIdx = idx;
-    _dragStartNorm = getNormParam(idx);
-    _dragStartY = y;
-    return Click.startDrag;
+    const Click res = _paramDrag.begin(_params, _hasClient, idx, y, dbl);
+    _dragMode = (res == Click.startDrag) ? DragMode.param : DragMode.none;
+    return res;
   }
 
   private void applySubNodeDrag(float x, float y) {
@@ -1240,9 +1248,7 @@ private:
   PopupMenu _openMenu = PopupMenu.none;
   int _activeTab = 0; // 0 = RESONATOR, 1 = HARMONIZER
   DragMode _dragMode = DragMode.none;
-  int _dragParamIdx = -1;
-  double _dragStartNorm = 0.0;
-  float _dragStartY = 0.0f;
+  ui.ParamDragState _paramDrag;
 
   float _subNodeX = 180.0f, _subNodeY = 160.0f;
   float _harmNodeX = 280.0f, _harmNodeY = 180.0f;
@@ -1325,4 +1331,17 @@ unittest {
     gui.testDraw();
     dumpPpm("bassin_sat.ppm");
   }
+
+  // Verify full Dplug _windowListener knob drag on RESONATOR FREQ dial
+  gui._activeTab = 0;
+  const float sc = gui.currentScale();
+  const int kx = cast(int)((GRAPH_X + 66.0f) * sc + 0.5f);
+  const int ky = cast(int)((DECK_Y + 28.0f + 56.0f) * sc + 0.5f);
+  gui.setNormParam(BassinParam.subFreq, 0.35);
+  const double beforeFreq = gui.getNormParam(BassinParam.subFreq);
+  assert(gui.testClick(kx, ky));
+  gui.testMove(kx, ky - 30, 0, -30);
+  gui.testRelease(kx, ky - 30);
+  assert(gui.getNormParam(BassinParam.subFreq) > beforeFreq + 0.05,
+    "Full Dplug _windowListener knob drag must move Bassin subFreq");
 }

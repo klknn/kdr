@@ -22,6 +22,7 @@ import dplug.client.params : Parameter, BoolParameter, FloatParameter, IntegerPa
 import dplug.math.box : box2i;
 import dplug.graphics : ImageRef, RGBA, Font, HorizontalAlignment, VerticalAlignment, fillText;
 import dplug.canvas : Canvas;
+import dplug.gui : Click, MouseState;
 
 private enum float PI_F = cast(float) PI;
 
@@ -351,20 +352,30 @@ void drawStereoPeakMeter(ref Canvas c, Font font, ImageRef!RGBA cropped, box2i d
 }
 
 // =============================================================================
-// 6. Shared Rotary Dial
+// 6. Shared KDR Rotary Dial (Unified from kdr-eq)
 // =============================================================================
 
 void drawDial(ref Canvas c, Font font, ImageRef!RGBA cropped, box2i dirty, float scale,
               float cx, float cy, float r, double normValD, bool bipolar, RGBA accent,
-              string label, const(char)[] valueText) {
+              string label, const(char)[] valueText,
+              bool lightBg = false, float outerDynArc = 0.0f, float liveDynArc = 0.0f) {
   const float nv = clampF(cast(float) normValD, 0.0f, 1.0f);
   const float startAng = 0.75f * PI_F, sweepAng = 1.50f * PI_F, valAng = startAng + nv * sweepAng;
   const float sc = (scale > 0.0f) ? scale : 1.0f;
   cx = snapToScale(cx, sc);
   cy = snapToScale(cy, sc);
-  fillCircle(c, cx, cy, r - 3.5f, RGBA(12, 16, 26, 155), sc);
-  strokeCircle(c, cx, cy, r - 3.5f, RGBA(210, 228, 255, 76), physBorder(sc), sc);
-  drawArc(c, cx, cy, r, startAng, startAng + sweepAng, RGBA(110, 128, 168, 52), 3.0f);
+
+  // Smoked translucent interior disc (or dark studio cap on Whiteface)
+  const RGBA discFill   = lightBg ? RGBA(40, 44, 56, 235) : RGBA(12, 16, 26, 125);
+  const RGBA discStroke = lightBg ? RGBA(18, 22, 32, 160) : RGBA(210, 228, 255, 85);
+  const RGBA trackCol   = lightBg ? RGBA(110, 120, 144, 85) : RGBA(110, 128, 168, 52);
+  fillCircle(c, cx, cy, r - 4.0f, discFill, sc);
+  strokeCircle(c, cx, cy, r - 4.0f, discStroke, physBorder(sc), sc);
+
+  // Background arc track
+  drawArc(c, cx, cy, r, startAng, startAng + sweepAng, trackCol, 3.0f);
+
+  // Active value arc
   if (bipolar) {
     const float midAng = startAng + 0.5f * sweepAng;
     if (valAng >= midAng) drawArc(c, cx, cy, r, midAng, valAng, accent, 3.2f);
@@ -372,11 +383,30 @@ void drawDial(ref Canvas c, Font font, ImageRef!RGBA cropped, box2i dirty, float
   } else if (nv > 0.005f) {
     drawArc(c, cx, cy, r, startAng, valAng, accent, 3.2f);
   }
-  drawThickLine(c, cx + cos(valAng) * (r * 0.32f), cy + sin(valAng) * (r * 0.32f),
-                cx + cos(valAng) * (r - 4.5f), cy + sin(valAng) * (r - 4.5f), 2.0f, colTextBright);
-  drawTxt(font, cropped, dirty, scale, label, cx, cy - r - 8.0f, 10.5f, colTextMuted,
+
+  // Optional outer dynamic range ring (guide rail + live bouncing arc, used by kdr-eq)
+  if (fabs(outerDynArc) > 0.005f) {
+    const float endDyn = clampF(valAng + outerDynArc * sweepAng, startAng, startAng + sweepAng);
+    if (endDyn >= valAng) drawArc(c, cx, cy, r + 4.5f, valAng, endDyn, RGBA(56, 216, 255, 95), 2.2f);
+    else drawArc(c, cx, cy, r + 4.5f, endDyn, valAng, RGBA(255, 148, 56, 95), 2.2f);
+  }
+  if (fabs(liveDynArc) > 0.002f) {
+    const float endLive = clampF(valAng + liveDynArc * sweepAng, startAng, startAng + sweepAng);
+    const RGBA liveCol = (liveDynArc < 0.0f) ? RGBA(255, 148, 56, 255) : colCyan;
+    if (endLive >= valAng) drawArc(c, cx, cy, r + 4.5f, valAng, endLive, liveCol, 3.2f);
+    else drawArc(c, cx, cy, r + 4.5f, endLive, valAng, liveCol, 3.2f);
+  }
+
+  // Pointer tick
+  drawThickLine(c, cx + cos(valAng) * (r * 0.35f), cy + sin(valAng) * (r * 0.35f),
+                cx + cos(valAng) * (r - 5.0f), cy + sin(valAng) * (r - 5.0f), 2.0f, colTextBright);
+
+  // Baseline-aligned label above & value readout below
+  const RGBA lblCol = lightBg ? RGBA(74, 80, 96, 255) : colTextMuted;
+  const RGBA valCol = lightBg ? RGBA(24, 26, 34, 255) : colTextBright;
+  drawTxt(font, cropped, dirty, scale, label, cx, cy - r - 7.5f, 11.0f, lblCol,
           HorizontalAlignment.center, VerticalAlignment.baseline);
-  drawTxt(font, cropped, dirty, scale, valueText, cx, cy + r + 15.0f, 11.0f, colTextBright,
+  drawTxt(font, cropped, dirty, scale, valueText, cx, cy + r + 15.0f, 11.5f, valCol,
           HorizontalAlignment.center, VerticalAlignment.baseline);
 }
 
@@ -483,4 +513,50 @@ void writeNormParam(Parameter[] params, bool hasClient, int idx, double norm) {
     if (auto bp = cast(BoolParameter) p) { bp.beginParamEdit(); bp.setFromGUI(norm >= 0.5); bp.endParamEdit(); return; }
   }
   p.setFromHost(norm);
+}
+
+// =============================================================================
+// 9. Shared Rotary Knob Drag & Wheel State (`Click.startDrag` Guaranteed)
+// =============================================================================
+
+struct ParamDragState {
+@nogc nothrow:
+  int paramIdx = -1;
+  double startNorm = 0.0;
+  float startY = 0.0f;
+
+  bool active() const pure @safe { return paramIdx >= 0; }
+
+  /// Starts a vertical knob drag (always returns Click.startDrag) or resets on double-click.
+  Click begin(Parameter[] params, bool hasClient, int idx, float y, bool isDoubleClick) {
+    if (idx < 0 || idx >= cast(int) params.length) return Click.handled;
+    if (isDoubleClick) {
+      writeNormParam(params, hasClient, idx, params[idx].getNormalizedDefault());
+      paramIdx = -1;
+      return Click.handled;
+    }
+    paramIdx = idx;
+    startNorm = readNormParam(params, idx);
+    startY = y;
+    return Click.startDrag;
+  }
+
+  /// Updates the active parameter from vertical drag delta (Shift = fine precision).
+  bool drag(Parameter[] params, bool hasClient, float y, MouseState mstate) {
+    if (paramIdx < 0) return false;
+    const double sens = mstate.shiftPressed ? 0.0018 : 0.0055;
+    writeNormParam(params, hasClient, paramIdx, startNorm + cast(double)(startY - y) * sens);
+    return true;
+  }
+
+  /// Adjusts a hovered parameter via mouse wheel (Shift = fine precision).
+  static bool wheel(Parameter[] params, bool hasClient, int idx, int wheelDeltaY, MouseState mstate) {
+    if (idx < 0 || idx >= cast(int) params.length || wheelDeltaY == 0) return false;
+    const double step = mstate.shiftPressed ? 0.008 : 0.03;
+    const double cur = readNormParam(params, idx);
+    writeNormParam(params, hasClient, idx, cur + cast(double) wheelDeltaY * step);
+    return true;
+  }
+
+  void stop() pure @safe { paramIdx = -1; }
 }

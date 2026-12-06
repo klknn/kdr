@@ -2545,64 +2545,8 @@ public:
       const(char)[] valueText,
       float outerDynArc,
       float liveDynArc = 0.0f) {
-    float nv = normVal;
-    if (nv < 0.0f) nv = 0.0f;
-    if (nv > 1.0f) nv = 1.0f;
-
-    const float startAng = 0.75f * PI_F;
-    const float sweepAng = 1.50f * PI_F;
-    const float valAng = startAng + nv * sweepAng;
-
-    const float sc = (_renderScale > 0.0f) ? _renderScale : 1.0f;
-    cx = snapToScale(cx, sc);
-    cy = snapToScale(cy, sc);
-
-    // Dial interior disc (translucent smoked glass so frosted backdrop shows through!)
-    fillCircle(c, cx, cy, r - 4.0f, RGBA(12, 16, 26, 125));
-    strokeCircle(c, cx, cy, r - 4.0f, RGBA(210, 228, 255, 85), physBorder(sc));
-
-    // Background arc track
-    drawArc(c, cx, cy, r, startAng, startAng + sweepAng, colBorderDim, 3.0f);
-
-    // Active value arc
-    if (bipolar) {
-      const float midAng = startAng + 0.5f * sweepAng;
-      if (valAng >= midAng) drawArc(c, cx, cy, r, midAng, valAng, accent, 3.2f);
-      else drawArc(c, cx, cy, r, valAng, midAng, accent, 3.2f);
-    } else {
-      if (nv > 0.005f) drawArc(c, cx, cy, r, startAng, valAng, accent, 3.2f);
-    }
-
-    // Pro-Q 4 Outer Dynamic Range Ring around GAIN dial (guide rail + live bouncing arc!)
-    if (fabs(outerDynArc) > 0.005f) {
-      float endDyn = valAng + outerDynArc * sweepAng;
-      if (endDyn < startAng) endDyn = startAng;
-      if (endDyn > startAng + sweepAng) endDyn = startAng + sweepAng;
-      if (endDyn >= valAng) drawArc(c, cx, cy, r + 4.5f, valAng, endDyn, RGBA(56, 216, 255, 95), 2.2f);
-      else drawArc(c, cx, cy, r + 4.5f, endDyn, valAng, RGBA(255, 148, 56, 95), 2.2f);
-    }
-    if (fabs(liveDynArc) > 0.002f) {
-      float endLive = valAng + liveDynArc * sweepAng;
-      if (endLive < startAng) endLive = startAng;
-      if (endLive > startAng + sweepAng) endLive = startAng + sweepAng;
-      const RGBA liveCol = (liveDynArc < 0.0f) ? colOrange : colCyan;
-      if (endLive >= valAng) drawArc(c, cx, cy, r + 4.5f, valAng, endLive, liveCol, 3.2f);
-      else drawArc(c, cx, cy, r + 4.5f, endLive, valAng, liveCol, 3.2f);
-    }
-
-    // Pointer tick
-    const float px0 = cx + cos(valAng) * (r * 0.35f);
-    const float py0 = cy + sin(valAng) * (r * 0.35f);
-    const float px1 = cx + cos(valAng) * (r - 5.0f);
-    const float py1 = cy + sin(valAng) * (r - 5.0f);
-    drawThickLine(c, px0, py0, px1, py1, 2.0f, colTextBright);
-
-    // Label above & value readout below — baseline-aligned so FREQ / GAIN / Q / DEPTH
-    // sit on a razor-sharp horizontal line regardless of glyph ascenders/descenders!
-    drawTxt(cropped, dirty, scale, label, cx, cy - r - 7.0f, 11.5f, colTextMuted,
-            HorizontalAlignment.center, VerticalAlignment.baseline);
-    drawTxt(cropped, dirty, scale, valueText, cx, cy + r + 15.0f, 12.0f, colTextBright,
-            HorizontalAlignment.center, VerticalAlignment.baseline);
+    ui.drawDial(c, _font, cropped, dirty, scale, cx, cy, r, cast(double) normVal, bipolar,
+                accent, label, valueText, false, outerDynArc, liveDynArc);
   }
 
   private static float snapF(float v) pure @nogc nothrow @safe {
