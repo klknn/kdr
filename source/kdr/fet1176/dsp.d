@@ -151,7 +151,7 @@ struct FetBandCore {
     upDb = (upL > upR) ? upL : upR;
   }
 
-  private static float computeDownGrDb(float env, float threshDb, float ratio, float kneeDb, bool allMode) {
+  package static float computeDownGrDb(float env, float threshDb, float ratio, float kneeDb, bool allMode) {
     if (env <= 1e-6f) return 0.0f;
     const float envDb = 20.0f * log10(env);
     const float over = envDb - threshDb;
@@ -169,7 +169,7 @@ struct FetBandCore {
   }
 
   /// HOTT-style upward compression: pulls quiet signals above noise floor (-56 dBFS) up toward upThresh!
-  private static float computeUpBoostDb(float env, float upThreshDb, float upwardN) {
+  package static float computeUpBoostDb(float env, float upThreshDb, float upwardN) {
     if (env <= 1e-5f) return 0.0f;
     const float envDb = 20.0f * log10(env);
     enum float FLOOR_DB = -56.0f;
@@ -516,6 +516,29 @@ struct FetEngine {
         return tanh(x * g) / tanh(g);
       }
     }
+  }
+
+  /// Analytic Input dB -> Output dB static transfer curve (matches exact FET + Upward + Drive + Output law!).
+  static float evalTransferCurveDb(float inDb, ref const FetConfig cfg) pure @nogc nothrow @safe {
+    if (cfg.bypass) return inDb;
+    const float drvDb = inDb + clampF(cfg.inputDb, -24.0f, 24.0f);
+    float ratio = 4.0f, threshDb = -18.0f, kneeDb = 4.0f;
+    bool allMode = false;
+    final switch (cfg.ratioMode) {
+      case FetRatioMode.r4:  ratio = 4.0f;  threshDb = -18.0f; kneeDb = 5.0f; break;
+      case FetRatioMode.r8:  ratio = 8.0f;  threshDb = -18.0f; kneeDb = 4.0f; break;
+      case FetRatioMode.r12: ratio = 12.0f; threshDb = -18.0f; kneeDb = 3.0f; break;
+      case FetRatioMode.r20: ratio = 20.0f; threshDb = -18.0f; kneeDb = 2.0f; break;
+      case FetRatioMode.all: ratio = 24.0f; threshDb = -20.5f; kneeDb = 8.0f; allMode = true; break;
+    }
+    const float envLin = pow(10.0f, drvDb / 20.0f);
+    const float grDb = FetBandCore.computeDownGrDb(envLin, threshDb, ratio, kneeDb, allMode);
+    const float upN  = clampF(cfg.upwardPct * 0.01f, 0.0f, 1.0f);
+    const float upDb = (upN > 0.002f) ? FetBandCore.computeUpBoostDb(envLin, threshDb - 4.0f, upN) : 0.0f;
+    const float autoDb = cfg.autoMakeup ? clampF(-cfg.inputDb * 0.55f, -12.0f, 12.0f) : 0.0f;
+    const float wetDb = drvDb - grDb + upDb + clampF(cfg.outputDb, -24.0f, 24.0f) + autoDb;
+    const float mixN = clampF(cfg.mixPct * 0.01f, 0.0f, 1.0f);
+    return inDb * (1.0f - mixN) + wetDb * mixN;
   }
 
   private static float sanitize(float x) pure @nogc nothrow @safe { return isFinite(x) ? x : 0.0f; }

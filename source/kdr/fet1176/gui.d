@@ -14,7 +14,7 @@
 module kdr.fet1176.gui;
 
 import core.stdc.stdio : snprintf;
-import std.math : cos, sin, exp, fabs, PI;
+import std.math : cos, sin, exp, log10, fabs, PI;
 
 import dplug.core.nogc : mallocNew, destroyFree;
 import dplug.client.params : Parameter, IParameterListener;
@@ -43,15 +43,17 @@ private enum int BASE_HEIGHT    = 506;
 private enum int DEFAULT_WIDTH  = 560;
 private enum int DEFAULT_HEIGHT = 295;
 
-// Stage layout (Analog VU | Vertical RATIO Bank | Waveform+GR+Upward)
+// Stage layout (In/Out Curve | Analog VU | 3D Retro RATIO Bank | Waveform+GR+Upward)
 private enum float STAGE_Y = 54.0f;
 private enum float STAGE_H = 292.0f;
-private enum float VU_X    = 16.0f;
-private enum float VU_W    = 296.0f;
-private enum float RATIO_X = 320.0f;
-private enum float RATIO_W = 66.0f;
-private enum float WAVE_X  = 394.0f;
-private enum float WAVE_W  = 516.0f;
+private enum float CURVE_X = 16.0f;
+private enum float CURVE_W = 196.0f;
+private enum float VU_X    = 220.0f;
+private enum float VU_W    = 244.0f;
+private enum float RATIO_X = 472.0f;
+private enum float RATIO_W = 64.0f;
+private enum float WAVE_X  = 544.0f;
+private enum float WAVE_W  = 366.0f;
 
 private enum float METER_X = 922.0f;
 private enum float METER_Y = 54.0f;
@@ -205,6 +207,7 @@ package:
 
       drawBackdrop(canvas);
       drawTopDock(canvas, cropped, rect, scale);
+      drawTransferCurvePanel(canvas, cropped, rect, scale);
       drawAnalogVuPanel(canvas, cropped, rect, scale);
       drawRatioColumn(canvas, cropped, rect, scale);
       drawWaveformGrPanel(canvas, cropped, rect, scale);
@@ -357,7 +360,104 @@ package:
   }
 
   // ===========================================================================
-  // 3A. Left Hero: Warm Backlit Analog Needle VU Meter (`GR` | `OUT` | `IN`)
+  // 3A-0. Far-Left Hero: Live In/Out Gain Transfer Curve (-60..0 dB) + Live Dot
+  // ===========================================================================
+
+  private void drawTransferCurvePanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
+    // Recessed dark precision scope in BOTH themes so the transfer curve & operating dot glow cleanly
+    drawGlassPanel(c, CURVE_X, STAGE_Y, CURVE_W, STAGE_H,
+                   RGBA(11, 13, 22, 232),
+                   isWhiteFace() ? RGBA(120, 130, 152, 135) : RGBA(214, 206, 255, 36), 14.0f);
+
+    drawTxt(cropped, dirty, scale, "IN / OUT CURVE", CURVE_X + CURVE_W * 0.5f, STAGE_Y + 14.0f,
+            9.0f, colTextMuted, HorizontalAlignment.center);
+
+    // Square plot area (`160 × 160` centered nicely, with IN/OUT dB labels)
+    const float gx0 = CURVE_X + 24.0f;
+    const float gx1 = CURVE_X + CURVE_W - 12.0f;
+    const float gw  = gx1 - gx0; // 160px
+    const float gy0 = STAGE_Y + 34.0f;
+    const float gy1 = gy0 + gw;  // 160px square!
+    const float gh  = gy1 - gy0;
+
+    // Gridlines at -60, -45, -30, -15, 0 dB
+    static immutable float[5] ticks = [-60.0f, -45.0f, -30.0f, -15.0f, 0.0f];
+    foreach (i; 0 .. ticks.length) {
+      const float frac = (ticks[i] + 60.0f) / 60.0f;
+      const float lx = gx0 + frac * gw;
+      const float ly = gy1 - frac * gh;
+      const ubyte a = (i == 0 || i == 4) ? 48 : 20;
+      drawVLine(c, lx, gy0, gy1, RGBA(210, 214, 248, a));
+      drawHLine(c, gx0, gx1, ly, RGBA(210, 214, 248, a));
+    }
+
+    // Axis ticks (-60, -30, 0 dB)
+    drawTxt(cropped, dirty, scale, "0",   gx0 - 11.0f, gy0, 8.0f, colTextDim, HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-30", gx0 - 11.0f, gy0 + gh * 0.5f, 8.0f, colTextDim, HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-60", gx0 - 11.0f, gy1, 8.0f, colTextDim, HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-60", gx0 + 4.0f, gy1 + 11.0f, 8.0f, colTextDim, HorizontalAlignment.left);
+    drawTxt(cropped, dirty, scale, "-30", gx0 + gw * 0.5f, gy1 + 11.0f, 8.0f, colTextDim, HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "0",   gx1 - 4.0f, gy1 + 11.0f, 8.0f, colTextDim, HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "IN dB", gx0 + gw * 0.5f, gy1 + 23.0f, 8.5f, colTextMuted, HorizontalAlignment.center);
+
+    // 1:1 Unity Diagonal Reference Line (dashed segments)
+    enum int DSEGS = 16;
+    foreach (k; 0 .. DSEGS) {
+      if ((k & 1) == 1) continue;
+      const float f0 = cast(float) k / cast(float) DSEGS;
+      const float f1 = cast(float)(k + 1) / cast(float) DSEGS;
+      drawThickLine(c, gx0 + f0 * gw, gy1 - f0 * gh, gx0 + f1 * gw, gy1 - f1 * gh, 1.0f, RGBA(180, 190, 224, 58));
+    }
+
+    if (_client is null) return;
+
+    const auto cfg = _client.cachedCfg;
+    const RGBA acc = (cfg.circuitMode == FetCircuitMode.blue) ? RGBA(82, 168, 255, 255)
+                   : ((cfg.circuitMode == FetCircuitMode.silver) ? RGBA(186, 224, 246, 255) : colGold);
+
+    // Plot exact analytic In -> Out transfer curve across [-60 .. 0 dB]
+    enum int NPTS = 64;
+    float prevX = gx0, prevY = gy1;
+    foreach (i; 0 .. NPTS) {
+      const float frac = cast(float) i / cast(float)(NPTS - 1);
+      const float inDb = -60.0f + frac * 60.0f;
+      const float outDb = clampF(FetEngine.evalTransferCurveDb(inDb, cfg), -60.0f, 0.0f);
+      const float px = gx0 + frac * gw;
+      const float py = gy1 - ((outDb + 60.0f) / 60.0f) * gh;
+      // Color curve segment: Mint when lifting above unity (Upward), Rose when squashing (Downward), Accent near unity
+      const float delta = outDb - inDb;
+      const RGBA segCol = (delta > 1.2f) ? colMint : ((delta < -1.2f) ? colRose : acc);
+      if (i > 0) {
+        drawThickLine(c, prevX, prevY, px, py, 4.2f, RGBA(segCol.r, segCol.g, segCol.b, 38));
+        drawThickLine(c, prevX, prevY, px, py, 2.0f, segCol);
+      }
+      prevX = px; prevY = py;
+    }
+
+    // Live operating point dot riding the transfer curve!
+    const float pkIn = (_client.engine.meterInL > _client.engine.meterInR)
+                     ? _client.engine.meterInL : _client.engine.meterInR;
+    if (pkIn > 1e-3f) {
+      const float liveInDb  = clampF(20.0f * log10(pkIn), -60.0f, 0.0f);
+      const float liveOutDb = clampF(FetEngine.evalTransferCurveDb(liveInDb, cfg), -60.0f, 0.0f);
+      const float dx = gx0 + ((liveInDb  + 60.0f) / 60.0f) * gw;
+      const float dy = gy1 - ((liveOutDb + 60.0f) / 60.0f) * gh;
+      drawVLine(c, dx, dy, gy1, RGBA(240, 244, 255, 42));
+      drawHLine(c, gx0, dx, dy, RGBA(240, 244, 255, 42));
+      ui.fillCircle(c, dx, dy, 6.5f, RGBA(colRose.r, colRose.g, colRose.b, 75), _renderScale);
+      ui.fillCircle(c, dx, dy, 3.2f, colTextBright, _renderScale);
+    }
+
+    // Compact legend pills at bottom of Curve panel
+    const float legY = STAGE_Y + STAGE_H - 28.0f;
+    ui.fillCircle(c, CURVE_X + 24.0f, legY, 3.0f, colRose, _renderScale);
+    drawTxt(cropped, dirty, scale, "COMP", CURVE_X + 32.0f, legY, 8.5f, colTextMuted, HorizontalAlignment.left);
+    ui.fillCircle(c, CURVE_X + 108.0f, legY, 3.0f, colMint, _renderScale);
+    drawTxt(cropped, dirty, scale, "UPWARD", CURVE_X + 116.0f, legY, 8.5f, colTextMuted, HorizontalAlignment.left);
+  }
+
+  // ===========================================================================
+  // 3A. Center-Left Hero: Warm Backlit Analog Needle VU Meter (`GR` | `OUT` | `IN`)
   // ===========================================================================
 
   private void drawAnalogVuPanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
@@ -388,10 +488,10 @@ package:
       }
     }
 
-    // VU Scale geometry (fit cleanly inside VU_W = 296)
+    // VU Scale geometry (fit cleanly inside VU_W = 244)
     const float pivX = wx + ww * 0.5f;
-    const float pivY = wy + wh + 36.0f;
-    const float arcR = 162.0f;
+    const float pivY = wy + wh + 26.0f;
+    const float arcR = 138.0f;
     const float angMin = 1.5f * PI_F - 0.72f;
     const float angMax = 1.5f * PI_F + 0.72f;
     const float angZero = vuDbToAngle(0.0f, angMin, angMax);
@@ -440,7 +540,7 @@ package:
                    wf ? RGBA(46, 50, 62, 245) : RGBA(18, 20, 28, 250), RGBA(200, 214, 240, 48), 7.0f);
 
     // Bottom VU Mode Pills (`GR` | `OUT` | `IN`)
-    const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 64.0f, gap = 7.0f;
+    const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 60.0f, gap = 6.0f;
     const float pillX0 = VU_X + (VU_W - (3.0f * pillW + 2.0f * gap)) * 0.5f;
     static immutable string[3] vuLbls = ["GR", "OUT", "IN"];
     foreach (i; 0 .. 3) {
@@ -467,18 +567,18 @@ package:
   }
 
   // ===========================================================================
-  // 3A-2. Vertical Hardware RATIO Push-Button Column right next to VU Meter
-  //       (top-to-bottom: 20:1, 12:1, 8:1, 4:1, ALL)
+  // 3A-2. 3D Retro Keycap Hardware RATIO Push-Button Column right next to VU Meter
+  //       (top-to-bottom: 20:1, 12:1, 8:1, 4:1, ALL — physically pops out / sinks in!)
   // ===========================================================================
 
   private void drawRatioColumn(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const bool wf = isWhiteFace();
     const RGBA acc = circuitAccent();
     drawGlassPanel(c, RATIO_X, STAGE_Y, RATIO_W, STAGE_H,
-                   wf ? RGBA(238, 241, 248, 245) : RGBA(11, 13, 22, 198),
+                   wf ? RGBA(234, 238, 246, 248) : RGBA(11, 13, 22, 198),
                    wf ? RGBA(140, 148, 168, 115) : RGBA(214, 206, 255, 36), 12.0f);
 
-    drawTxt(cropped, dirty, scale, "RATIO", RATIO_X + RATIO_W * 0.5f, STAGE_Y + 15.0f, 8.8f,
+    drawTxt(cropped, dirty, scale, "RATIO", RATIO_X + RATIO_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
     const int ratioIdx = clampI(getIntParam(FetParam.ratioMode, 0), 0, 4);
@@ -487,23 +587,123 @@ package:
     static immutable int[5]    rModeMap = [3, 2, 1, 0, 4];
     static immutable string[5] rLbls    = ["20:1", "12:1", "8:1", "4:1", "ALL"];
 
-    const float bx = RATIO_X + 7.0f, bw = RATIO_W - 14.0f;
-    const float by0 = STAGE_Y + 28.0f, bh = 44.0f, gap = 8.0f;
+    const float bx = RATIO_X + 6.0f, bw = RATIO_W - 12.0f;
+    const float by0 = STAGE_Y + 26.0f, bh = 45.0f, gap = 8.0f;
     foreach (row; 0 .. 5) {
       const int m = rModeMap[row];
       const float by = by0 + cast(float) row * (bh + gap);
-      const bool lit = allIn || (ratioIdx == m);
+      const bool pressed = allIn || (ratioIdx == m);
       const RGBA rc = allIn ? colRose : acc;
-      drawGlassPanel(c, bx, by, bw, bh,
-                     lit ? RGBA(rc.r, rc.g, rc.b, wf ? 64 : 46)
-                         : (wf ? RGBA(20, 26, 40, 14) : RGBA(22, 24, 34, 210)),
-                     lit ? RGBA(rc.r, rc.g, rc.b, 195)
-                         : (wf ? RGBA(120, 130, 152, 75) : RGBA(180, 184, 210, 36)), 8.0f);
-      // Recessed top indicator bar on active button
-      if (lit) drawThickLine(c, bx + 10.0f, by + 3.0f, bx + bw - 10.0f, by + 3.0f, 2.2f, rc);
-      drawTxtFit(cropped, dirty, scale, rLbls[row], bx + bw * 0.5f, by + bh * 0.5f + 1.0f, bw - 8.0f, 10.2f,
-                 lit ? themeTextPrimary() : themeTextMuted(), HorizontalAlignment.center);
+      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, bh, rLbls[row], pressed, wf, rc);
     }
+  }
+
+  /// Sculpted 3D retro PC-keycap / hardware push-button (popped out with 4 trapezoidal bevels vs sunk in when pressed!).
+  private void drawRetroKeycap3D(
+      ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+      float x, float y, float w, float h,
+      string label, bool pressed, bool wf, RGBA accent) {
+    // 1. Machined recessed chassis socket
+    drawGlassPanel(c, x, y, w, h,
+                   wf ? RGBA(94, 100, 114, 215) : RGBA(4, 5, 9, 245),
+                   wf ? RGBA(155, 162, 178, 120) : RGBA(160, 170, 200, 32), 6.0f);
+
+    // Outer base of the keycap seated inside the socket
+    const float kx = x + 2.0f, ky = y + 2.0f, kw = w - 4.0f, kh = h - 4.0f;
+
+    // 2. Popped-out vs Pushed-in 3D geometry
+    // Unpressed: top face floats high with thick bottom/side sculpted bevel skirt + cast shadow
+    // Pressed:   top face sinks down into socket with thin rim + top inner shadow
+    const float sideInset = pressed ? 3.5f : 5.5f;
+    const float topInset  = pressed ? 4.5f : 2.5f;
+    const float botInset  = pressed ? 3.5f : 8.5f;
+
+    const float tx0 = kx + sideInset;
+    const float tx1 = kx + kw - sideInset;
+    const float ty0 = ky + topInset;
+    const float ty1 = ky + kh - botInset;
+
+    if (!pressed) {
+      // Cast drop shadow under protruding keycap
+      fillBox(c, kx + 1.5f, ky + kh - 2.0f, kw - 1.5f, 4.5f, RGBA(0, 0, 0, wf ? 85 : 155));
+    }
+
+    // Keycap surface colors (Blackface = charcoal PBT keycap; Whiteface = retro warm-ivory/platinum keycap!)
+    RGBA colTop, colBevelTop, colBevelLeft, colBevelRight, colBevelBot, colRim;
+    if (wf) {
+      if (pressed) {
+        colTop        = RGBA(cast(ubyte)(214 * 0.72f + accent.r * 0.28f),
+                             cast(ubyte)(218 * 0.72f + accent.g * 0.28f),
+                             cast(ubyte)(226 * 0.72f + accent.b * 0.28f), 255);
+        colBevelTop   = RGBA(126, 132, 148, 255);
+        colBevelLeft  = RGBA(162, 168, 182, 255);
+        colBevelRight = RGBA(148, 154, 168, 255);
+        colBevelBot   = RGBA(196, 202, 214, 255);
+        colRim        = RGBA(accent.r, accent.g, accent.b, 220);
+      } else {
+        colTop        = RGBA(242, 240, 234, 255); // Classic warm ivory PBT keycap top
+        colBevelTop   = RGBA(255, 255, 252, 255);
+        colBevelLeft  = RGBA(220, 218, 212, 255);
+        colBevelRight = RGBA(184, 184, 182, 255);
+        colBevelBot   = RGBA(146, 148, 154, 255); // Deep shaded front skirt!
+        colRim        = RGBA(255, 255, 255, 195);
+      }
+    } else {
+      if (pressed) {
+        colTop        = RGBA(cast(ubyte)(26 * 0.72f + accent.r * 0.28f),
+                             cast(ubyte)(28 * 0.72f + accent.g * 0.28f),
+                             cast(ubyte)(38 * 0.72f + accent.b * 0.28f), 255);
+        colBevelTop   = RGBA(10, 12, 18, 255);
+        colBevelLeft  = RGBA(20, 22, 32, 255);
+        colBevelRight = RGBA(16, 18, 26, 255);
+        colBevelBot   = RGBA(32, 36, 48, 255);
+        colRim        = RGBA(accent.r, accent.g, accent.b, 235);
+      } else {
+        colTop        = RGBA(54, 58, 72, 255);    // Raised charcoal PBT keycap top
+        colBevelTop   = RGBA(92, 98, 118, 255);   // Bright top catch-light
+        colBevelLeft  = RGBA(64, 68, 84, 255);
+        colBevelRight = RGBA(36, 39, 50, 255);
+        colBevelBot   = RGBA(22, 24, 34, 255);    // Deep shaded front wall!
+        colRim        = RGBA(168, 178, 210, 115);
+      }
+    }
+
+    // 3. Draw 4 sculpted trapezoidal bevel faces around the raised/sunk top cap
+    void fillQuad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, RGBA col) {
+      c.beginPath();
+      c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3);
+      c.closePath();
+      c.fillStyle = col;
+      c.fill();
+    }
+    // Top bevel
+    fillQuad(kx, ky, kx + kw, ky, tx1, ty0, tx0, ty0, colBevelTop);
+    // Left bevel
+    fillQuad(kx, ky, tx0, ty0, tx0, ty1, kx, ky + kh, colBevelLeft);
+    // Right bevel
+    fillQuad(kx + kw, ky, kx + kw, ky + kh, tx1, ty1, tx1, ty0, colBevelRight);
+    // Bottom front skirt (thickest when popped out!)
+    fillQuad(tx0, ty1, tx1, ty1, kx + kw, ky + kh, kx, ky + kh, colBevelBot);
+
+    // 4. Keycap Top Dish (slightly rounded + subtle specular rim)
+    drawGlassPanel(c, tx0, ty0, tx1 - tx0, ty1 - ty0, colTop, colRim, 4.0f);
+
+    if (pressed) {
+      // Inner top shadow from chassis cutout + glowing LED slit on the pushed-in key!
+      fillBox(c, tx0 + 1.0f, ty0 + 1.0f, (tx1 - tx0) - 2.0f, 2.2f, RGBA(0, 0, 0, wf ? 48 : 90));
+      drawThickLine(c, tx0 + 6.0f, ty1 - 3.5f, tx1 - 6.0f, ty1 - 3.5f, 2.2f, accent);
+    } else {
+      // Crisp top specular edge highlight on unpressed raised keycap
+      drawHLine(c, tx0 + 3.0f, tx1 - 3.0f, ty0 + 1.0f, RGBA(255, 255, 255, wf ? 185 : 64));
+    }
+
+    // 5. Keycap Legend (shifts physically down with the keycap face!)
+    const float lblY = (ty0 + ty1) * 0.5f - (pressed ? 1.5f : 0.0f);
+    const RGBA lblCol = pressed
+      ? (wf ? RGBA(18, 22, 34, 255) : colTextBright)
+      : (wf ? RGBA(52, 56, 70, 235) : RGBA(206, 210, 230, 220));
+    drawTxtFit(cropped, dirty, scale, label, (tx0 + tx1) * 0.5f, lblY, (tx1 - tx0) - 4.0f, 9.8f,
+               lblCol, HorizontalAlignment.center);
   }
 
   // ===========================================================================
@@ -523,7 +723,7 @@ package:
                    : ((getIntParam(FetParam.circuitMode, 0) == 2) ? RGBA(186, 224, 246, 255) : colGold);
 
     const bool mb = getBoolParam(FetParam.multiband, false);
-    drawTxt(cropped, dirty, scale, mb ? "3-BAND FET  ·  WAVEFORM, GR & UPWARD" : "WAVEFORM, GR & UPWARD HISTORY",
+    drawTxt(cropped, dirty, scale, mb ? "3-BAND FET" : "WAVEFORM, GR & UPWARD",
             gx0, STAGE_Y + 14.0f, 9.5f, colTextMuted, HorizontalAlignment.left);
 
     // Live 3-Band L/M/H mini-meters in top-right header when 3-BAND mode is active!
@@ -609,7 +809,7 @@ package:
   // ===========================================================================
 
   private void drawLowerDeck(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    const float x0 = VU_X, w = (WAVE_X + WAVE_W) - VU_X; // 894px
+    const float x0 = CURVE_X, w = (WAVE_X + WAVE_W) - CURVE_X; // 894px
     const float tabH = 28.0f, bodyY = DECK_Y + tabH, bodyH = DECK_H - tabH;
     const float dialY = bodyY + 56.0f, dR = 19.5f;
     const bool wf = isWhiteFace();
@@ -777,7 +977,7 @@ package:
 
     // VU Mode pills (`GR` | `OUT` | `IN`)
     {
-      const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 64.0f, gap = 7.0f;
+      const float pillY = STAGE_Y + STAGE_H - 34.0f, pillH = 22.0f, pillW = 60.0f, gap = 6.0f;
       const float pillX0 = VU_X + (VU_W - (3.0f * pillW + 2.0f * gap)) * 0.5f;
       foreach (i; 0 .. 3) {
         if (inRect(x, y, pillX0 + cast(float) i * (pillW + gap), pillY, pillW, pillH)) {
@@ -787,11 +987,11 @@ package:
       }
     }
 
-    // Vertical RATIO Push-Button Column (`20:1`, `12:1`, `8:1`, `4:1`, `ALL`)
+    // Vertical 3D RATIO Push-Button Column (`20:1`, `12:1`, `8:1`, `4:1`, `ALL`)
     {
       static immutable int[5] rModeMap = [3, 2, 1, 0, 4];
-      const float bx = RATIO_X + 7.0f, bw = RATIO_W - 14.0f;
-      const float by0 = STAGE_Y + 28.0f, bh = 44.0f, gap = 8.0f;
+      const float bx = RATIO_X + 6.0f, bw = RATIO_W - 12.0f;
+      const float by0 = STAGE_Y + 26.0f, bh = 45.0f, gap = 8.0f;
       foreach (row; 0 .. 5) {
         if (inRect(x, y, bx, by0 + cast(float) row * (bh + gap), bw, bh)) {
           setIntParam(FetParam.ratioMode, rModeMap[row]);
@@ -801,7 +1001,7 @@ package:
     }
 
     // 3 Deck Tabs
-    const float x0 = VU_X, tabH = 28.0f, tabW = 140.0f;
+    const float x0 = CURVE_X, tabH = 28.0f, tabW = 140.0f;
     foreach (i; 0 .. 3) {
       if (inRect(x, y, x0 + cast(float) i * (tabW + 5.0f), DECK_Y, tabW, tabH)) { _activeTab = i; return Click.handled; }
     }
