@@ -43,33 +43,33 @@ private enum int BASE_HEIGHT    = 480;
 private enum int DEFAULT_WIDTH  = 560;
 private enum int DEFAULT_HEIGHT = 280;
 
-// Unified frameless upper display zones (`y = 48 .. 320`):
-// Left: Wide Waveform+GR+Upward  ||  Right: RATIO [5] | Wide Horizontal VU / CUV | METER [5]
+// Unified frameless upper display zones (`y = 48 .. 264`, ~20% sleeker height):
+// Left: Wide Waveform+GR+Upward  ||  Right: Seamless RATIO | VU/CUV | METER Unit (zero inner borders!)
 private enum float STAGE_Y  = 48.0f;
-private enum float STAGE_H  = 272.0f;
+private enum float STAGE_H  = 216.0f;
 private enum float WAVE_X   = 14.0f;
 private enum float WAVE_W   = 428.0f;
 private enum float RATIO_X  = 448.0f;
-private enum float RATIO_W  = 54.0f;
-private enum float VU_X     = 506.0f;
-private enum float VU_W     = 346.0f;
-private enum float MTRBTN_X = 856.0f;
-private enum float MTRBTN_W = 54.0f;
+private enum float RATIO_W  = 52.0f;
+private enum float VU_X     = 500.0f;
+private enum float VU_W     = 358.0f;
+private enum float MTRBTN_X = 858.0f;
+private enum float MTRBTN_W = 52.0f;
 
-// Flush zero-gap vertical push-button bank geometry (5 touching 3D keycaps!)
-private enum float BTN_Y0   = STAGE_Y + 24.0f;
-private enum float BTN_H    = 47.0f;
+// Flush zero-gap vertical push-button bank geometry (5 touching 3D keycaps, exact height of VU/CUV!)
+private enum float BTN_Y0   = STAGE_Y + 23.0f;
+private enum float BTN_H    = 36.8f;
 
 private enum float METER_X = 922.0f;
 private enum float METER_Y = 52.0f;
 private enum float METER_W = 24.0f;
 private enum float METER_H = 414.0f;
 
-// Floating Synth2-style satin-matte control pane (zero protruding tab seams!)
+// Floating Synth2-style satin-matte control pane with large studio rotary knobs!
 private enum float DECK_X  = 16.0f;
 private enum float DECK_W  = 894.0f;
-private enum float DECK_Y  = 328.0f;
-private enum float DECK_H  = 138.0f;
+private enum float DECK_Y  = 272.0f;
+private enum float DECK_H  = 194.0f;
 
 private class FetCanvasOverlay : UIElement {
 public:
@@ -382,11 +382,11 @@ package:
   private void drawUnifiedDisplayFrame(ref Canvas c) const {
     const bool wf = isWhiteFace();
     // Full-bleed unified instrument screen (deep jet-black on Blackface, brushed ivory on Whiteface)
-    fillBox(c, 0, 44.0f, BASE_WIDTH, 304.0f,
+    fillBox(c, 0, 44.0f, BASE_WIDTH, STAGE_H + 6.0f,
             wf ? RGBA(236, 240, 246, 175) : RGBA(4, 5, 9, 200));
-    // Single ultra-subtle hairline separator between Wide Waveform & Hardware RATIO-VU-METER Trio
+    // Single ultra-subtle hairline separator between Wide Waveform & Seamless RATIO-VU-METER Trio
     const RGBA sep = wf ? RGBA(120, 130, 152, 42) : RGBA(200, 214, 255, 22);
-    drawVLine(c, RATIO_X - 3.0f, STAGE_Y + 12.0f, STAGE_Y + STAGE_H - 12.0f, sep);
+    drawVLine(c, RATIO_X - 3.0f, STAGE_Y + 10.0f, STAGE_Y + STAGE_H - 10.0f, sep);
   }
 
   // ===========================================================================
@@ -407,16 +407,14 @@ package:
     const RGBA glowCol = (cm == 1) ? RGBA(70, 148, 255, 255)
                        : ((cm == 2) ? RGBA(152, 204, 238, 255) : RGBA(255, 182, 74, 255));
 
-    // Wide horizontal hardware VU window — exact top/bottom alignment with RATIO & METER button banks!
-    const float wx = VU_X + 6.0f, wy = BTN_Y0 - 2.0f, ww = VU_W - 12.0f, wh = BTN_H * 5.0f + 4.0f;
-    drawTxt(cropped, dirty, scale, "VU METER", VU_X + VU_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
+    // Seamless wide horizontal hardware VU window — ZERO border/gap against RATIO & METER buttons!
+    const float wx = VU_X, wy = BTN_Y0, ww = VU_W, wh = BTN_H * 5.0f;
+    drawTxt(cropped, dirty, scale, "VU METER", VU_X + VU_W * 0.5f, STAGE_Y + 13.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
-    drawGlassPanel(c, wx, wy, ww, wh,
-                   vuOff ? (wf ? RGBA(186, 184, 178, 255) : RGBA(10, 11, 15, 250))
-                         : (wf ? RGBA(248, 240, 218, 255) : RGBA(22, 19, 16, 248)),
-                   vuOff ? RGBA(90, 96, 112, 80)
-                         : (wf ? RGBA(126, 116, 98, 150) : RGBA(glowCol.r, glowCol.g, glowCol.b, 78)), 10.0f);
+    fillBox(c, wx, wy, ww, wh,
+            vuOff ? (wf ? RGBA(186, 184, 178, 255) : RGBA(10, 11, 15, 250))
+                  : (wf ? RGBA(248, 240, 218, 255) : RGBA(22, 19, 16, 248)));
 
     if (!vuOff) {
       enum int GLOW_BANDS = 14;
@@ -427,17 +425,17 @@ package:
         const ubyte a = cast(ubyte)(exp(-d * d * 2.1f) * (wf ? 28.0f : 44.0f));
         if (a > 0) {
           c.fillStyle = RGBA(glowCol.r, glowCol.g, glowCol.b, a);
-          c.fillRect(wx + 2.0f, wy + cast(float) k * gbH, ww - 4.0f, gbH + 0.5f);
+          c.fillRect(wx, wy + cast(float) k * gbH, ww, gbH + 0.5f);
         }
       }
     }
 
-    // Wide, sweeping horizontal VU arc geometry!
+    // Wide, sweeping horizontal VU arc geometry fitted to sleek 358 x 184 window!
     const float pivX = wx + ww * 0.5f;
-    const float pivY = wy + wh + 42.0f;
-    const float arcR = 194.0f;
-    const float angMin = 1.5f * PI_F - 0.68f;
-    const float angMax = 1.5f * PI_F + 0.68f;
+    const float pivY = wy + wh + 68.0f;
+    const float arcR = 178.0f;
+    const float angMin = 1.5f * PI_F - 0.66f;
+    const float angMax = 1.5f * PI_F + 0.66f;
     const float angZero = vuDbToAngle(0.0f, angMin, angMax);
 
     const RGBA inkCol = vuOff ? RGBA(110, 114, 128, 120)
@@ -447,7 +445,7 @@ package:
 
     drawArc(c, pivX, pivY, arcR, angMin, angZero, inkCol, 2.2f);
     drawArc(c, pivX, pivY, arcR, angZero, angMax, redCol, 3.6f);
-    drawArc(c, pivX, pivY, arcR - 14.0f, angMin, angMax, RGBA(inkCol.r, inkCol.g, inkCol.b, 48), 1.0f);
+    drawArc(c, pivX, pivY, arcR - 12.0f, angMin, angMax, RGBA(inkCol.r, inkCol.g, inkCol.b, 48), 1.0f);
 
     static immutable float[9] tickDb = [-20.0f, -10.0f, -7.0f, -5.0f, -3.0f, -1.0f, 0.0f, 1.0f, 3.0f];
     static immutable string[9] tickLbl = ["-20", "-10", "-7", "-5", "-3", "-1", "0", "+1", "+3"];
@@ -455,15 +453,15 @@ package:
       const float a = vuDbToAngle(tickDb[i], angMin, angMax);
       const bool red = (tickDb[i] > 0.0f);
       const RGBA tc = red ? redCol : inkCol;
-      const float r0 = arcR - 10.0f, r1 = arcR + 5.0f;
+      const float r0 = arcR - 9.0f, r1 = arcR + 5.0f;
       drawThickLine(c, pivX + cos(a) * r0, pivY + sin(a) * r0,
                        pivX + cos(a) * r1, pivY + sin(a) * r1, red ? 2.0f : 1.4f, tc);
-      const float lr = arcR + 18.0f;
+      const float lr = arcR + 16.0f;
       drawTxt(cropped, dirty, scale, tickLbl[i], pivX + cos(a) * lr, pivY + sin(a) * lr,
-              9.5f, tc, HorizontalAlignment.center);
+              9.2f, tc, HorizontalAlignment.center);
     }
 
-    drawTxt(cropped, dirty, scale, vuOff ? "OFF" : "VU", pivX, wy + 136.0f, 18.0f,
+    drawTxt(cropped, dirty, scale, vuOff ? "OFF" : "VU", pivX, wy + 104.0f, 16.5f,
             vuOff ? RGBA(110, 114, 128, 150) : (wf ? RGBA(52, 48, 42, 185) : RGBA(glowCol.r, glowCol.g, glowCol.b, 165)),
             HorizontalAlignment.center);
     if (!vuOff) {
@@ -472,33 +470,31 @@ package:
         ? snprintf(grBuf.ptr, grBuf.length, "-%.1f dB  |  +%.1f UP", cast(double) _dispGrDb, cast(double) _dispUpDb)
         : snprintf(grBuf.ptr, grBuf.length, "-%.1f dB GR", cast(double) _dispGrDb);
       if (grN > 0) {
-        drawTxtFit(cropped, dirty, scale, grBuf[0 .. grN], pivX, wy + 166.0f, ww - 24.0f, 10.5f,
+        drawTxtFit(cropped, dirty, scale, grBuf[0 .. grN], pivX, wy + 132.0f, ww - 24.0f, 10.2f,
                    (_dispGrDb > 0.5f) ? redCol : (wf ? RGBA(70, 66, 58, 210) : colTextMuted), HorizontalAlignment.center);
       }
     }
 
     // Analog Needle (rests cleanly at -20 when METER = OFF)
     const float needleAng = vuDbToAngle(vuOff ? -20.0f : _dispVuDb, angMin, angMax);
-    const float tipR = arcR + 3.0f, baseR = 54.0f;
+    const float tipR = arcR + 3.0f, baseR = 74.0f;
     const float nx0 = pivX + cos(needleAng) * baseR, ny0 = pivY + sin(needleAng) * baseR;
     const float nx1 = pivX + cos(needleAng) * tipR,  ny1 = pivY + sin(needleAng) * tipR;
     drawThickLine(c, nx0 + 2.5f, ny0 + 2.5f, nx1 + 2.5f, ny1 + 2.5f, 2.5f, RGBA(0, 0, 0, wf ? 60 : 110));
     drawThickLine(c, nx0, ny0, nx1, ny1, 2.2f,
                   vuOff ? RGBA(110, 114, 126, 180) : (wf ? RGBA(28, 28, 34, 248) : RGBA(255, 248, 232, 245)));
-    drawGlassPanel(c, pivX - 28.0f, wy + wh - 16.0f, 56.0f, 16.0f,
-                   wf ? RGBA(46, 50, 62, 245) : RGBA(12, 14, 20, 250), RGBA(200, 214, 240, 42), 7.0f);
+    drawGlassPanel(c, pivX - 24.0f, wy + wh - 13.0f, 48.0f, 13.0f,
+                   wf ? RGBA(46, 50, 62, 245) : RGBA(12, 14, 20, 250), RGBA(200, 214, 240, 42), 6.0f);
   }
 
-  /// Large, crystal-clear In/Out Gain Transfer Curve plotted inside the shared VU/CUV bay!
+  /// Large, crystal-clear In/Out Gain Transfer Curve plotted inside the seamless VU/CUV bay!
   private void drawTransferCurveInVuBay(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const bool wf = isWhiteFace();
-    const float wx = VU_X + 6.0f, wy = BTN_Y0 - 2.0f, ww = VU_W - 12.0f, wh = BTN_H * 5.0f + 4.0f;
-    drawTxt(cropped, dirty, scale, "IN / OUT GAIN CURVE", VU_X + VU_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
+    const float wx = VU_X, wy = BTN_Y0, ww = VU_W, wh = BTN_H * 5.0f;
+    drawTxt(cropped, dirty, scale, "IN / OUT GAIN CURVE", VU_X + VU_W * 0.5f, STAGE_Y + 13.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
-    drawGlassPanel(c, wx, wy, ww, wh,
-                   wf ? RGBA(242, 245, 250, 248) : RGBA(8, 10, 16, 245),
-                   wf ? RGBA(126, 134, 156, 130) : RGBA(200, 214, 255, 42), 10.0f);
+    fillBox(c, wx, wy, ww, wh, wf ? RGBA(242, 245, 250, 248) : RGBA(8, 10, 16, 245));
 
     const float gx0 = wx + 32.0f, gx1 = wx + ww - 18.0f, gw = gx1 - gx0;
     const float gy0 = wy + 16.0f, gy1 = wy + wh - 32.0f, gh = gy1 - gy0;
@@ -595,7 +591,7 @@ package:
     const bool wf = isWhiteFace();
     const RGBA acc = circuitAccent();
 
-    drawTxt(cropped, dirty, scale, "RATIO", RATIO_X + RATIO_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
+    drawTxt(cropped, dirty, scale, "RATIO", RATIO_X + RATIO_W * 0.5f, STAGE_Y + 13.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
     const int mask = getIntParam(FetParam.ratioMask, RATIO_BIT_4) & 0x0F;
@@ -607,16 +603,12 @@ package:
     static immutable int[4]    rBits = [RATIO_BIT_20, RATIO_BIT_12, RATIO_BIT_8, RATIO_BIT_4];
     static immutable string[5] rLbls = ["20", "12", "8", "4", "ALL"];
 
-    const float bx = RATIO_X + 3.0f, bw = RATIO_W - 6.0f;
-    // Single unified machined chassis bezel holding all 5 flush touching keycaps (0px vertical gap!)
-    drawGlassPanel(c, bx - 2.0f, BTN_Y0 - 2.0f, bw + 4.0f, BTN_H * 5.0f + 4.0f,
-                   wf ? RGBA(94, 100, 114, 215) : RGBA(4, 5, 9, 245),
-                   wf ? RGBA(155, 162, 178, 120) : RGBA(160, 170, 200, 32), 6.0f);
+    // Flush directly against the left edge of the VU/CUV bay (0px gap, 0px inner border!)
     foreach (row; 0 .. 5) {
       const float by = BTN_Y0 + cast(float) row * BTN_H;
       const bool pressed = (row < 4) ? ((mask & rBits[row]) != 0) : allPressed;
-      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, rLbls[row], pressed, wf, activeCol,
-                        row == 0, row == 4);
+      drawRetroKeycap3D(c, cropped, dirty, scale, RATIO_X, by, RATIO_W, BTN_H, rLbls[row], pressed, wf, activeCol,
+                        row == 0, row == 4, true, false);
     }
   }
 
@@ -624,40 +616,44 @@ package:
     const bool wf = isWhiteFace();
     const RGBA acc = circuitAccent();
 
-    drawTxt(cropped, dirty, scale, "METER", MTRBTN_X + MTRBTN_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
+    drawTxt(cropped, dirty, scale, "METER", MTRBTN_X + MTRBTN_W * 0.5f, STAGE_Y + 13.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
     const int vuM = clampI(getIntParam(FetParam.vuMode, 0), 0, 4);
     static immutable string[5] mLbls = ["GR", "OUT", "IN", "CUV", "OFF"];
     const RGBA[5] mCols = [colRose, acc, colCyan, wf ? RGBA(18, 152, 108, 255) : colMint, RGBA(140, 146, 164, 255)];
 
-    const float bx = MTRBTN_X + 3.0f, bw = MTRBTN_W - 6.0f;
-    drawGlassPanel(c, bx - 2.0f, BTN_Y0 - 2.0f, bw + 4.0f, BTN_H * 5.0f + 4.0f,
-                   wf ? RGBA(94, 100, 114, 215) : RGBA(4, 5, 9, 245),
-                   wf ? RGBA(155, 162, 178, 120) : RGBA(160, 170, 200, 32), 6.0f);
+    // Flush directly against the right edge of the VU/CUV bay (0px gap, 0px inner border!)
     foreach (row; 0 .. 5) {
       const float by = BTN_Y0 + cast(float) row * BTN_H;
       const bool pressed = (vuM == row);
-      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, mLbls[row], pressed, wf, mCols[row],
-                        row == 0, row == 4);
+      drawRetroKeycap3D(c, cropped, dirty, scale, MTRBTN_X, by, MTRBTN_W, BTN_H, mLbls[row], pressed, wf, mCols[row],
+                        row == 0, row == 4, false, true);
     }
+
+    // Single unified outer frame around the entire combined RATIO | VU/CUV | METER hardware unit!
+    drawGlassPanel(c, RATIO_X, BTN_Y0, RATIO_W + VU_W + MTRBTN_W, BTN_H * 5.0f,
+                   RGBA(0, 0, 0, 0),
+                   wf ? RGBA(126, 134, 154, 150) : RGBA(200, 214, 255, 48), 8.0f);
   }
 
-  /// Sculpted 3D retro hardware push-button strip (completely flush vertically with zero valley between rows!).
+  /// Sculpted 3D retro hardware push-button strip (completely flush vertically AND seamless against VU bay!).
   private void drawRetroKeycap3D(
       ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
       float x, float y, float w, float h,
       string label, bool pressed, bool wf, RGBA accent,
-      bool isFirst, bool isLast) {
+      bool isFirst, bool isLast, bool bevelLeft, bool bevelRight) {
     const float kx = x, ky = y, kw = w, kh = h;
 
-    // 2. Popped-out vs Pushed-in 3D geometry — NO top/bottom bevel valley between interior rows!
-    const float sideInset = pressed ? 2.5f : 4.5f;
-    const float topInset  = isFirst ? (pressed ? 3.0f : 2.0f) : 0.0f;
-    const float botInset  = isLast  ? (pressed ? 2.5f : 5.5f) : 0.0f;
+    // Popped-out vs Pushed-in 3D geometry — NO valley between rows AND NO border wall against the VU meter!
+    const float sideInset = pressed ? 2.0f : 4.0f;
+    const float leftIn    = bevelLeft  ? sideInset : 0.0f;
+    const float rightIn   = bevelRight ? sideInset : 0.0f;
+    const float topInset  = isFirst ? (pressed ? 2.5f : 1.5f) : 0.0f;
+    const float botInset  = isLast  ? (pressed ? 2.0f : 4.5f) : 0.0f;
 
-    const float tx0 = kx + sideInset;
-    const float tx1 = kx + kw - sideInset;
+    const float tx0 = kx + leftIn;
+    const float tx1 = kx + kw - rightIn;
     const float ty0 = ky + topInset;
     const float ty1 = ky + kh - botInset;
 
@@ -711,18 +707,16 @@ package:
     }
     // Top bevel (outermost top edge only — zero valley between stacked keys!)
     if (isFirst) fillQuad(kx, ky, kx + kw, ky, tx1, ty0, tx0, ty0, colBevelTop);
-    // Left bevel
-    fillQuad(kx, ky, tx0, ty0, tx0, ty1, kx, ky + kh, colBevelLeft);
-    // Right bevel
-    fillQuad(kx + kw, ky, kx + kw, ky + kh, tx1, ty1, tx1, ty0, colBevelRight);
+    // Outer side bevel only (inner edge flush against VU meter with ZERO border!)
+    if (bevelLeft)  fillQuad(kx, ky, tx0, ty0, tx0, ty1, kx, ky + kh, colBevelLeft);
+    if (bevelRight) fillQuad(kx + kw, ky, kx + kw, ky + kh, tx1, ty1, tx1, ty0, colBevelRight);
     // Bottom front skirt (outermost bottom edge only!)
     if (isLast) fillQuad(tx0, ty1, tx1, ty1, kx + kw, ky + kh, kx, ky + kh, colBevelBot);
 
-    // 4. Keycap Top Face (completely flush rectangle meeting adjacent keys with crisp 1px seam!)
+    // 4. Keycap Top Face (completely flush rectangle meeting adjacent keys & VU edge seamlessly!)
     fillBox(c, tx0, ty0, tx1 - tx0, ty1 - ty0, colTop);
-    // Left/right crisp edge highlight + subtle hairline parting seam between adjacent buttons
-    drawVLine(c, tx0, ty0, ty1, colRim);
-    drawVLine(c, tx1 - physBorder(_renderScale), ty0, ty1, colRim);
+    if (bevelLeft)  drawVLine(c, tx0, ty0, ty1, colRim);
+    if (bevelRight) drawVLine(c, tx1 - physBorder(_renderScale), ty0, ty1, colRim);
     if (!isFirst) {
       drawHLine(c, kx, kx + kw, ky, wf ? RGBA(126, 132, 148, 175) : RGBA(8, 10, 16, 220));
     }
@@ -844,8 +838,8 @@ package:
 
   private void drawLowerDeck(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const float x0 = DECK_X, y0 = DECK_Y, w = DECK_W, h = DECK_H, rad = 14.0f;
-    const float hdrH = 28.0f;
-    const float dialY = y0 + hdrH + 56.0f, dR = 19.5f;
+    const float hdrH = 30.0f;
+    const float dialY = y0 + hdrH + 80.0f, dR = 34.0f;
     const bool wf = isWhiteFace();
     const RGBA acc = circuitAccent();
     char[24] buf;
@@ -992,9 +986,8 @@ package:
     // Left of VU: 5 Flush Zero-Gap 3D RATIO Buttons (`20`, `12`, `8`, `4` independent toggle + `ALL` shortcut)
     {
       static immutable int[4] rBits = [RATIO_BIT_20, RATIO_BIT_12, RATIO_BIT_8, RATIO_BIT_4];
-      const float bx = RATIO_X + 3.0f, bw = RATIO_W - 6.0f;
       foreach (row; 0 .. 5) {
-        if (inRect(x, y, bx, BTN_Y0 + cast(float) row * BTN_H, bw, BTN_H)) {
+        if (inRect(x, y, RATIO_X, BTN_Y0 + cast(float) row * BTN_H, RATIO_W, BTN_H)) {
           const int curMask = getIntParam(FetParam.ratioMask, RATIO_BIT_4) & 0x0F;
           if (row < 4) {
             const int nextMask = curMask ^ rBits[row];
@@ -1010,9 +1003,8 @@ package:
 
     // Right of VU: 5 Flush Zero-Gap 3D METER Buttons (`GR`, `OUT`, `IN`, `CUV`, `OFF`)
     {
-      const float bx = MTRBTN_X + 3.0f, bw = MTRBTN_W - 6.0f;
       foreach (row; 0 .. 5) {
-        if (inRect(x, y, bx, BTN_Y0 + cast(float) row * BTN_H, bw, BTN_H)) {
+        if (inRect(x, y, MTRBTN_X, BTN_Y0 + cast(float) row * BTN_H, MTRBTN_W, BTN_H)) {
           setIntParam(FetParam.vuMode, row);
           return Click.handled;
         }
@@ -1020,31 +1012,31 @@ package:
     }
 
     // 3 Internal Deck Tabs inside floating satin-matte pane
-    const float x0 = DECK_X, tabH = 28.0f, tabW = 138.0f;
+    const float x0 = DECK_X, tabH = 30.0f, tabW = 138.0f;
     foreach (i; 0 .. 3) {
       if (inRect(x, y, x0 + 12.0f + cast(float) i * (tabW + 6.0f), DECK_Y, tabW, tabH)) { _activeTab = i; return Click.handled; }
     }
 
-    const float dialY = DECK_Y + tabH + 56.0f;
+    const float dialY = DECK_Y + tabH + 80.0f;
     static immutable float[5] d5 = [100.0f, 272.0f, 444.0f, 616.0f, 788.0f];
     if (_activeTab == 0) {
-      if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(FetParam.inputDb, y, dbl);
-      if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(FetParam.outputDb, y, dbl);
-      if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(FetParam.attackPct, y, dbl);
-      if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(FetParam.releasePct, y, dbl);
-      if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(FetParam.mixPct, y, dbl);
+      if (hitDial(x, y, x0 + d5[0], dialY, 40.0f)) return startParamDrag(FetParam.inputDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[1], dialY, 40.0f)) return startParamDrag(FetParam.outputDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[2], dialY, 40.0f)) return startParamDrag(FetParam.attackPct, y, dbl);
+      if (hitDial(x, y, x0 + d5[3], dialY, 40.0f)) return startParamDrag(FetParam.releasePct, y, dbl);
+      if (hitDial(x, y, x0 + d5[4], dialY, 40.0f)) return startParamDrag(FetParam.mixPct, y, dbl);
     } else if (_activeTab == 1) {
-      if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(FetParam.upwardPct, y, dbl);
-      if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(FetParam.loXoverHz, y, dbl);
-      if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(FetParam.hiXoverHz, y, dbl);
-      if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(FetParam.lowTrimDb, y, dbl);
-      if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(FetParam.highTrimDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[0], dialY, 40.0f)) return startParamDrag(FetParam.upwardPct, y, dbl);
+      if (hitDial(x, y, x0 + d5[1], dialY, 40.0f)) return startParamDrag(FetParam.loXoverHz, y, dbl);
+      if (hitDial(x, y, x0 + d5[2], dialY, 40.0f)) return startParamDrag(FetParam.hiXoverHz, y, dbl);
+      if (hitDial(x, y, x0 + d5[3], dialY, 40.0f)) return startParamDrag(FetParam.lowTrimDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[4], dialY, 40.0f)) return startParamDrag(FetParam.highTrimDb, y, dbl);
     } else {
-      if (hitDial(x, y, x0 + d5[0], dialY)) return startParamDrag(FetParam.scHpfHz, y, dbl);
-      if (hitDial(x, y, x0 + d5[1], dialY)) return startParamDrag(FetParam.drivePct, y, dbl);
-      if (hitDial(x, y, x0 + d5[2], dialY)) return startParamDrag(FetParam.stereoLink, y, dbl);
-      if (hitDial(x, y, x0 + d5[3], dialY)) return startParamDrag(FetParam.inputDb, y, dbl);
-      if (hitDial(x, y, x0 + d5[4], dialY)) return startParamDrag(FetParam.outputDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[0], dialY, 40.0f)) return startParamDrag(FetParam.scHpfHz, y, dbl);
+      if (hitDial(x, y, x0 + d5[1], dialY, 40.0f)) return startParamDrag(FetParam.drivePct, y, dbl);
+      if (hitDial(x, y, x0 + d5[2], dialY, 40.0f)) return startParamDrag(FetParam.stereoLink, y, dbl);
+      if (hitDial(x, y, x0 + d5[3], dialY, 40.0f)) return startParamDrag(FetParam.inputDb, y, dbl);
+      if (hitDial(x, y, x0 + d5[4], dialY, 40.0f)) return startParamDrag(FetParam.outputDb, y, dbl);
     }
     return Click.unhandled;
   }
@@ -1215,7 +1207,7 @@ unittest {
   gui._activeTab = 0;
   const float sc = gui.currentScale();
   const int kx = cast(int)((DECK_X + 100.0f) * sc + 0.5f);
-  const int ky = cast(int)((DECK_Y + 28.0f + 56.0f) * sc + 0.5f);
+  const int ky = cast(int)((DECK_Y + 30.0f + 80.0f) * sc + 0.5f);
   const double beforeIn = gui.getNormParam(FetParam.inputDb);
   assert(gui.testClick(kx, ky));
   gui.testMove(kx, ky - 30, 0, -30);
