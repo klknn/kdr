@@ -276,6 +276,33 @@ struct FetEngine {
     }
   }
 
+  /// Decode 4-bit ratioMask (bit0=4, bit1=8, bit2=12, bit3=20) into ratio, threshold, knee, and multi-button bias!
+  static void decodeRatioMask(int mask, out float ratio, out float threshDb, out float kneeDb, out bool isMultiBias) pure @nogc nothrow @safe {
+    int m = mask & 0x0F;
+    if (m == 0) m = RATIO_BIT_4;
+    int count = 0;
+    float maxR = 4.0f;
+    float sumR = 0.0f;
+    if (m & RATIO_BIT_4)  { count++; sumR += 4.0f;  if (4.0f  > maxR) maxR = 4.0f; }
+    if (m & RATIO_BIT_8)  { count++; sumR += 8.0f;  if (8.0f  > maxR) maxR = 8.0f; }
+    if (m & RATIO_BIT_12) { count++; sumR += 12.0f; if (12.0f > maxR) maxR = 12.0f; }
+    if (m & RATIO_BIT_20) { count++; sumR += 20.0f; if (20.0f > maxR) maxR = 20.0f; }
+
+    if (count == 1) {
+      ratio = maxR;
+      threshDb = -18.0f;
+      kneeDb = (maxR <= 4.5f) ? 5.0f : ((maxR <= 8.5f) ? 4.0f : ((maxR <= 12.5f) ? 3.0f : 2.0f));
+      isMultiBias = false;
+    } else {
+      // Multi-button simultaneous press (2, 3, or all 4 buttons = authentic nonlinear bias shift!)
+      const float extra = cast(float)(count - 1);
+      ratio = clampF(maxR + extra * 2.5f, 6.0f, 28.0f);
+      threshDb = -18.0f - extra * 0.9f;
+      kneeDb = 4.5f + extra * 1.4f;
+      isMultiBias = true;
+    }
+  }
+
   void processBlock(
       const(float)* inL, const(float)* inR,
       float* outL, float* outR,
@@ -297,18 +324,9 @@ struct FetEngine {
     const int osFac = (cfg.oversample == FetOversample.x4) ? 4
                     : ((cfg.oversample == FetOversample.x2) ? 2 : 1);
 
-    // Monotonic fixed-threshold FET ratios (4:1 < 8:1 < 12:1 < 20:1 < ALL guaranteed!)
-    float ratio = 4.0f;
-    float threshDb = -18.0f;
-    float kneeDb = 4.0f;
-    bool isAllMode = false;
-    final switch (cfg.ratioMode) {
-      case FetRatioMode.r4:  ratio = 4.0f;  threshDb = -18.0f; kneeDb = 5.0f; break;
-      case FetRatioMode.r8:  ratio = 8.0f;  threshDb = -18.0f; kneeDb = 4.0f; break;
-      case FetRatioMode.r12: ratio = 12.0f; threshDb = -18.0f; kneeDb = 3.0f; break;
-      case FetRatioMode.r20: ratio = 20.0f; threshDb = -18.0f; kneeDb = 2.0f; break;
-      case FetRatioMode.all: ratio = 24.0f; threshDb = -20.5f; kneeDb = 8.0f; isAllMode = true; break;
-    }
+    float ratio, threshDb, kneeDb;
+    bool isAllMode;
+    decodeRatioMask(cfg.ratioMask, ratio, threshDb, kneeDb, isAllMode);
 
     const float attSec = attackPctToUs(cfg.attackPct) * 1e-6f;
     const float relSec = releasePctToMs(cfg.releasePct) * 1e-3f;
@@ -475,6 +493,9 @@ struct FetEngine {
         vuTarget = (pk > 1e-5f) ? (20.0f * log10(pk) + 14.0f) : -22.0f;
         break;
       }
+      case FetVuMode.off:
+        vuTarget = -22.0f;
+        break;
     }
     vuNeedleDb = vuNeedleDb * 0.78f + clampF(vuTarget, -22.0f, 3.5f) * 0.22f;
   }
@@ -522,15 +543,9 @@ struct FetEngine {
   static float evalTransferCurveDb(float inDb, ref const FetConfig cfg) pure @nogc nothrow @safe {
     if (cfg.bypass) return inDb;
     const float drvDb = inDb + clampF(cfg.inputDb, -24.0f, 24.0f);
-    float ratio = 4.0f, threshDb = -18.0f, kneeDb = 4.0f;
-    bool allMode = false;
-    final switch (cfg.ratioMode) {
-      case FetRatioMode.r4:  ratio = 4.0f;  threshDb = -18.0f; kneeDb = 5.0f; break;
-      case FetRatioMode.r8:  ratio = 8.0f;  threshDb = -18.0f; kneeDb = 4.0f; break;
-      case FetRatioMode.r12: ratio = 12.0f; threshDb = -18.0f; kneeDb = 3.0f; break;
-      case FetRatioMode.r20: ratio = 20.0f; threshDb = -18.0f; kneeDb = 2.0f; break;
-      case FetRatioMode.all: ratio = 24.0f; threshDb = -20.5f; kneeDb = 8.0f; allMode = true; break;
-    }
+    float ratio, threshDb, kneeDb;
+    bool allMode;
+    decodeRatioMask(cfg.ratioMask, ratio, threshDb, kneeDb, allMode);
     const float envLin = pow(10.0f, drvDb / 20.0f);
     const float grDb = FetBandCore.computeDownGrDb(envLin, threshDb, ratio, kneeDb, allMode);
     const float upN  = clampF(cfg.upwardPct * 0.01f, 0.0f, 1.0f);
@@ -567,23 +582,23 @@ unittest {
   cfg.scHpfHz = 20.0f; cfg.drivePct = 20.0f;
   cfg.upwardPct = 0.0f; cfg.multiband = false;
 
-  cfg.ratioMode = FetRatioMode.r4;
+  cfg.ratioMask = RATIO_BIT_4;
   eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
   const float gr4 = eng.meterGrDb;
 
   eng.init(48000.0);
-  cfg.ratioMode = FetRatioMode.r20;
+  cfg.ratioMask = RATIO_BIT_20;
   eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
   const float gr20 = eng.meterGrDb;
 
   eng.init(48000.0);
-  cfg.ratioMode = FetRatioMode.all;
+  cfg.ratioMask = RATIO_BIT_ALL;
   eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
   const float grAll = eng.meterGrDb;
 
   assert(gr4 > 2.0f, "4:1 must apply audible compression on hot signal");
   assert(gr20 > gr4, "20:1 must compress harder than 4:1");
-  assert(grAll > gr20, "ALL-buttons-in mode must compress hardest");
+  assert(grAll > gr20, "All 4 buttons pressed simultaneously must compress hardest");
 
   // 2. HOTT-style Upward Compression must lift a quiet -34 dBFS tone!
   eng.init(48000.0);
@@ -591,7 +606,7 @@ unittest {
     const float s = 0.02f * sin(TWO_PI * 440.0f * cast(float) i / 48000.0f);
     inL[i] = s; inR[i] = s;
   }
-  cfg.inputDb = 0.0f; cfg.outputDb = 0.0f; cfg.ratioMode = FetRatioMode.r4;
+  cfg.inputDb = 0.0f; cfg.outputDb = 0.0f; cfg.ratioMask = RATIO_BIT_4;
   cfg.upwardPct = 85.0f;
   eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
   assert(eng.meterUpDb > 2.0f, "Upward compression must lift quiet signal above noise floor");
@@ -614,7 +629,7 @@ unittest {
     inL[i] = s; inR[i] = s;
   }
   eng.init(48000.0);
-  cfg.multiband = false; cfg.ratioMode = FetRatioMode.r8; cfg.scHpfHz = 20.0f;
+  cfg.multiband = false; cfg.ratioMask = RATIO_BIT_8; cfg.scHpfHz = 20.0f;
   eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
   const float grNoHpf = eng.meterGrDb;
 

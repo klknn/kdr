@@ -90,7 +90,7 @@ public:
     cachedCfg.outputDb    = readFloat(ps[FetParam.outputDb]);
     cachedCfg.attackPct   = readFloat(ps[FetParam.attackPct]);
     cachedCfg.releasePct  = readFloat(ps[FetParam.releasePct]);
-    cachedCfg.ratioMode   = cast(FetRatioMode) readInt(ps[FetParam.ratioMode]);
+    cachedCfg.ratioMask   = readInt(ps[FetParam.ratioMask]);
     cachedCfg.circuitMode = cast(FetCircuitMode) readInt(ps[FetParam.circuitMode]);
     cachedCfg.scHpfHz     = readFloat(ps[FetParam.scHpfHz]);
     cachedCfg.drivePct    = readFloat(ps[FetParam.drivePct]);
@@ -123,7 +123,7 @@ public:
     writeFloat(ps[FetParam.outputDb], cfg.outputDb);
     writeFloat(ps[FetParam.attackPct], cfg.attackPct);
     writeFloat(ps[FetParam.releasePct], cfg.releasePct);
-    writeInt(ps[FetParam.ratioMode], cast(int) cfg.ratioMode);
+    writeInt(ps[FetParam.ratioMask], cfg.ratioMask);
     writeInt(ps[FetParam.circuitMode], cast(int) cfg.circuitMode);
     writeFloat(ps[FetParam.scHpfHz], cfg.scHpfHz);
     writeFloat(ps[FetParam.drivePct], cfg.drivePct);
@@ -181,7 +181,7 @@ unittest {
   c1.reset(48000.0, 256, 2, 2);
   c1.applyFactoryPreset(2); // "Drum Room ALL-IN"
   assert(c1.currentPresetIdx == 2);
-  assert(c1.cachedCfg.ratioMode == FetRatioMode.all);
+  assert(c1.cachedCfg.ratioMask == RATIO_BIT_ALL);
 
   auto pIn = cast(FloatParameter) c1.params()[FetParam.inputDb];
   pIn.setFromHost(pIn.toNormalized(16.5f));
@@ -196,6 +196,6 @@ unittest {
   c2.syncConfigFromParams();
 
   assert(c2.currentPresetIdx == 2);
-  assert(c2.cachedCfg.ratioMode == FetRatioMode.all);
+  assert(c2.cachedCfg.ratioMask == RATIO_BIT_ALL);
   assert(fabs(c2.cachedCfg.inputDb - 16.5f) < 0.2f);
 }

@@ -13,7 +13,7 @@ struct FetConfig {
   float outputDb = 2.5f;
   float attackPct = 52.0f;
   float releasePct = 64.0f;
-  FetRatioMode ratioMode = FetRatioMode.r4;
+  int ratioMask = RATIO_BIT_4; // 4-bit mask: bit0=4, bit1=8, bit2=12, bit3=20 (15 = all 4 pressed!)
   FetCircuitMode circuitMode = FetCircuitMode.black;
   float scHpfHz = 80.0f;
   float drivePct = 38.0f;
@@ -51,7 +51,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 0: // Vocal Classic 4:1 (Blackface)
       cfg.inputDb = 8.0f; cfg.outputDb = 2.5f;
       cfg.attackPct = 52.0f; cfg.releasePct = 64.0f;
-      cfg.ratioMode = FetRatioMode.r4; cfg.circuitMode = FetCircuitMode.black;
+      cfg.ratioMask = RATIO_BIT_4; cfg.circuitMode = FetCircuitMode.black;
       cfg.scHpfHz = 80.0f; cfg.drivePct = 38.0f; cfg.mixPct = 100.0f;
       cfg.upwardPct = 12.0f; cfg.multiband = false; cfg.faceMode = FetFaceMode.blackFace;
       break;
@@ -59,7 +59,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 1: // HOTT 3-Band FET (3-Band LR4 + Upward + Fast FET)
       cfg.inputDb = 11.0f; cfg.outputDb = 1.0f;
       cfg.attackPct = 62.0f; cfg.releasePct = 76.0f;
-      cfg.ratioMode = FetRatioMode.r8; cfg.circuitMode = FetCircuitMode.silver;
+      cfg.ratioMask = RATIO_BIT_8; cfg.circuitMode = FetCircuitMode.silver;
       cfg.scHpfHz = 35.0f; cfg.drivePct = 35.0f; cfg.mixPct = 78.0f;
       cfg.upwardPct = 64.0f; cfg.multiband = true;
       cfg.loXoverHz = 220.0f; cfg.hiXoverHz = 2800.0f;
@@ -67,10 +67,10 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
       cfg.faceMode = FetFaceMode.whiteFace;
       break;
 
-    case 2: // Drum Room ALL-IN (BLUE circuit + ALL-buttons-in explosion!)
+    case 2: // Drum Room ALL-IN (BLUE circuit + all 4 buttons pressed simultaneously!)
       cfg.inputDb = 15.0f; cfg.outputDb = 2.0f;
       cfg.attackPct = 68.0f; cfg.releasePct = 82.0f;
-      cfg.ratioMode = FetRatioMode.all; cfg.circuitMode = FetCircuitMode.blue;
+      cfg.ratioMask = RATIO_BIT_ALL; cfg.circuitMode = FetCircuitMode.blue;
       cfg.scHpfHz = 65.0f; cfg.drivePct = 68.0f; cfg.mixPct = 72.0f;
       cfg.upwardPct = 32.0f; cfg.multiband = false; cfg.faceMode = FetFaceMode.blackFace;
       break;
@@ -78,7 +78,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 3: // Punchy Bass 8:1
       cfg.inputDb = 9.5f; cfg.outputDb = 2.0f;
       cfg.attackPct = 28.0f; cfg.releasePct = 48.0f;
-      cfg.ratioMode = FetRatioMode.r8; cfg.circuitMode = FetCircuitMode.black;
+      cfg.ratioMask = RATIO_BIT_8; cfg.circuitMode = FetCircuitMode.black;
       cfg.scHpfHz = 55.0f; cfg.drivePct = 46.0f; cfg.mixPct = 100.0f;
       cfg.upwardPct = 0.0f; cfg.multiband = false; cfg.faceMode = FetFaceMode.blackFace;
       break;
@@ -86,7 +86,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 4: // Whiteface Air 4:1 (Clean studio Whiteface + gentle 3-Band glue)
       cfg.inputDb = 6.5f; cfg.outputDb = 1.5f;
       cfg.attackPct = 22.0f; cfg.releasePct = 55.0f;
-      cfg.ratioMode = FetRatioMode.r4; cfg.circuitMode = FetCircuitMode.silver;
+      cfg.ratioMask = RATIO_BIT_4; cfg.circuitMode = FetCircuitMode.silver;
       cfg.scHpfHz = 90.0f; cfg.drivePct = 22.0f; cfg.mixPct = 100.0f;
       cfg.upwardPct = 28.0f; cfg.multiband = true;
       cfg.loXoverHz = 180.0f; cfg.hiXoverHz = 3200.0f;
@@ -97,7 +97,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 5: // Blue Vintage Grit
       cfg.inputDb = 12.0f; cfg.outputDb = -0.5f;
       cfg.attackPct = 60.0f; cfg.releasePct = 58.0f;
-      cfg.ratioMode = FetRatioMode.r8; cfg.circuitMode = FetCircuitMode.blue;
+      cfg.ratioMask = RATIO_BIT_8 | RATIO_BIT_12; cfg.circuitMode = FetCircuitMode.blue;
       cfg.scHpfHz = 45.0f; cfg.drivePct = 82.0f; cfg.mixPct = 100.0f;
       cfg.upwardPct = 0.0f; cfg.multiband = false; cfg.faceMode = FetFaceMode.blackFace;
       break;
@@ -105,7 +105,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 6: // Parallel NY Crush
       cfg.inputDb = 18.0f; cfg.outputDb = 1.5f;
       cfg.attackPct = 78.0f; cfg.releasePct = 86.0f;
-      cfg.ratioMode = FetRatioMode.all; cfg.circuitMode = FetCircuitMode.black;
+      cfg.ratioMask = RATIO_BIT_ALL; cfg.circuitMode = FetCircuitMode.black;
       cfg.scHpfHz = 75.0f; cfg.drivePct = 55.0f; cfg.mixPct = 45.0f;
       cfg.upwardPct = 45.0f; cfg.multiband = true; cfg.faceMode = FetFaceMode.blackFace;
       break;
@@ -113,7 +113,7 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
     case 7: // Init Neutral
       cfg.inputDb = 0.0f; cfg.outputDb = 0.0f;
       cfg.attackPct = 50.0f; cfg.releasePct = 50.0f;
-      cfg.ratioMode = FetRatioMode.r4; cfg.circuitMode = FetCircuitMode.black;
+      cfg.ratioMask = RATIO_BIT_4; cfg.circuitMode = FetCircuitMode.black;
       cfg.scHpfHz = 20.0f; cfg.drivePct = 0.0f; cfg.mixPct = 100.0f;
       cfg.upwardPct = 0.0f; cfg.multiband = false; cfg.faceMode = FetFaceMode.blackFace;
       break;

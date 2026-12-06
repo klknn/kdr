@@ -21,21 +21,12 @@ import dplug.client.params : BoolParameter, EnumParameter, IntegerParameter,
 
 enum int NUM_FET_PRESETS = 8;
 
-enum FetRatioMode : int {
-  r4  = 0,
-  r8  = 1,
-  r12 = 2,
-  r20 = 3,
-  all = 4,
-}
-
-static immutable string[] fetRatioNames = [
-  "4:1",
-  "8:1",
-  "12:1",
-  "20:1",
-  "ALL",
-];
+/// 4-bit bitmask for independent multi-button RATIO selection (just like hardware 20/12/8/4 buttons!).
+enum int RATIO_BIT_4  = 1 << 0; // 1
+enum int RATIO_BIT_8  = 1 << 1; // 2
+enum int RATIO_BIT_12 = 1 << 2; // 4
+enum int RATIO_BIT_20 = 1 << 3; // 8
+enum int RATIO_BIT_ALL = RATIO_BIT_4 | RATIO_BIT_8 | RATIO_BIT_12 | RATIO_BIT_20; // 15
 
 enum FetCircuitMode : int {
   black  = 0,
@@ -63,12 +54,14 @@ enum FetVuMode : int {
   gr   = 0,
   out_ = 1,
   in_  = 2,
+  off  = 3,
 }
 
 static immutable string[] fetVuNames = [
   "GR",
   "OUT",
   "IN",
+  "OFF",
 ];
 
 enum FetOversample : int {
@@ -88,7 +81,7 @@ enum FetParam : int {
   outputDb    = 1,  // -24..+24 dB (makeup gain)
   attackPct   = 2,  // 0..100% (0% = 800 us slowest .. 100% = 20 us fastest)
   releasePct  = 3,  // 0..100% (0% = 1100 ms slowest .. 100% = 50 ms fastest)
-  ratioMode   = 4,  // 4:1 / 8:1 / 12:1 / 20:1 / ALL
+  ratioMask   = 4,  // 4-bit mask [1..15]: bit0=4:1, bit1=8:1, bit2=12:1, bit3=20:1 (multi-press!)
   circuitMode = 5,  // BLACK / BLUE / SILVER
   scHpfHz     = 6,  // 20..300 Hz (sidechain HPF; <=22 Hz = off)
   drivePct    = 7,  // 0..100% (analog transformer saturation)
@@ -141,8 +134,8 @@ Parameter[] buildFetParameters() nothrow @nogc {
     FetParam.attackPct, "Attack", "%", 0.0f, 100.0f, 52.0f);
   params[FetParam.releasePct] = mallocNew!LinearFloatParameter(
     FetParam.releasePct, "Release", "%", 0.0f, 100.0f, 64.0f);
-  params[FetParam.ratioMode] = mallocNew!EnumParameter(
-    FetParam.ratioMode, "Ratio", fetRatioNames, FetRatioMode.r4);
+  params[FetParam.ratioMask] = mallocNew!IntegerParameter(
+    FetParam.ratioMask, "Ratio Mask", "", 1, 15, RATIO_BIT_4);
   params[FetParam.circuitMode] = mallocNew!EnumParameter(
     FetParam.circuitMode, "Circuit", fetCircuitNames, FetCircuitMode.black);
   params[FetParam.scHpfHz] = mallocNew!LogFloatParameter(
