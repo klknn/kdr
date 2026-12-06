@@ -1,9 +1,9 @@
-module kdr.khrm.params;
+module kdr.harmonizer.params;
 
 import dplug.client;
 import dplug.core;
 
-/// Parameter IDs for khrm plugin.
+/// Parameter IDs for kdr-harmonizer plugin.
 enum Params {
   power,        // Master On/Off (bypass)
   color,        // Color knob (0.0 to 2.0: 0% dry, 100% saturated color, 200% extreme resonance)
@@ -48,7 +48,7 @@ immutable string[6] presetNames = [
 ];
 
 /// Preset definitions for 12 notes and parameters.
-struct KhrmPresetData {
+struct HarmonizerPresetData {
   string name;
   float color;
   int quality;
@@ -57,48 +57,48 @@ struct KhrmPresetData {
   bool[12] notes; // C, C#, D, D#, E, F, F#, G, G#, A, A#, B
 }
 
-immutable KhrmPresetData[6] presets = [
+immutable HarmonizerPresetData[6] presets = [
   // 1. Colour Bass: Heavy bass in E Minor (E, G, A, B, D)
-  KhrmPresetData(
+  HarmonizerPresetData(
     "Colour Bass (E Minor)",
     0.85f, 1, false, true,
     [false, false, true, false, true, false, false, true, false, true, false, true]
   ),
   // 2. Sparkle Lead: Bright C Major Pentatonic (C, D, E, G, A)
-  KhrmPresetData(
+  HarmonizerPresetData(
     "Sparkle Lead (C Major)",
     0.95f, 1, false, true,
     [true, false, true, false, true, false, false, true, false, true, false, false]
   ),
   // 3. Melodic Drum: Punchy low-latency tuner for kicks & snares (A, C, E, G)
-  KhrmPresetData(
+  HarmonizerPresetData(
     "Melodic Drum (Pentatonic)",
     0.60f, 0, false, true,
     [true, false, false, false, true, false, false, true, false, true, false, false]
   ),
   // 4. Ethereal Vocal: Dreamy 7th chords with long tails and spectral warmth (C, E, G, B, D, F#)
-  KhrmPresetData(
+  HarmonizerPresetData(
     "Ethereal Vocal (Dreamy 7th)",
     1.15f, 1, false, false,
     [true, false, true, false, true, false, true, true, false, false, false, true]
   ),
   // 5. Color Growl: Chromatic all-note resonance with drive
-  KhrmPresetData(
+  HarmonizerPresetData(
     "Color Growl (Chromatic)",
     0.70f, 1, false, true,
     [true, true, true, true, true, true, true, true, true, true, true, true]
   ),
   // 6. MIDI Tracked: Dynamic MIDI keyboard tracking
-  KhrmPresetData(
+  HarmonizerPresetData(
     "MIDI Tracked (Dynamic)",
     0.90f, 0, true, true,
     [false, false, true, false, true, false, false, true, false, true, false, true]
   )
 ];
 
-/// Build all parameters for khrm.
+/// Build all parameters for kdr-harmonizer.
 @nogc nothrow
-Parameter[] buildKhrmParameters() {
+Parameter[] buildHarmonizerParameters() {
   Vec!Parameter params;
 
   // Master Power / On-Off

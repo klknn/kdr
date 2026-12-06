@@ -1,8 +1,8 @@
 import dplug.client;
 
-import kdr.khrm.client : KhrmClient;
+import kdr.harmonizer.client : HarmonizerClient;
 
-class ClientWithInfo : KhrmClient {
+class ClientWithInfo : HarmonizerClient {
   override PluginInfo buildPluginInfo() {
     static immutable info = parsePluginInfo(import("plugin.json"));
     return info;

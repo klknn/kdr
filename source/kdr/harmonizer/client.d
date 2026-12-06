@@ -1,20 +1,29 @@
-module kdr.khrm.client;
+/**
+ * HarmonizerClient: Dplug audio effect client for kdr-harmonizer.
+ *
+ * Bridges host parameters, HarmonizerDSP (3-octave resonant comb bank + spectral sweetening),
+ * MIDI note tracking, curated factory presets, and HarmonizerGUI.
+ *
+ * Copyright: kdr 2026.
+ * License: Boost License 1.0.
+ */
+module kdr.harmonizer.client;
 
 import dplug.client : Client, IGraphics, LegalIO, Parameter, PluginInfo, TimeInfo;
 import dplug.client.params : BoolParameter, LinearFloatParameter, EnumParameter;
 import dplug.core : Vec, makeVec, mallocNew;
 
-import kdr.khrm.dsp : KhrmDSP, SpectrumAnalyzer;
-import kdr.khrm.params : Params, buildKhrmParameters, presets;
+import kdr.harmonizer.dsp : HarmonizerDSP, SpectrumAnalyzer;
+import kdr.harmonizer.params : Params, buildHarmonizerParameters, presets;
 
-/// Khrm audio plugin client.
-class KhrmClient : Client {
+/// kdr-harmonizer audio plugin client.
+class HarmonizerClient : Client {
  public:
   nothrow @nogc:
 
   this() {
     super();
-    _dsp = mallocNew!KhrmDSP();
+    _dsp = mallocNew!HarmonizerDSP();
   }
 
   ~this() {
@@ -23,20 +32,25 @@ class KhrmClient : Client {
   }
 
   override Parameter[] buildParameters() {
-    return buildKhrmParameters();
+    return buildHarmonizerParameters();
   }
 
   @safe
   override PluginInfo buildPluginInfo() {
-    return PluginInfo.init;
+    PluginInfo info;
+    info.vendorName = "kdr";
+    info.vendorUniqueID = "KDR_";
+    info.pluginName = "kdr-harmonizer";
+    info.pluginUniqueID = "khrm";
+    info.isSynth = false;
+    info.hasGUI = true;
+    info.receivesMIDI = true;
+    return info;
   }
 
   override IGraphics createGraphics() {
-    if (!_gui) {
-      import kdr.khrm.gui : KhrmGUI;
-      _gui = mallocNew!KhrmGUI(this, params);
-    }
-    return _gui;
+    import kdr.harmonizer.gui : HarmonizerGUI;
+    return mallocNew!HarmonizerGUI(this, params);
   }
 
   override LegalIO[] buildLegalIO() {
@@ -53,6 +67,11 @@ class KhrmClient : Client {
   const(SpectrumAnalyzer)* spectrum() const pure {
     return _dsp ? _dsp.spectrum() : null;
   }
+
+  float meterOutL() const pure { return _dsp ? _dsp.meterOutL : 0.0f; }
+  float meterOutR() const pure { return _dsp ? _dsp.meterOutR : 0.0f; }
+  const(bool[12]) midiNotes() const pure { return _midiNotes; }
+  int midiNoteCount() const pure { return _midiNoteCount; }
 
   override void reset(double sampleRate, int maxFrames, int numInputs, int numOutputs) {
     _sampleRate = cast(float) sampleRate;
@@ -81,6 +100,13 @@ class KhrmClient : Client {
       }
     }
 
+    // Handle preset selection changes
+    const int currentPreset = readParam!int(Params.preset);
+    if (_lastPreset != -1 && currentPreset != _lastPreset) {
+      applyPreset(currentPreset);
+    }
+    _lastPreset = currentPreset;
+
     // Read parameters
     const bool power = readParam!bool(Params.power);
     const float color = readParam!float(Params.color);
@@ -92,13 +118,6 @@ class KhrmClient : Client {
     foreach (i; 0 .. 12) {
       scaleNotes[i] = readParam!bool(cast(Params)(Params.noteC + i));
     }
-
-    // Handle preset selection changes
-    const int currentPreset = readParam!int(Params.preset);
-    if (_lastPreset != -1 && currentPreset != _lastPreset) {
-      applyPreset(currentPreset);
-    }
-    _lastPreset = currentPreset;
 
     const float* inL = inputs[0];
     const float* inR = inputs.length > 1 ? inputs[1] : inputs[0];
@@ -120,33 +139,37 @@ class KhrmClient : Client {
   }
 
   void applyPreset(int index) {
-    if (index < 0 || index >= presets.length) return;
+    if (index < 0 || index >= cast(int) presets.length) return;
     const auto p = presets[index];
 
     if (auto cp = cast(LinearFloatParameter) params[Params.color]) {
-      cp.setFromHost(p.color);
+      cp.setFromHost(cp.toNormalized(p.color));
     }
     if (auto qp = cast(EnumParameter) params[Params.quality]) {
-      qp.setFromHost(p.quality);
+      const int span = qp.maxValue() - qp.minValue();
+      qp.setFromHost((span > 0) ? cast(double)(p.quality - qp.minValue()) / cast(double) span : 0.0);
     }
     if (auto mp = cast(BoolParameter) params[Params.midiMode]) {
-      mp.setFromHost(p.midiMode);
+      mp.setFromHost(p.midiMode ? 1.0 : 0.0);
     }
     if (auto sp = cast(BoolParameter) params[Params.spectral]) {
-      sp.setFromHost(p.spectral);
+      sp.setFromHost(p.spectral ? 1.0 : 0.0);
     }
-
     foreach (i; 0 .. 12) {
       if (auto np = cast(BoolParameter) params[Params.noteC + i]) {
-        np.setFromHost(p.notes[i]);
+        np.setFromHost(p.notes[i] ? 1.0 : 0.0);
       }
     }
+    if (auto pp = cast(EnumParameter) params[Params.preset]) {
+      const int span = pp.maxValue() - pp.minValue();
+      pp.setFromHost((span > 0) ? cast(double)(index - pp.minValue()) / cast(double) span : 0.0);
+    }
+    _lastPreset = index;
   }
 
  private:
   float _sampleRate = 44100.0f;
-  KhrmDSP _dsp;
-  IGraphics _gui;
+  HarmonizerDSP _dsp;
 
   bool[12] _midiNotes = false;
   int _midiNoteCount = 0;
@@ -155,16 +178,13 @@ class KhrmClient : Client {
 
 unittest {
   import kdr.testing : benchmarkWithDefaultParams;
-  benchmarkWithDefaultParams!KhrmClient();
+  benchmarkWithDefaultParams!HarmonizerClient();
 
-  // Test GUI instantiation
-  auto client = new KhrmClient();
+  auto client = new HarmonizerClient();
+  client.reset(48000.0, 32, 2, 2);
+  client.applyPreset(1);
   auto gui = client.createGraphics();
   assert(gui !is null);
-
-  // Test preset switching
-  client.applyPreset(1); // Sparkle Lead
-  client.applyPreset(2); // Melodic Drum
-  client.applyPreset(3); // Ethereal Vocal
-  client.applyPreset(0); // Default
+  import dplug.core : destroyFree;
+  destroyFree(gui);
 }

@@ -85,7 +85,7 @@ TBA
 
 Yet another OTT clone
 
-## khrm
+## kdr-harmonizer
 
 Colour Bass harmonic sweetener and resonator effect inspired by Xynth Audio Chroma.
 

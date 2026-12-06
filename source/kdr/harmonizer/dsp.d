@@ -1,4 +1,4 @@
-module kdr.khrm.dsp;
+module kdr.harmonizer.dsp;
 
 import std.math : sin, cos, exp, exp2, sqrt, abs, PI, log;
 
@@ -168,6 +168,8 @@ struct SpectrumAnalyzer {
     // Compute input energy across bands
     float totalInEnergy = 0.0f;
     float totalOutEnergy = 0.0f;
+    float blkPeakL = 0.0f;
+    float blkPeakR = 0.0f;
     foreach (f; 0 .. frames) {
       float iL = abs(inL[f]);
       float oL = abs(outL[f]);
@@ -205,8 +207,8 @@ struct SpectrumAnalyzer {
   }
 }
 
-/// Core DSP Engine for khrm plugin.
-class KhrmDSP {
+/// Core DSP Engine for kdr-harmonizer plugin.
+class HarmonizerDSP {
  public:
   @nogc nothrow:
 
@@ -304,6 +306,8 @@ class KhrmDSP {
     const bool isHQ = (quality == 1);
 
     // Process sample by sample
+    float blkPeakL = 0.0f;
+    float blkPeakR = 0.0f;
     foreach (f; 0 .. frames) {
       float sampleInL = inL[f];
       float sampleInR = inR[f];
@@ -391,11 +395,20 @@ class KhrmDSP {
 
       outL[f] = outSampleL;
       outR[f] = outSampleR;
+      const float aL = abs(outSampleL);
+      const float aR = abs(outSampleR);
+      if (aL > blkPeakL) blkPeakL = aL;
+      if (aR > blkPeakR) blkPeakR = aR;
     }
+    meterOutL = (blkPeakL > meterOutL) ? blkPeakL : (meterOutL * 0.90f + blkPeakL * 0.10f);
+    meterOutR = (blkPeakR > meterOutR) ? blkPeakR : (meterOutR * 0.90f + blkPeakR * 0.10f);
 
     // Update spectrum visualizer data
     _spectrum.analyzeBlock(inL, outL, frames, _sampleRate, activeNotes);
   }
+
+  float meterOutL = 0.0f;
+  float meterOutR = 0.0f;
 
   /// Spectrum visualizer access
   const(SpectrumAnalyzer)* spectrum() const pure {
