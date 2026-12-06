@@ -39,14 +39,14 @@ import kdr.fet1176.client : FetClient;
 private enum float PI_F = cast(float) PI;
 
 private enum int BASE_WIDTH     = 960;
-private enum int BASE_HEIGHT    = 506;
+private enum int BASE_HEIGHT    = 480;
 private enum int DEFAULT_WIDTH  = 560;
-private enum int DEFAULT_HEIGHT = 295;
+private enum int DEFAULT_HEIGHT = 280;
 
-// Unified frameless upper display zones (`y = 48 .. 346`):
+// Unified frameless upper display zones (`y = 48 .. 320`):
 // Left: Wide Waveform+GR+Upward  ||  Right: RATIO [5] | Wide Horizontal VU / CUV | METER [5]
 private enum float STAGE_Y  = 48.0f;
-private enum float STAGE_H  = 298.0f;
+private enum float STAGE_H  = 272.0f;
 private enum float WAVE_X   = 14.0f;
 private enum float WAVE_W   = 428.0f;
 private enum float RATIO_X  = 448.0f;
@@ -56,15 +56,19 @@ private enum float VU_W     = 346.0f;
 private enum float MTRBTN_X = 856.0f;
 private enum float MTRBTN_W = 54.0f;
 
+// Flush zero-gap vertical push-button bank geometry (5 touching 3D keycaps!)
+private enum float BTN_Y0   = STAGE_Y + 24.0f;
+private enum float BTN_H    = 47.0f;
+
 private enum float METER_X = 922.0f;
 private enum float METER_Y = 52.0f;
 private enum float METER_W = 24.0f;
-private enum float METER_H = 440.0f;
+private enum float METER_H = 414.0f;
 
 // Floating Synth2-style satin-matte control pane (zero protruding tab seams!)
 private enum float DECK_X  = 16.0f;
 private enum float DECK_W  = 894.0f;
-private enum float DECK_Y  = 354.0f;
+private enum float DECK_Y  = 328.0f;
 private enum float DECK_H  = 138.0f;
 
 private class FetCanvasOverlay : UIElement {
@@ -604,11 +608,14 @@ package:
     static immutable string[5] rLbls = ["20", "12", "8", "4", "ALL"];
 
     const float bx = RATIO_X + 3.0f, bw = RATIO_W - 6.0f;
-    const float by0 = STAGE_Y + 26.0f, bh = 44.0f, gap = 7.5f;
+    // Single unified machined chassis bezel holding all 5 flush touching keycaps (0px vertical gap!)
+    drawGlassPanel(c, bx - 2.0f, BTN_Y0 - 2.0f, bw + 4.0f, BTN_H * 5.0f + 4.0f,
+                   wf ? RGBA(94, 100, 114, 215) : RGBA(4, 5, 9, 245),
+                   wf ? RGBA(155, 162, 178, 120) : RGBA(160, 170, 200, 32), 6.0f);
     foreach (row; 0 .. 5) {
-      const float by = by0 + cast(float) row * (bh + gap);
+      const float by = BTN_Y0 + cast(float) row * BTN_H;
       const bool pressed = (row < 4) ? ((mask & rBits[row]) != 0) : allPressed;
-      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, bh, rLbls[row], pressed, wf, activeCol);
+      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, rLbls[row], pressed, wf, activeCol);
     }
   }
 
@@ -624,43 +631,33 @@ package:
     const RGBA[5] mCols = [colRose, acc, colCyan, wf ? RGBA(18, 152, 108, 255) : colMint, RGBA(140, 146, 164, 255)];
 
     const float bx = MTRBTN_X + 3.0f, bw = MTRBTN_W - 6.0f;
-    const float by0 = STAGE_Y + 26.0f, bh = 44.0f, gap = 7.5f;
+    drawGlassPanel(c, bx - 2.0f, BTN_Y0 - 2.0f, bw + 4.0f, BTN_H * 5.0f + 4.0f,
+                   wf ? RGBA(94, 100, 114, 215) : RGBA(4, 5, 9, 245),
+                   wf ? RGBA(155, 162, 178, 120) : RGBA(160, 170, 200, 32), 6.0f);
     foreach (row; 0 .. 5) {
-      const float by = by0 + cast(float) row * (bh + gap);
+      const float by = BTN_Y0 + cast(float) row * BTN_H;
       const bool pressed = (vuM == row);
-      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, bh, mLbls[row], pressed, wf, mCols[row]);
+      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, mLbls[row], pressed, wf, mCols[row]);
     }
   }
 
-  /// Sculpted 3D retro PC-keycap / hardware push-button (popped out with 4 trapezoidal bevels vs sunk in when pressed!).
+  /// Sculpted 3D retro PC-keycap / hardware push-button (flush zero-gap bank: popped out vs sunk in when pressed!).
   private void drawRetroKeycap3D(
       ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
       float x, float y, float w, float h,
       string label, bool pressed, bool wf, RGBA accent) {
-    // 1. Machined recessed chassis socket
-    drawGlassPanel(c, x, y, w, h,
-                   wf ? RGBA(94, 100, 114, 215) : RGBA(4, 5, 9, 245),
-                   wf ? RGBA(155, 162, 178, 120) : RGBA(160, 170, 200, 32), 6.0f);
-
-    // Outer base of the keycap seated inside the socket
-    const float kx = x + 2.0f, ky = y + 2.0f, kw = w - 4.0f, kh = h - 4.0f;
+    // Keycap occupies the full cell flush with vertical neighbors (zero gap!)
+    const float kx = x, ky = y, kw = w, kh = h;
 
     // 2. Popped-out vs Pushed-in 3D geometry
-    // Unpressed: top face floats high with thick bottom/side sculpted bevel skirt + cast shadow
-    // Pressed:   top face sinks down into socket with thin rim + top inner shadow
-    const float sideInset = pressed ? 3.5f : 5.5f;
-    const float topInset  = pressed ? 4.5f : 2.5f;
-    const float botInset  = pressed ? 3.5f : 8.5f;
+    const float sideInset = pressed ? 3.0f : 5.0f;
+    const float topInset  = pressed ? 3.5f : 2.0f;
+    const float botInset  = pressed ? 2.5f : 7.5f;
 
     const float tx0 = kx + sideInset;
     const float tx1 = kx + kw - sideInset;
     const float ty0 = ky + topInset;
     const float ty1 = ky + kh - botInset;
-
-    if (!pressed) {
-      // Cast drop shadow under protruding keycap
-      fillBox(c, kx + 1.5f, ky + kh - 2.0f, kw - 1.5f, 4.5f, RGBA(0, 0, 0, wf ? 85 : 155));
-    }
 
     // Keycap surface colors (Blackface = charcoal PBT keycap; Whiteface = retro warm-ivory/platinum keycap!)
     RGBA colTop, colBevelTop, colBevelLeft, colBevelRight, colBevelBot, colRim;
@@ -982,13 +979,12 @@ package:
       return Click.handled;
     }
 
-    // Left of VU: 5 3D RATIO Buttons (`20`, `12`, `8`, `4` independent toggle + `ALL` shortcut)
+    // Left of VU: 5 Flush Zero-Gap 3D RATIO Buttons (`20`, `12`, `8`, `4` independent toggle + `ALL` shortcut)
     {
       static immutable int[4] rBits = [RATIO_BIT_20, RATIO_BIT_12, RATIO_BIT_8, RATIO_BIT_4];
       const float bx = RATIO_X + 3.0f, bw = RATIO_W - 6.0f;
-      const float by0 = STAGE_Y + 26.0f, bh = 44.0f, gap = 7.5f;
       foreach (row; 0 .. 5) {
-        if (inRect(x, y, bx, by0 + cast(float) row * (bh + gap), bw, bh)) {
+        if (inRect(x, y, bx, BTN_Y0 + cast(float) row * BTN_H, bw, BTN_H)) {
           const int curMask = getIntParam(FetParam.ratioMask, RATIO_BIT_4) & 0x0F;
           if (row < 4) {
             const int nextMask = curMask ^ rBits[row];
@@ -1002,12 +998,11 @@ package:
       }
     }
 
-    // Right of VU: 5 Symmetric 3D METER Buttons (`GR`, `OUT`, `IN`, `CUV`, `OFF`)
+    // Right of VU: 5 Flush Zero-Gap 3D METER Buttons (`GR`, `OUT`, `IN`, `CUV`, `OFF`)
     {
       const float bx = MTRBTN_X + 3.0f, bw = MTRBTN_W - 6.0f;
-      const float by0 = STAGE_Y + 26.0f, bh = 44.0f, gap = 7.5f;
       foreach (row; 0 .. 5) {
-        if (inRect(x, y, bx, by0 + cast(float) row * (bh + gap), bw, bh)) {
+        if (inRect(x, y, bx, BTN_Y0 + cast(float) row * BTN_H, bw, BTN_H)) {
           setIntParam(FetParam.vuMode, row);
           return Click.handled;
         }
@@ -1184,18 +1179,19 @@ unittest {
     }
     dumpPpm("fet_black_main.ppm");
 
-    // 2. Whiteface + HOTT 3-Band FET + UPWARD / 3-BAND tab + click CUV button (logical x=883, y=250 -> phys x=515, y=146)
+    // 2. Whiteface + HOTT 3-Band FET + UPWARD / 3-BAND tab + click CUV button
     client.applyFactoryPreset(1);
     pumpRhythm(96, 3.0);
-    gui.testClick(134, 214);
-    gui.testClick(515, 146);
+    const float sc0 = gui.currentScale();
+    gui.testClick(cast(int)((DECK_X + 200.0f) * sc0), cast(int)((DECK_Y + 14.0f) * sc0));
+    gui.testClick(cast(int)((MTRBTN_X + MTRBTN_W * 0.5f) * sc0), cast(int)((BTN_Y0 + 3.5f * BTN_H) * sc0));
     gui.testDraw();
     dumpPpm("fet_white_3band.ppm");
 
-    // 3. Blackface + Drum Room ALL-IN (BLUE circuit + ALL-buttons-in) + ANALOG & SC tab (logical x=380, y=368 -> phys x=222, y=214)
+    // 3. Blackface + Drum Room ALL-IN (BLUE circuit + ALL-buttons-in) + ANALOG & SC tab
     client.applyFactoryPreset(2);
     pumpRhythm(72, 6.0);
-    gui.testClick(222, 214);
+    gui.testClick(cast(int)((DECK_X + 350.0f) * sc0), cast(int)((DECK_Y + 14.0f) * sc0));
     gui.testDraw();
     dumpPpm("fet_blue_allin.ppm");
   }
