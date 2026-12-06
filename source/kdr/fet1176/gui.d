@@ -407,8 +407,8 @@ package:
     const RGBA glowCol = (cm == 1) ? RGBA(70, 148, 255, 255)
                        : ((cm == 2) ? RGBA(152, 204, 238, 255) : RGBA(255, 182, 74, 255));
 
-    // Wide horizontal hardware VU window (authentic 1.38:1 aspect ratio: 334 x 242!)
-    const float wx = VU_X + 6.0f, wy = STAGE_Y + 26.0f, ww = VU_W - 12.0f, wh = 250.0f;
+    // Wide horizontal hardware VU window — exact top/bottom alignment with RATIO & METER button banks!
+    const float wx = VU_X + 6.0f, wy = BTN_Y0 - 2.0f, ww = VU_W - 12.0f, wh = BTN_H * 5.0f + 4.0f;
     drawTxt(cropped, dirty, scale, "VU METER", VU_X + VU_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
@@ -434,8 +434,8 @@ package:
 
     // Wide, sweeping horizontal VU arc geometry!
     const float pivX = wx + ww * 0.5f;
-    const float pivY = wy + wh + 44.0f;
-    const float arcR = 202.0f;
+    const float pivY = wy + wh + 42.0f;
+    const float arcR = 194.0f;
     const float angMin = 1.5f * PI_F - 0.68f;
     const float angMax = 1.5f * PI_F + 0.68f;
     const float angZero = vuDbToAngle(0.0f, angMin, angMax);
@@ -492,7 +492,7 @@ package:
   /// Large, crystal-clear In/Out Gain Transfer Curve plotted inside the shared VU/CUV bay!
   private void drawTransferCurveInVuBay(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const bool wf = isWhiteFace();
-    const float wx = VU_X + 6.0f, wy = STAGE_Y + 26.0f, ww = VU_W - 12.0f, wh = 250.0f;
+    const float wx = VU_X + 6.0f, wy = BTN_Y0 - 2.0f, ww = VU_W - 12.0f, wh = BTN_H * 5.0f + 4.0f;
     drawTxt(cropped, dirty, scale, "IN / OUT GAIN CURVE", VU_X + VU_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
@@ -615,7 +615,8 @@ package:
     foreach (row; 0 .. 5) {
       const float by = BTN_Y0 + cast(float) row * BTN_H;
       const bool pressed = (row < 4) ? ((mask & rBits[row]) != 0) : allPressed;
-      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, rLbls[row], pressed, wf, activeCol);
+      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, rLbls[row], pressed, wf, activeCol,
+                        row == 0, row == 4);
     }
   }
 
@@ -637,22 +638,23 @@ package:
     foreach (row; 0 .. 5) {
       const float by = BTN_Y0 + cast(float) row * BTN_H;
       const bool pressed = (vuM == row);
-      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, mLbls[row], pressed, wf, mCols[row]);
+      drawRetroKeycap3D(c, cropped, dirty, scale, bx, by, bw, BTN_H, mLbls[row], pressed, wf, mCols[row],
+                        row == 0, row == 4);
     }
   }
 
-  /// Sculpted 3D retro PC-keycap / hardware push-button (flush zero-gap bank: popped out vs sunk in when pressed!).
+  /// Sculpted 3D retro hardware push-button strip (completely flush vertically with zero valley between rows!).
   private void drawRetroKeycap3D(
       ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
       float x, float y, float w, float h,
-      string label, bool pressed, bool wf, RGBA accent) {
-    // Keycap occupies the full cell flush with vertical neighbors (zero gap!)
+      string label, bool pressed, bool wf, RGBA accent,
+      bool isFirst, bool isLast) {
     const float kx = x, ky = y, kw = w, kh = h;
 
-    // 2. Popped-out vs Pushed-in 3D geometry
-    const float sideInset = pressed ? 3.0f : 5.0f;
-    const float topInset  = pressed ? 3.5f : 2.0f;
-    const float botInset  = pressed ? 2.5f : 7.5f;
+    // 2. Popped-out vs Pushed-in 3D geometry — NO top/bottom bevel valley between interior rows!
+    const float sideInset = pressed ? 2.5f : 4.5f;
+    const float topInset  = isFirst ? (pressed ? 3.0f : 2.0f) : 0.0f;
+    const float botInset  = isLast  ? (pressed ? 2.5f : 5.5f) : 0.0f;
 
     const float tx0 = kx + sideInset;
     const float tx1 = kx + kw - sideInset;
@@ -707,25 +709,33 @@ package:
       c.fillStyle = col;
       c.fill();
     }
-    // Top bevel
-    fillQuad(kx, ky, kx + kw, ky, tx1, ty0, tx0, ty0, colBevelTop);
+    // Top bevel (outermost top edge only — zero valley between stacked keys!)
+    if (isFirst) fillQuad(kx, ky, kx + kw, ky, tx1, ty0, tx0, ty0, colBevelTop);
     // Left bevel
     fillQuad(kx, ky, tx0, ty0, tx0, ty1, kx, ky + kh, colBevelLeft);
     // Right bevel
     fillQuad(kx + kw, ky, kx + kw, ky + kh, tx1, ty1, tx1, ty0, colBevelRight);
-    // Bottom front skirt (thickest when popped out!)
-    fillQuad(tx0, ty1, tx1, ty1, kx + kw, ky + kh, kx, ky + kh, colBevelBot);
+    // Bottom front skirt (outermost bottom edge only!)
+    if (isLast) fillQuad(tx0, ty1, tx1, ty1, kx + kw, ky + kh, kx, ky + kh, colBevelBot);
 
-    // 4. Keycap Top Dish (slightly rounded + subtle specular rim)
-    drawGlassPanel(c, tx0, ty0, tx1 - tx0, ty1 - ty0, colTop, colRim, 4.0f);
+    // 4. Keycap Top Face (completely flush rectangle meeting adjacent keys with crisp 1px seam!)
+    fillBox(c, tx0, ty0, tx1 - tx0, ty1 - ty0, colTop);
+    // Left/right crisp edge highlight + subtle hairline parting seam between adjacent buttons
+    drawVLine(c, tx0, ty0, ty1, colRim);
+    drawVLine(c, tx1 - physBorder(_renderScale), ty0, ty1, colRim);
+    if (!isFirst) {
+      drawHLine(c, kx, kx + kw, ky, wf ? RGBA(126, 132, 148, 175) : RGBA(8, 10, 16, 220));
+    }
 
     if (pressed) {
-      // Inner top shadow from chassis cutout + glowing LED slit on the pushed-in key!
-      fillBox(c, tx0 + 1.0f, ty0 + 1.0f, (tx1 - tx0) - 2.0f, 2.2f, RGBA(0, 0, 0, wf ? 48 : 90));
+      // Accent frame + glowing LED slit on the pushed-in key!
+      drawHLine(c, tx0, tx1, ty0, colRim);
+      drawHLine(c, tx0, tx1, ty1 - physBorder(_renderScale), colRim);
+      fillBox(c, tx0 + 1.0f, ty0 + 1.0f, (tx1 - tx0) - 2.0f, 2.0f, RGBA(0, 0, 0, wf ? 42 : 85));
       drawThickLine(c, tx0 + 6.0f, ty1 - 3.5f, tx1 - 6.0f, ty1 - 3.5f, 2.2f, accent);
-    } else {
-      // Crisp top specular edge highlight on unpressed raised keycap
-      drawHLine(c, tx0 + 3.0f, tx1 - 3.0f, ty0 + 1.0f, RGBA(255, 255, 255, wf ? 185 : 64));
+    } else if (isFirst) {
+      // Crisp top specular edge highlight on top keycap
+      drawHLine(c, tx0 + 2.0f, tx1 - 2.0f, ty0 + 1.0f, RGBA(255, 255, 255, wf ? 185 : 64));
     }
 
     // 5. Keycap Legend (shifts physically down with the keycap face!)
