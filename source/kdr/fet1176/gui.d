@@ -494,12 +494,13 @@ package:
     drawTxt(cropped, dirty, scale, "IN / OUT GAIN CURVE", VU_X + VU_W * 0.5f, STAGE_Y + 13.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
 
-    fillBox(c, wx, wy, ww, wh, wf ? RGBA(242, 245, 250, 248) : RGBA(8, 10, 16, 245));
+    // Exact same plot backing & grid palette as the left waveform/GR display!
+    fillBox(c, wx, wy, ww, wh, wf ? RGBA(20, 26, 40, 12) : RGBA(4, 6, 12, 96));
 
     const float gx0 = wx + 32.0f, gx1 = wx + ww - 18.0f, gw = gx1 - gx0;
     const float gy0 = wy + 16.0f, gy1 = wy + wh - 32.0f, gh = gy1 - gy0;
-    const RGBA gridCol = wf ? RGBA(70, 80, 104, 48) : RGBA(210, 214, 248, 22);
-    const RGBA edgeCol = wf ? RGBA(70, 80, 104, 96) : RGBA(210, 214, 248, 52);
+    const RGBA gridCol = wf ? RGBA(70, 80, 104, 34) : RGBA(210, 214, 248, 18);
+    const RGBA edgeCol = wf ? RGBA(60, 70, 94, 90) : RGBA(214, 224, 255, 68);
 
     static immutable float[5] ticks = [-60.0f, -45.0f, -30.0f, -15.0f, 0.0f];
     foreach (i; 0 .. ticks.length) {
