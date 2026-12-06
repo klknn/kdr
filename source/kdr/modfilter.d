@@ -34,16 +34,22 @@ struct ModFilter {
   @nogc nothrow pure @safe @fastmath:
 
   void setParams(FilterKind kind, float freqPercent, float q) {
+    const bool kindChanged = (this.kind != kind);
     this.cutoff = freqPercent;
     this.q = q;
     this.kind = kind;
-    this.filter.setParams(this.kind, this.cutoff, this.q);
+    if (!_initialized || kindChanged) {
+      this.smoothCutoff = fmax(0f, fmin(1f, freqPercent));
+      this.filter.setParams(this.kind, this.smoothCutoff, this.q);
+      _initialized = true;
+    }
   }
 
   void setSampleRate(float sampleRate) {
     this.filter.setSampleRate(sampleRate);
     this.envelope.setSampleRate(sampleRate);
     this.cutoffDiff = 0;
+    _initialized = false;
   }
 
   void setCutoffDiff(float diff) {
@@ -52,9 +58,11 @@ struct ModFilter {
 
   /// Increments envlope timestamp.
   void popFront() {
-    const cutoff = fmax(0f, fmin(1f, this.cutoff + this.cutoffDiff + this.track +
-                                 this.velocity * this.envelope.front));
-    this.filter.setParams(this.kind, cutoff, this.q);
+    const targetCutoff = fmax(0f, fmin(1f, this.cutoff + this.cutoffDiff + this.track +
+                                       this.velocity * this.envelope.front));
+    // Smooth cutoff transitions so 4th-order Direct-Form I LP24/LPDL never blows up on modulation jumps
+    this.smoothCutoff += (targetCutoff - this.smoothCutoff) * 0.03f;
+    this.filter.setParams(this.kind, this.smoothCutoff, this.q);
     this.envelope.popFront();
   }
 
@@ -70,9 +78,11 @@ struct ModFilter {
  private:
   // filter states
   float cutoff = 0;
+  float smoothCutoff = 0;
   float cutoffDiff = 0;
   float q = 0;
   FilterKind kind;
   float velocity = 1;
   float track = 0;
+  bool _initialized = false;
 }

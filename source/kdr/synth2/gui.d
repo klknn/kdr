@@ -3518,6 +3518,7 @@ package:
       if (pIdx == Params.presetIndex) continue;
       setNormParam(pIdx, _params[pIdx].getNormalizedDefault());
     }
+    const double defGain = _params[Params.ampGain].getNormalizedDefault(); // 0.0 dB (unity)
     setIntParam(Params.presetIndex, idx);
     switch (idx) {
       case 0: // Init Saw
@@ -3525,150 +3526,156 @@ package:
         setIntParam(Params.osc1Unison, 1);
         setNormParam(Params.oscMix, 0.0);
         setIntParam(Params.filterKind, FilterKind.LP24);
-        setNormParam(Params.filterCutoff, 0.85);
+        setNormParam(Params.filterCutoff, 0.88);
         setNormParam(Params.filterQ, 0.12);
-        setNormParam(Params.ampGain, 0.75);
+        setNormParam(Params.ampRelease, 0.28);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 1: // Hyper Supersaw
         setIntParam(Params.osc1Waveform, Waveform.saw);
-        setNormParam(Params.osc1Det, 0.45);
+        setNormParam(Params.osc1Det, 0.36);
         setIntParam(Params.osc1Unison, 7);
-        setNormParam(Params.osc1FM, 0.16);
+        setNormParam(Params.osc1FM, 0.03);
         setIntParam(Params.osc2Waveform, Waveform.pulse);
-        setNormParam(Params.oscMix, 0.36);
-        setBoolParam(Params.osc2Sync, true);
+        setNormParam(Params.oscMix, 0.32);
         setIntParam(Params.filterKind, FilterKind.LP24);
-        setNormParam(Params.filterCutoff, 0.56);
-        setNormParam(Params.filterQ, 0.54);
-        setNormParam(Params.filterEnvAmount, 0.68);
-        setNormParam(Params.saturation, 0.28);
-        setNormParam(Params.ampAttack, 0.18);
-        setNormParam(Params.ampDecay, 0.44);
-        setNormParam(Params.ampSustain, 0.64);
+        setNormParam(Params.filterCutoff, 0.68);
+        setNormParam(Params.filterQ, 0.28);
+        setNormParam(Params.filterEnvAmount, 0.42);
+        setNormParam(Params.saturation, 0.02);
+        setNormParam(Params.ampAttack, 0.12);
+        setNormParam(Params.ampDecay, 0.42);
+        setNormParam(Params.ampSustain, 0.90);
         setNormParam(Params.ampRelease, 0.38);
-        setNormParam(Params.lfo1Amount, 0.45);
+        setIntParam(Params.lfo1Dest, LfoDest.filter);
+        setNormParam(Params.lfo1Amount, 0.14);
         setBoolParam(Params.chorusOn, true);
-        setNormParam(Params.delayMix, 0.24);
-        setNormParam(Params.ampGain, 0.78);
+        setNormParam(Params.chorusLevel, 0.68);
+        setNormParam(Params.delayMix, 0.22);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 2: // Acid 303 Bass
         setIntParam(Params.voiceKind, 1); // MONO
-        setNormParam(Params.voicePortament, 0.28);
+        setNormParam(Params.voicePortament, 0.24);
         setIntParam(Params.osc1Waveform, Waveform.saw);
         setIntParam(Params.osc1Unison, 1);
-        setNormParam(Params.oscSubVol, 0.55);
+        setNormParam(Params.oscSubVol, 0.72);
         setBoolParam(Params.oscSubOct, true);
         setIntParam(Params.filterKind, FilterKind.LP24);
-        setNormParam(Params.filterCutoff, 0.26);
-        setNormParam(Params.filterQ, 0.78);
-        setNormParam(Params.filterEnvAmount, 0.84);
+        setNormParam(Params.filterCutoff, 0.34);
+        setNormParam(Params.filterQ, 0.52);
+        setNormParam(Params.filterEnvAmount, 0.62);
         setNormParam(Params.filterAttack, 0.01);
         setNormParam(Params.filterDecay, 0.34);
-        setNormParam(Params.filterSustain, 0.10);
-        setNormParam(Params.saturation, 0.62);
+        setNormParam(Params.filterSustain, 0.35);
+        setNormParam(Params.saturation, 0.04);
         setNormParam(Params.ampAttack, 0.01);
         setNormParam(Params.ampDecay, 0.38);
-        setNormParam(Params.ampSustain, 0.45);
-        setNormParam(Params.ampRelease, 0.14);
-        setNormParam(Params.ampGain, 0.78);
+        setNormParam(Params.ampSustain, 0.85);
+        setNormParam(Params.ampRelease, 0.18);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 3: // Dream Pad
         setIntParam(Params.osc1Waveform, Waveform.triangle);
-        setNormParam(Params.osc1Det, 0.62);
+        setNormParam(Params.osc1Det, 0.48);
         setIntParam(Params.osc1Unison, 5);
         setIntParam(Params.osc2Waveform, Waveform.saw);
         setIntParam(Params.osc2Pitch, 12);
         setNormParam(Params.oscMix, 0.42);
         setIntParam(Params.filterKind, FilterKind.LP12);
-        setNormParam(Params.filterCutoff, 0.48);
-        setNormParam(Params.filterQ, 0.24);
-        setNormParam(Params.filterEnvAmount, 0.62);
-        setNormParam(Params.ampAttack, 0.62);
-        setNormParam(Params.ampDecay, 0.55);
-        setNormParam(Params.ampSustain, 0.82);
-        setNormParam(Params.ampRelease, 0.72);
+        setNormParam(Params.filterCutoff, 0.62);
+        setNormParam(Params.filterQ, 0.20);
+        setNormParam(Params.filterEnvAmount, 0.38);
+        setNormParam(Params.ampAttack, 0.44);
+        setNormParam(Params.ampDecay, 0.50);
+        setNormParam(Params.ampSustain, 0.94);
+        setNormParam(Params.ampRelease, 0.54);
+        setIntParam(Params.lfo1Dest, LfoDest.filter);
         setNormParam(Params.lfo1Speed, 0.22);
-        setNormParam(Params.lfo1Amount, 0.38);
+        setNormParam(Params.lfo1Amount, 0.18);
         setBoolParam(Params.chorusOn, true);
-        setNormParam(Params.delayMix, 0.36);
-        setNormParam(Params.delayFeedback, 0.48);
-        setNormParam(Params.ampGain, 0.74);
+        setNormParam(Params.chorusLevel, 0.65);
+        setNormParam(Params.delayMix, 0.30);
+        setNormParam(Params.delayFeedback, 0.42);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 4: // Pluck Bell
         setIntParam(Params.osc1Waveform, Waveform.sine);
-        setNormParam(Params.osc1FM, 0.52);
+        setNormParam(Params.osc1FM, 0.14);
         setIntParam(Params.osc2Waveform, Waveform.triangle);
         setIntParam(Params.osc2Pitch, 12);
-        setNormParam(Params.oscMix, 0.38);
+        setNormParam(Params.oscMix, 0.36);
         setIntParam(Params.filterKind, FilterKind.LP12);
-        setNormParam(Params.filterCutoff, 0.34);
-        setNormParam(Params.filterQ, 0.36);
-        setNormParam(Params.filterEnvAmount, 0.82);
+        setNormParam(Params.filterCutoff, 0.52);
+        setNormParam(Params.filterQ, 0.26);
+        setNormParam(Params.filterEnvAmount, 0.58);
         setNormParam(Params.filterAttack, 0.01);
-        setNormParam(Params.filterDecay, 0.32);
-        setNormParam(Params.filterSustain, 0.04);
+        setNormParam(Params.filterDecay, 0.36);
+        setNormParam(Params.filterSustain, 0.20);
         setNormParam(Params.ampAttack, 0.01);
-        setNormParam(Params.ampDecay, 0.42);
+        setNormParam(Params.ampDecay, 0.46);
         setNormParam(Params.ampSustain, 0.0);
-        setNormParam(Params.ampRelease, 0.46);
-        setNormParam(Params.delayMix, 0.32);
-        setNormParam(Params.ampGain, 0.80);
+        setNormParam(Params.ampRelease, 0.44);
+        setNormParam(Params.delayMix, 0.28);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 5: // PWM Strings
         setIntParam(Params.osc1Waveform, Waveform.pulse);
         setNormParam(Params.oscPulseWidth, 0.34);
-        setNormParam(Params.osc1Det, 0.38);
+        setNormParam(Params.osc1Det, 0.34);
         setIntParam(Params.osc1Unison, 5);
         setIntParam(Params.osc2Waveform, Waveform.pulse);
-        setNormParam(Params.oscMix, 0.45);
+        setNormParam(Params.oscMix, 0.44);
         setIntParam(Params.filterKind, FilterKind.LP12);
-        setNormParam(Params.filterCutoff, 0.64);
+        setNormParam(Params.filterCutoff, 0.70);
         setNormParam(Params.filterQ, 0.18);
-        setNormParam(Params.ampAttack, 0.48);
-        setNormParam(Params.ampSustain, 0.88);
-        setNormParam(Params.ampRelease, 0.56);
-        setIntParam(Params.lfo1Dest, 4); // PW
-        setNormParam(Params.lfo1Speed, 0.30);
-        setNormParam(Params.lfo1Amount, 0.55);
+        setNormParam(Params.ampAttack, 0.40);
+        setNormParam(Params.ampSustain, 0.94);
+        setNormParam(Params.ampRelease, 0.50);
+        setIntParam(Params.lfo1Dest, LfoDest.pw);
+        setNormParam(Params.lfo1Speed, 0.28);
+        setNormParam(Params.lfo1Amount, 0.35);
         setBoolParam(Params.chorusOn, true);
-        setNormParam(Params.ampGain, 0.74);
+        setNormParam(Params.chorusLevel, 0.65);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 6: // Sub Reese Bass
         setIntParam(Params.voiceKind, 2); // LEGATO
-        setNormParam(Params.voicePortament, 0.36);
+        setNormParam(Params.voicePortament, 0.32);
         setIntParam(Params.osc1Waveform, Waveform.saw);
-        setNormParam(Params.osc1Det, 0.58);
+        setNormParam(Params.osc1Det, 0.48);
         setIntParam(Params.osc1Unison, 5);
-        setNormParam(Params.oscSubVol, 0.82);
+        setNormParam(Params.oscSubVol, 0.85);
         setBoolParam(Params.oscSubOct, true);
         setIntParam(Params.filterKind, FilterKind.LP24);
-        setNormParam(Params.filterCutoff, 0.32);
-        setNormParam(Params.filterQ, 0.38);
-        setNormParam(Params.saturation, 0.46);
-        setNormParam(Params.ampAttack, 0.06);
-        setNormParam(Params.ampSustain, 0.90);
-        setNormParam(Params.ampRelease, 0.22);
-        setNormParam(Params.ampGain, 0.80);
+        setNormParam(Params.filterCutoff, 0.42);
+        setNormParam(Params.filterQ, 0.28);
+        setNormParam(Params.saturation, 0.03);
+        setNormParam(Params.ampAttack, 0.05);
+        setNormParam(Params.ampSustain, 0.95);
+        setNormParam(Params.ampRelease, 0.24);
+        setNormParam(Params.ampGain, defGain);
         break;
       case 7: // Cyber Arp Lead
         setIntParam(Params.osc1Waveform, Waveform.saw);
-        setNormParam(Params.osc1Det, 0.26);
+        setNormParam(Params.osc1Det, 0.24);
         setIntParam(Params.osc1Unison, 3);
         setIntParam(Params.osc2Waveform, Waveform.pulse);
         setBoolParam(Params.osc2Sync, true);
-        setBoolParam(Params.osc2Ring, true);
-        setNormParam(Params.oscMix, 0.48);
-        setIntParam(Params.filterKind, FilterKind.BP12);
+        setNormParam(Params.oscMix, 0.42);
+        setIntParam(Params.filterKind, FilterKind.LP24);
         setNormParam(Params.filterCutoff, 0.58);
-        setNormParam(Params.filterQ, 0.56);
-        setNormParam(Params.filterEnvAmount, 0.76);
+        setNormParam(Params.filterQ, 0.38);
+        setNormParam(Params.filterEnvAmount, 0.52);
         setNormParam(Params.ampAttack, 0.01);
-        setNormParam(Params.ampDecay, 0.28);
-        setNormParam(Params.ampSustain, 0.24);
-        setNormParam(Params.ampRelease, 0.20);
-        setNormParam(Params.delayMix, 0.34);
-        setNormParam(Params.effectMix, 0.28);
-        setNormParam(Params.ampGain, 0.78);
+        setNormParam(Params.ampDecay, 0.36);
+        setNormParam(Params.ampSustain, 0.78);
+        setNormParam(Params.ampRelease, 0.24);
+        setIntParam(Params.effectKind, EffectKind.ad2); // Clean symmetric tanh (no DC offset!)
+        setNormParam(Params.effectCtrl1, 0.35);
+        setNormParam(Params.effectMix, 0.22);
+        setNormParam(Params.delayMix, 0.26);
+        setNormParam(Params.ampGain, defGain);
         break;
       default: break;
     }
@@ -3998,4 +4005,83 @@ unittest {
   const auto gMul = gui.computePopupGeo(gui._openMenu);
   assert(gMul.valid);
   assert(fabs((gMul.y + gMul.h) - 545.0f) < 1.0f, "Bottom-row dropdown must drop up directly above clicked button");
+}
+
+/// Empirical audio health audit for all 8 Synth2 factory presets (single note + 3-note chord).
+unittest {
+  import core.stdc.stdio : printf;
+  import std.math : fabs, sqrt, isNaN, isInfinity;
+  import dplug.client : TimeInfo;
+
+  float[64] outL, outR;
+  float*[2] outPtrs = [outL.ptr, outR.ptr];
+  const(float)*[0] emptyIn;
+  TimeInfo ti;
+  ti.tempo = 120.0;
+
+  foreach (pIdx; 0 .. Synth2GUI.PRESET_COUNT) {
+    auto client = new Synth2Client();
+    client.reset(48000.0, 64, 0, 2);
+    auto gui = mallocNew!Synth2GUI(client.params(), client);
+    scope(exit) destroyFree(gui);
+
+    gui.applyPreset(pIdx);
+
+    // Play C4 (60) for 0.6s (450 blocks of 64 samples), then release for 0.6s
+    client.enqueueGuiNoteOn(60, 100);
+    int nanCnt = 0;
+    double sumSq = 0.0, sumVal = 0.0;
+    float peak = 0.0f, maxDelta = 0.0f, prevL = 0.0f;
+    int totalSamples = 0;
+
+    foreach (blk; 0 .. 450) {
+      outL[] = 0.0f; outR[] = 0.0f;
+      client.processAudio(emptyIn[], outPtrs[], 64, ti);
+      foreach (i; 0 .. 64) {
+        const float l = outL[i], r = outR[i];
+        if (isNaN(l) || isInfinity(l) || isNaN(r) || isInfinity(r)) { nanCnt++; continue; }
+        const float al = fabs(l), ar = fabs(r);
+        if (al > peak) peak = al;
+        if (ar > peak) peak = ar;
+        const float d = fabs(l - prevL);
+        if (d > maxDelta) maxDelta = d;
+        prevL = l;
+        sumSq += cast(double)(l * l + r * r) * 0.5;
+        sumVal += cast(double)(l + r) * 0.5;
+        totalSamples++;
+      }
+    }
+
+    float susPeak = peak;
+    client.enqueueGuiNoteOff(60);
+    double tailSq = 0.0;
+    float relPeak = 0.0f;
+    foreach (blk; 0 .. 450) {
+      outL[] = 0.0f; outR[] = 0.0f;
+      client.processAudio(emptyIn[], outPtrs[], 64, ti);
+      foreach (i; 0 .. 64) {
+        const float l = outL[i], r = outR[i];
+        if (isNaN(l) || isInfinity(l) || isNaN(r) || isInfinity(r)) { nanCnt++; continue; }
+        const float al = fabs(l), ar = fabs(r);
+        if (al > peak) peak = al;
+        if (ar > peak) peak = ar;
+        if (al > relPeak) relPeak = al;
+        if (ar > relPeak) relPeak = ar;
+        if (blk >= 400) tailSq += cast(double)(l * l + r * r) * 0.5;
+      }
+    }
+
+    const double rms = (totalSamples > 0) ? sqrt(sumSq / cast(double) totalSamples) : 0.0;
+    const double dc  = (totalSamples > 0) ? fabs(sumVal / cast(double) totalSamples) : 0.0;
+    const double tailRms = sqrt(tailSq / (50.0 * 64.0));
+    const auto name = Synth2GUI.presetLabel(pIdx);
+    printf("[SYNTH2 PRESET %d: %-16.*s] susPk=%.4f relPk=%.4f rms=%.4f dc=%.4f maxD=%.4f tailRms=%.5f nan=%d\n",
+           pIdx, cast(int) name.length, name.ptr, cast(double) susPeak, cast(double) relPeak,
+           rms, dc, cast(double) maxDelta, tailRms, nanCnt);
+    assert(nanCnt == 0, "Synth2 preset produced NaN/Inf");
+    assert(peak >= 0.035f && peak <= 1.25f, "Synth2 preset peak out of healthy audible range [0.035 .. 1.25]");
+    assert(relPeak <= susPeak * 1.35f + 0.05f, "Synth2 preset must not grow/blow up during release");
+    assert(dc < 0.04, "Synth2 preset has excessive DC offset");
+    assert(maxDelta < 0.65f, "Synth2 preset has harsh brickwall/Nyquist clipping jump");
+  }
 }

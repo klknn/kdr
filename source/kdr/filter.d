@@ -48,19 +48,24 @@ struct Filter {
     }
     x[0] = input;
 
-    float output = 0;
+    double output = 0.0;
     foreach (i; 0 .. nFIR) {
       output += b[i] * x[i];
     }
     foreach (i; 0 .. nIIR) {
       output -= a[i] * y[i];
     }
+    if (!(output >= -16.0 && output <= 16.0)) {
+      x[] = 0.0;
+      y[] = 0.0;
+      return 0.0f;
+    }
 
     foreach_reverse (i; 1 .. nIIR) {
       y[i] = y[i - 1];
     }
     y[0] = output;
-    return output;
+    return cast(float) output;
   }
 
   /// Magnitude of the current digital transfer function at `frequencyHz`.
@@ -89,9 +94,9 @@ struct Filter {
   }
 
   void setSampleRate(float sampleRate) {
-    sampleRate = sampleRate;
-    x[] = 0f;
-    y[] = 0f;
+    this.sampleRate = sampleRate;
+    x[] = 0.0;
+    y[] = 0.0;
   }
 
   /// Set filter parameters.
@@ -101,30 +106,31 @@ struct Filter {
   ///   q = resonance, quality factor [0, 1].
   void setParams(FilterKind kind, float freq, float q) {
     if (this.kind != kind) {
-      x[] = 0f;
-      y[] = 0f;
+      x[] = 0.0;
+      y[] = 0.0;
     }
     this.kind = kind;
 
-    // To prevent the filter gets unstable.
-    float Q;
+    // To prevent the filter gets unstable (never allow w0 == 0, which turns LP12/HP12/BP12 into an unstable double integrator!).
+    double Q;
+    double fClamped = (freq < 0.0005f) ? 0.0005 : cast(double) freq;
     if (kind == FilterKind.LPDL) {
       // unstable at Q = 16 (see VAFD sec 5.10)
-      Q = q * 15;
-      freq += 0.005;  // to prevent self osc.
+      Q = cast(double) q * 15.0;
+      fClamped += 0.005;  // to prevent self osc.
     }
     else if (kind == FilterKind.LP24) {
       // unstable at Q = 4 (see VAFD sec 5.1, eq 5.2)
-      Q = q * 3;
-      freq += 0.005;  // to prevent self osc.
+      Q = cast(double) q * 3.0;
+      fClamped += 0.005;  // to prevent self osc.
     }
     else {
-      Q = q * 5 + 1 / SQRT2;
+      Q = cast(double) q * 5.0 + 1.0 / SQRT2;
     }
-    const T = 1 / sampleRate;
-    const w0 = 2 * PI * freq * sampleRate;
-    assert(T != float.nan);
-    assert(w0 != float.nan);
+    const double T = 1.0 / cast(double) sampleRate;
+    const double w0 = 2.0 * PI * fClamped * cast(double) sampleRate;
+    assert(T != double.nan);
+    assert(w0 != double.nan);
     final switch (kind) {
     case FilterKind.none:
       return;
@@ -135,10 +141,10 @@ struct Filter {
  private:
   FilterKind kind = FilterKind.LP12;
   float sampleRate = 44_100;
-  // filter and prev inputs
-  float[5] b, x;
+  // filter and prev inputs (double precision prevents 4th-order LP24/LPDL pole blowup at low cutoff)
+  double[5] b, x;
   // filter and prev outputs
-  float[4] a, y;
+  double[4] a, y;
 
   int nFIR = 3;
   int nIIR = 2;
