@@ -430,10 +430,10 @@ package:
       }
     }
 
-    // Wide, sweeping horizontal VU arc geometry fitted to sleek 358 x 184 window!
+    // Bold, edge-to-edge sweeping hardware VU arc filling the full 358 x 184 window!
     const float pivX = wx + ww * 0.5f;
-    const float pivY = wy + wh + 68.0f;
-    const float arcR = 178.0f;
+    const float pivY = wy + wh + 96.0f;
+    const float arcR = 238.0f;
     const float angMin = 1.5f * PI_F - 0.66f;
     const float angMax = 1.5f * PI_F + 0.66f;
     const float angZero = vuDbToAngle(0.0f, angMin, angMax);
@@ -443,9 +443,9 @@ package:
     const RGBA redCol = vuOff ? RGBA(140, 60, 72, 110)
                               : (wf ? RGBA(214, 38, 58, 245) : colRedAlert);
 
-    drawArc(c, pivX, pivY, arcR, angMin, angZero, inkCol, 2.2f);
-    drawArc(c, pivX, pivY, arcR, angZero, angMax, redCol, 3.6f);
-    drawArc(c, pivX, pivY, arcR - 12.0f, angMin, angMax, RGBA(inkCol.r, inkCol.g, inkCol.b, 48), 1.0f);
+    drawArc(c, pivX, pivY, arcR, angMin, angZero, inkCol, 2.4f);
+    drawArc(c, pivX, pivY, arcR, angZero, angMax, redCol, 4.0f);
+    drawArc(c, pivX, pivY, arcR - 14.0f, angMin, angMax, RGBA(inkCol.r, inkCol.g, inkCol.b, 48), 1.0f);
 
     static immutable float[9] tickDb = [-20.0f, -10.0f, -7.0f, -5.0f, -3.0f, -1.0f, 0.0f, 1.0f, 3.0f];
     static immutable string[9] tickLbl = ["-20", "-10", "-7", "-5", "-3", "-1", "0", "+1", "+3"];
@@ -453,16 +453,16 @@ package:
       const float a = vuDbToAngle(tickDb[i], angMin, angMax);
       const bool red = (tickDb[i] > 0.0f);
       const RGBA tc = red ? redCol : inkCol;
-      const float r0 = arcR - 9.0f, r1 = arcR + 5.0f;
+      const float r0 = arcR - 11.0f, r1 = arcR + 6.0f;
       drawThickLine(c, pivX + cos(a) * r0, pivY + sin(a) * r0,
-                       pivX + cos(a) * r1, pivY + sin(a) * r1, red ? 2.0f : 1.4f, tc);
-      const float lr = arcR + 16.0f;
+                       pivX + cos(a) * r1, pivY + sin(a) * r1, red ? 2.2f : 1.5f, tc);
+      const float lr = arcR + 18.0f;
       drawTxt(cropped, dirty, scale, tickLbl[i], pivX + cos(a) * lr, pivY + sin(a) * lr,
-              9.2f, tc, HorizontalAlignment.center);
+              10.5f, tc, HorizontalAlignment.center);
     }
 
-    drawTxt(cropped, dirty, scale, vuOff ? "OFF" : "VU", pivX, wy + 104.0f, 16.5f,
-            vuOff ? RGBA(110, 114, 128, 150) : (wf ? RGBA(52, 48, 42, 185) : RGBA(glowCol.r, glowCol.g, glowCol.b, 165)),
+    drawTxt(cropped, dirty, scale, vuOff ? "OFF" : "VU", pivX, wy + 92.0f, 20.0f,
+            vuOff ? RGBA(110, 114, 128, 150) : (wf ? RGBA(52, 48, 42, 185) : RGBA(glowCol.r, glowCol.g, glowCol.b, 175)),
             HorizontalAlignment.center);
     if (!vuOff) {
       char[32] grBuf;
@@ -470,20 +470,20 @@ package:
         ? snprintf(grBuf.ptr, grBuf.length, "-%.1f dB  |  +%.1f UP", cast(double) _dispGrDb, cast(double) _dispUpDb)
         : snprintf(grBuf.ptr, grBuf.length, "-%.1f dB GR", cast(double) _dispGrDb);
       if (grN > 0) {
-        drawTxtFit(cropped, dirty, scale, grBuf[0 .. grN], pivX, wy + 132.0f, ww - 24.0f, 10.2f,
+        drawTxtFit(cropped, dirty, scale, grBuf[0 .. grN], pivX, wy + 124.0f, ww - 24.0f, 11.5f,
                    (_dispGrDb > 0.5f) ? redCol : (wf ? RGBA(70, 66, 58, 210) : colTextMuted), HorizontalAlignment.center);
       }
     }
 
     // Analog Needle (rests cleanly at -20 when METER = OFF)
     const float needleAng = vuDbToAngle(vuOff ? -20.0f : _dispVuDb, angMin, angMax);
-    const float tipR = arcR + 3.0f, baseR = 74.0f;
+    const float tipR = arcR + 4.0f, baseR = 112.0f;
     const float nx0 = pivX + cos(needleAng) * baseR, ny0 = pivY + sin(needleAng) * baseR;
     const float nx1 = pivX + cos(needleAng) * tipR,  ny1 = pivY + sin(needleAng) * tipR;
     drawThickLine(c, nx0 + 2.5f, ny0 + 2.5f, nx1 + 2.5f, ny1 + 2.5f, 2.5f, RGBA(0, 0, 0, wf ? 60 : 110));
-    drawThickLine(c, nx0, ny0, nx1, ny1, 2.2f,
+    drawThickLine(c, nx0, ny0, nx1, ny1, 2.4f,
                   vuOff ? RGBA(110, 114, 126, 180) : (wf ? RGBA(28, 28, 34, 248) : RGBA(255, 248, 232, 245)));
-    drawGlassPanel(c, pivX - 24.0f, wy + wh - 13.0f, 48.0f, 13.0f,
+    drawGlassPanel(c, pivX - 32.0f, wy + wh - 14.0f, 64.0f, 14.0f,
                    wf ? RGBA(46, 50, 62, 245) : RGBA(12, 14, 20, 250), RGBA(200, 214, 240, 42), 6.0f);
   }
 
