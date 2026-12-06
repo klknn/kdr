@@ -288,9 +288,9 @@ RGBA meterGradientColor(float norm01) pure @nogc nothrow @safe {
 }
 
 /// Draws a single seamless continuous-gradient level meter bar with glass trough & peak-hold cap.
-void drawMeterBar(ref Canvas c, float x, float y, float w, float h, float peakLin, float holdLin) {
+void drawMeterBar(ref Canvas c, float x, float y, float w, float h, float peakLin, float holdLin, bool lightBg = false) {
   pathRoundedRect(c, x, y, w, h, 3.0f);
-  c.fillStyle = RGBA(255, 255, 255, 14);
+  c.fillStyle = lightBg ? RGBA(20, 26, 40, 32) : RGBA(255, 255, 255, 14);
   c.fill();
 
   const float db = (peakLin > 1e-5f) ? (20.0f * log10(peakLin)) : -60.0f;
@@ -315,15 +315,15 @@ void drawMeterBar(ref Canvas c, float x, float y, float w, float h, float peakLi
   const float hNorm = clampF((holdDb + 60.0f) / 60.0f, 0.0f, 1.0f);
   if (hNorm > 0.01f) {
     const float hy = y + h - hNorm * h;
-    c.fillStyle = (holdDb > -0.5f) ? colRedAlert : colTextBright;
+    c.fillStyle = (holdDb > -0.5f) ? colRedAlert : (lightBg ? RGBA(24, 28, 40, 240) : colTextBright);
     c.fillRect(x, hy, w, 2.0f);
   }
 }
 
-/// Complete right-edge Stereo Peak Meter (exact same component shared by kdr-eq, kdr-bassin, kdr-stereo).
+/// Complete right-edge Stereo Peak Meter (exact same component shared by kdr-eq, kdr-bassin, kdr-stereo, kdr-fet1176).
 void drawStereoPeakMeter(ref Canvas c, Font font, ImageRef!RGBA cropped, box2i dirty, float scale,
                          float x, float y, float w, float h,
-                         float dispL, float dispR, float holdL, float holdR) {
+                         float dispL, float dispR, float holdL, float holdR, bool lightBg = false) {
   const float peakHold = (holdL > holdR) ? holdL : holdR;
   const float peakDb = (peakHold > 1e-5f) ? (20.0f * log10(peakHold)) : -99.0f;
   char[16] dbBuf;
@@ -334,7 +334,9 @@ void drawStereoPeakMeter(ref Canvas c, Font font, ImageRef!RGBA cropped, box2i d
     const int n = snprintf(dbBuf.ptr, dbBuf.length, "%+.1f", cast(double) peakDb);
     dbTxt = (n > 0) ? dbBuf[0 .. n] : "-inf";
   }
-  const RGBA dbCol = (peakDb > -0.3f) ? colRedAlert : ((peakDb > -60.0f) ? colTextBright : colTextDim);
+  const RGBA normCol = lightBg ? RGBA(24, 28, 40, 255) : colTextBright;
+  const RGBA dimCol  = lightBg ? RGBA(116, 124, 142, 255) : colTextDim;
+  const RGBA dbCol = (peakDb > -0.3f) ? colRedAlert : ((peakDb > -60.0f) ? normCol : dimCol);
   drawTxtFit(font, cropped, dirty, scale, dbTxt, x + w * 0.5f, y + 8.0f, w + 8.0f, 10.0f,
              dbCol, HorizontalAlignment.center);
 
@@ -344,8 +346,8 @@ void drawStereoPeakMeter(ref Canvas c, Font font, ImageRef!RGBA cropped, box2i d
   const float gap = 3.0f;
   const float xL = x + (w - (2.0f * barW + gap)) * 0.5f;
   const float xR = xL + barW + gap;
-  drawMeterBar(c, xL, barTop, barW, barH, dispL, holdL);
-  drawMeterBar(c, xR, barTop, barW, barH, dispR, holdR);
+  drawMeterBar(c, xL, barTop, barW, barH, dispL, holdL, lightBg);
+  drawMeterBar(c, xR, barTop, barW, barH, dispR, holdR, lightBg);
 }
 
 // =============================================================================

@@ -43,25 +43,28 @@ private enum int BASE_HEIGHT    = 506;
 private enum int DEFAULT_WIDTH  = 560;
 private enum int DEFAULT_HEIGHT = 295;
 
-// Stage layout (In/Out Curve | Analog VU | 3D Retro RATIO Bank | Waveform+GR+Upward)
-private enum float STAGE_Y = 54.0f;
-private enum float STAGE_H = 292.0f;
-private enum float CURVE_X = 16.0f;
+// Unified frameless upper display zones (`y = 46 .. 348`, zero sub-box clutter!)
+private enum float STAGE_Y = 48.0f;
+private enum float STAGE_H = 298.0f;
+private enum float CURVE_X = 14.0f;
 private enum float CURVE_W = 196.0f;
-private enum float VU_X    = 220.0f;
-private enum float VU_W    = 244.0f;
-private enum float RATIO_X = 472.0f;
+private enum float VU_X    = 216.0f;
+private enum float VU_W    = 248.0f;
+private enum float RATIO_X = 470.0f;
 private enum float RATIO_W = 64.0f;
-private enum float WAVE_X  = 544.0f;
-private enum float WAVE_W  = 366.0f;
+private enum float WAVE_X  = 540.0f;
+private enum float WAVE_W  = 372.0f;
 
 private enum float METER_X = 922.0f;
-private enum float METER_Y = 54.0f;
+private enum float METER_Y = 52.0f;
 private enum float METER_W = 24.0f;
-private enum float METER_H = 438.0f;
+private enum float METER_H = 440.0f;
 
-private enum float DECK_Y  = 358.0f;
-private enum float DECK_H  = 134.0f;
+// Floating Synth2-style satin-matte control pane (zero protruding tab seams!)
+private enum float DECK_X  = 16.0f;
+private enum float DECK_W  = 894.0f;
+private enum float DECK_Y  = 354.0f;
+private enum float DECK_H  = 138.0f;
 
 private class FetCanvasOverlay : UIElement {
 public:
@@ -207,19 +210,15 @@ package:
 
       drawBackdrop(canvas);
       drawTopDock(canvas, cropped, rect, scale);
+      drawUnifiedDisplayFrame(canvas);
       drawTransferCurvePanel(canvas, cropped, rect, scale);
       drawAnalogVuPanel(canvas, cropped, rect, scale);
       drawRatioColumn(canvas, cropped, rect, scale);
       drawWaveformGrPanel(canvas, cropped, rect, scale);
       drawLowerDeck(canvas, cropped, rect, scale);
-      if (isWhiteFace()) {
-        // Dark slim housing behind shared peak meter so light-mode readout stays razor crisp
-        drawGlassPanel(canvas, METER_X - 3.0f, METER_Y - 2.0f, METER_W + 6.0f, METER_H + 4.0f,
-                       RGBA(18, 22, 32, 238), RGBA(120, 128, 148, 90), 8.0f);
-      }
       ui.drawStereoPeakMeter(canvas, _font, cropped, rect, scale,
                              METER_X, METER_Y, METER_W, METER_H,
-                             _dispOutL, _dispOutR, _holdOutL, _holdOutR);
+                             _dispOutL, _dispOutR, _holdOutL, _holdOutR, isWhiteFace());
       drawPopupMenu(canvas, cropped, rect, scale);
     }
   }
@@ -360,19 +359,34 @@ package:
   }
 
   // ===========================================================================
-  // 3A-0. Far-Left Hero: Live In/Out Gain Transfer Curve (-60..0 dB) + Live Dot
+  // 3. Unified Frameless Upper Display Canvas (1 seamless screen, subtle hairlines only)
+  // ===========================================================================
+
+  private void drawUnifiedDisplayFrame(ref Canvas c) const {
+    const bool wf = isWhiteFace();
+    // Full-bleed unified instrument screen (zero fragmented boxes!)
+    fillBox(c, 0, 44.0f, BASE_WIDTH, 304.0f,
+            wf ? RGBA(236, 240, 246, 175) : RGBA(8, 10, 18, 145));
+    // Ultra-subtle hairline zone separators (no borders, pure visual rhythm)
+    const RGBA sep = wf ? RGBA(120, 130, 152, 42) : RGBA(200, 214, 255, 24);
+    drawVLine(c, VU_X - 3.0f,    STAGE_Y + 12.0f, STAGE_Y + STAGE_H - 12.0f, sep);
+    drawVLine(c, RATIO_X - 3.0f, STAGE_Y + 12.0f, STAGE_Y + STAGE_H - 12.0f, sep);
+    drawVLine(c, WAVE_X - 3.0f,  STAGE_Y + 12.0f, STAGE_Y + STAGE_H - 12.0f, sep);
+  }
+
+  // ===========================================================================
+  // 3A-0. Far-Left Zone: Live In/Out Gain Transfer Curve (-60..0 dB) + Live Dot
   // ===========================================================================
 
   private void drawTransferCurvePanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Recessed dark precision scope in BOTH themes so the transfer curve & operating dot glow cleanly
-    drawGlassPanel(c, CURVE_X, STAGE_Y, CURVE_W, STAGE_H,
-                   RGBA(11, 13, 22, 232),
-                   isWhiteFace() ? RGBA(120, 130, 152, 135) : RGBA(214, 206, 255, 36), 14.0f);
+    const bool wf = isWhiteFace();
+    const RGBA gridCol = wf ? RGBA(70, 80, 104, 48) : RGBA(210, 214, 248, 22);
+    const RGBA edgeCol = wf ? RGBA(70, 80, 104, 96) : RGBA(210, 214, 248, 52);
 
     drawTxt(cropped, dirty, scale, "IN / OUT CURVE", CURVE_X + CURVE_W * 0.5f, STAGE_Y + 14.0f,
-            9.0f, colTextMuted, HorizontalAlignment.center);
+            9.0f, themeTextMuted(), HorizontalAlignment.center);
 
-    // Square plot area (`160 × 160` centered nicely, with IN/OUT dB labels)
+    // Square plot area (`160 × 160` centered cleanly, borderless on the unified display!)
     const float gx0 = CURVE_X + 24.0f;
     const float gx1 = CURVE_X + CURVE_W - 12.0f;
     const float gw  = gx1 - gx0; // 160px
@@ -380,25 +394,28 @@ package:
     const float gy1 = gy0 + gw;  // 160px square!
     const float gh  = gy1 - gy0;
 
+    // Subtle inset backing only behind the plot grid itself
+    fillBox(c, gx0, gy0, gw, gh, wf ? RGBA(20, 26, 40, 14) : RGBA(4, 6, 12, 110));
+
     // Gridlines at -60, -45, -30, -15, 0 dB
     static immutable float[5] ticks = [-60.0f, -45.0f, -30.0f, -15.0f, 0.0f];
     foreach (i; 0 .. ticks.length) {
       const float frac = (ticks[i] + 60.0f) / 60.0f;
       const float lx = gx0 + frac * gw;
       const float ly = gy1 - frac * gh;
-      const ubyte a = (i == 0 || i == 4) ? 48 : 20;
-      drawVLine(c, lx, gy0, gy1, RGBA(210, 214, 248, a));
-      drawHLine(c, gx0, gx1, ly, RGBA(210, 214, 248, a));
+      const RGBA gc = (i == 0 || i == 4) ? edgeCol : gridCol;
+      drawVLine(c, lx, gy0, gy1, gc);
+      drawHLine(c, gx0, gx1, ly, gc);
     }
 
     // Axis ticks (-60, -30, 0 dB)
-    drawTxt(cropped, dirty, scale, "0",   gx0 - 11.0f, gy0, 8.0f, colTextDim, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "-30", gx0 - 11.0f, gy0 + gh * 0.5f, 8.0f, colTextDim, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "-60", gx0 - 11.0f, gy1, 8.0f, colTextDim, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "-60", gx0 + 4.0f, gy1 + 11.0f, 8.0f, colTextDim, HorizontalAlignment.left);
-    drawTxt(cropped, dirty, scale, "-30", gx0 + gw * 0.5f, gy1 + 11.0f, 8.0f, colTextDim, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "0",   gx1 - 4.0f, gy1 + 11.0f, 8.0f, colTextDim, HorizontalAlignment.center);
-    drawTxt(cropped, dirty, scale, "IN dB", gx0 + gw * 0.5f, gy1 + 23.0f, 8.5f, colTextMuted, HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "0",   gx0 - 11.0f, gy0, 8.0f, themeTextDim(), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-30", gx0 - 11.0f, gy0 + gh * 0.5f, 8.0f, themeTextDim(), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-60", gx0 - 11.0f, gy1, 8.0f, themeTextDim(), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "-60", gx0 + 4.0f, gy1 + 11.0f, 8.0f, themeTextDim(), HorizontalAlignment.left);
+    drawTxt(cropped, dirty, scale, "-30", gx0 + gw * 0.5f, gy1 + 11.0f, 8.0f, themeTextDim(), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "0",   gx1 - 4.0f, gy1 + 11.0f, 8.0f, themeTextDim(), HorizontalAlignment.center);
+    drawTxt(cropped, dirty, scale, "IN dB", gx0 + gw * 0.5f, gy1 + 24.0f, 8.5f, themeTextMuted(), HorizontalAlignment.center);
 
     // 1:1 Unity Diagonal Reference Line (dashed segments)
     enum int DSEGS = 16;
@@ -406,14 +423,16 @@ package:
       if ((k & 1) == 1) continue;
       const float f0 = cast(float) k / cast(float) DSEGS;
       const float f1 = cast(float)(k + 1) / cast(float) DSEGS;
-      drawThickLine(c, gx0 + f0 * gw, gy1 - f0 * gh, gx0 + f1 * gw, gy1 - f1 * gh, 1.0f, RGBA(180, 190, 224, 58));
+      drawThickLine(c, gx0 + f0 * gw, gy1 - f0 * gh, gx0 + f1 * gw, gy1 - f1 * gh, 1.0f,
+                    wf ? RGBA(80, 90, 114, 90) : RGBA(180, 190, 224, 58));
     }
 
     if (_client is null) return;
 
     const auto cfg = _client.cachedCfg;
-    const RGBA acc = (cfg.circuitMode == FetCircuitMode.blue) ? RGBA(82, 168, 255, 255)
-                   : ((cfg.circuitMode == FetCircuitMode.silver) ? RGBA(186, 224, 246, 255) : colGold);
+    const RGBA acc = circuitAccent();
+    const RGBA mintCol = wf ? RGBA(18, 152, 108, 255) : colMint;
+    const RGBA roseCol = wf ? RGBA(214, 42, 74, 255)  : colRose;
 
     // Plot exact analytic In -> Out transfer curve across [-60 .. 0 dB]
     enum int NPTS = 64;
@@ -424,11 +443,10 @@ package:
       const float outDb = clampF(FetEngine.evalTransferCurveDb(inDb, cfg), -60.0f, 0.0f);
       const float px = gx0 + frac * gw;
       const float py = gy1 - ((outDb + 60.0f) / 60.0f) * gh;
-      // Color curve segment: Mint when lifting above unity (Upward), Rose when squashing (Downward), Accent near unity
       const float delta = outDb - inDb;
-      const RGBA segCol = (delta > 1.2f) ? colMint : ((delta < -1.2f) ? colRose : acc);
+      const RGBA segCol = (delta > 1.2f) ? mintCol : ((delta < -1.2f) ? roseCol : acc);
       if (i > 0) {
-        drawThickLine(c, prevX, prevY, px, py, 4.2f, RGBA(segCol.r, segCol.g, segCol.b, 38));
+        drawThickLine(c, prevX, prevY, px, py, 4.2f, RGBA(segCol.r, segCol.g, segCol.b, wf ? 46 : 38));
         drawThickLine(c, prevX, prevY, px, py, 2.0f, segCol);
       }
       prevX = px; prevY = py;
@@ -442,36 +460,33 @@ package:
       const float liveOutDb = clampF(FetEngine.evalTransferCurveDb(liveInDb, cfg), -60.0f, 0.0f);
       const float dx = gx0 + ((liveInDb  + 60.0f) / 60.0f) * gw;
       const float dy = gy1 - ((liveOutDb + 60.0f) / 60.0f) * gh;
-      drawVLine(c, dx, dy, gy1, RGBA(240, 244, 255, 42));
-      drawHLine(c, gx0, dx, dy, RGBA(240, 244, 255, 42));
-      ui.fillCircle(c, dx, dy, 6.5f, RGBA(colRose.r, colRose.g, colRose.b, 75), _renderScale);
-      ui.fillCircle(c, dx, dy, 3.2f, colTextBright, _renderScale);
+      drawVLine(c, dx, dy, gy1, wf ? RGBA(40, 48, 68, 55) : RGBA(240, 244, 255, 42));
+      drawHLine(c, gx0, dx, dy, wf ? RGBA(40, 48, 68, 55) : RGBA(240, 244, 255, 42));
+      ui.fillCircle(c, dx, dy, 6.5f, RGBA(roseCol.r, roseCol.g, roseCol.b, 85), _renderScale);
+      ui.fillCircle(c, dx, dy, 3.2f, wf ? RGBA(20, 24, 34, 255) : colTextBright, _renderScale);
     }
 
-    // Compact legend pills at bottom of Curve panel
-    const float legY = STAGE_Y + STAGE_H - 28.0f;
-    ui.fillCircle(c, CURVE_X + 24.0f, legY, 3.0f, colRose, _renderScale);
-    drawTxt(cropped, dirty, scale, "COMP", CURVE_X + 32.0f, legY, 8.5f, colTextMuted, HorizontalAlignment.left);
-    ui.fillCircle(c, CURVE_X + 108.0f, legY, 3.0f, colMint, _renderScale);
-    drawTxt(cropped, dirty, scale, "UPWARD", CURVE_X + 116.0f, legY, 8.5f, colTextMuted, HorizontalAlignment.left);
+    // Compact legend at bottom
+    const float legY = STAGE_Y + STAGE_H - 26.0f;
+    ui.fillCircle(c, CURVE_X + 24.0f, legY, 3.0f, roseCol, _renderScale);
+    drawTxt(cropped, dirty, scale, "COMP", CURVE_X + 32.0f, legY, 8.5f, themeTextMuted(), HorizontalAlignment.left);
+    ui.fillCircle(c, CURVE_X + 108.0f, legY, 3.0f, mintCol, _renderScale);
+    drawTxt(cropped, dirty, scale, "UPWARD", CURVE_X + 116.0f, legY, 8.5f, themeTextMuted(), HorizontalAlignment.left);
   }
 
   // ===========================================================================
-  // 3A. Center-Left Hero: Warm Backlit Analog Needle VU Meter (`GR` | `OUT` | `IN`)
+  // 3A. Center-Left Zone: Warm Backlit Analog Needle VU Meter (`GR` | `OUT` | `IN`)
   // ===========================================================================
 
   private void drawAnalogVuPanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const bool wf = isWhiteFace();
-    drawGlassPanel(c, VU_X, STAGE_Y, VU_W, STAGE_H,
-                   wf ? RGBA(244, 246, 250, 245) : RGBA(11, 13, 22, 198),
-                   wf ? RGBA(140, 148, 168, 115) : RGBA(214, 206, 255, 36), 14.0f);
 
     const int cm = getIntParam(FetParam.circuitMode, 0);
     const RGBA glowCol = (cm == 1) ? RGBA(70, 148, 255, 255)
                        : ((cm == 2) ? RGBA(152, 204, 238, 255) : RGBA(255, 182, 74, 255));
 
-    // Recessed vintage backlit VU window (warm cream parchment on Whiteface, dark amber lamp on Blackface!)
-    const float wx = VU_X + 14.0f, wy = STAGE_Y + 14.0f, ww = VU_W - 28.0f, wh = 212.0f;
+    // Recessed vintage backlit VU window sitting directly inside the unified display!
+    const float wx = VU_X + 10.0f, wy = STAGE_Y + 14.0f, ww = VU_W - 20.0f, wh = 220.0f;
     drawGlassPanel(c, wx, wy, ww, wh,
                    wf ? RGBA(248, 240, 218, 255) : RGBA(24, 21, 18, 240),
                    wf ? RGBA(126, 116, 98, 150)  : RGBA(glowCol.r, glowCol.g, glowCol.b, 75), 10.0f);
@@ -518,14 +533,14 @@ package:
     }
 
     const int vuM = clampI(getIntParam(FetParam.vuMode, 0), 0, 2);
-    drawTxt(cropped, dirty, scale, "VU", pivX, wy + 122.0f, 16.0f,
+    drawTxt(cropped, dirty, scale, "VU", pivX, wy + 132.0f, 15.0f,
             wf ? RGBA(52, 48, 42, 185) : RGBA(glowCol.r, glowCol.g, glowCol.b, 165), HorizontalAlignment.center);
     char[32] grBuf;
     const int grN = (_dispUpDb > 0.4f)
       ? snprintf(grBuf.ptr, grBuf.length, "-%.1f dB  |  +%.1f UP", cast(double) _dispGrDb, cast(double) _dispUpDb)
       : snprintf(grBuf.ptr, grBuf.length, "-%.1f dB GR", cast(double) _dispGrDb);
     if (grN > 0) {
-      drawTxtFit(cropped, dirty, scale, grBuf[0 .. grN], pivX, wy + 148.0f, ww - 24.0f, 10.0f,
+      drawTxtFit(cropped, dirty, scale, grBuf[0 .. grN], pivX, wy + 156.0f, ww - 24.0f, 10.0f,
                  (_dispGrDb > 0.5f) ? redCol : (wf ? RGBA(70, 66, 58, 210) : colTextMuted), HorizontalAlignment.center);
     }
 
@@ -574,9 +589,6 @@ package:
   private void drawRatioColumn(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
     const bool wf = isWhiteFace();
     const RGBA acc = circuitAccent();
-    drawGlassPanel(c, RATIO_X, STAGE_Y, RATIO_W, STAGE_H,
-                   wf ? RGBA(234, 238, 246, 248) : RGBA(11, 13, 22, 198),
-                   wf ? RGBA(140, 148, 168, 115) : RGBA(214, 206, 255, 36), 12.0f);
 
     drawTxt(cropped, dirty, scale, "RATIO", RATIO_X + RATIO_W * 0.5f, STAGE_Y + 14.0f, 8.8f,
             themeTextDim(), HorizontalAlignment.center);
@@ -707,51 +719,52 @@ package:
   }
 
   // ===========================================================================
-  // 3B. Right Hero: Scrolling Waveform + Downward GR (rose) & Upward Lift (mint) + 3-Band L/M/H
+  // 3B. Right Zone: Scrolling Waveform + Downward GR (rose) & Upward Lift (mint) + 3-Band L/M/H
   // ===========================================================================
 
   private void drawWaveformGrPanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    // Keep recessed monitor dark in BOTH themes so luminous traces stay ultra-crisp!
-    drawGlassPanel(c, WAVE_X, STAGE_Y, WAVE_W, STAGE_H,
-                   RGBA(11, 13, 22, 232),
-                   isWhiteFace() ? RGBA(120, 130, 152, 135) : RGBA(214, 206, 255, 36), 14.0f);
-
-    const float gx0 = WAVE_X + 16.0f, gx1 = WAVE_X + WAVE_W - 36.0f, gw = gx1 - gx0;
+    const bool wf = isWhiteFace();
+    const float gx0 = WAVE_X + 10.0f, gx1 = WAVE_X + WAVE_W - 34.0f, gw = gx1 - gx0;
     const float gy0 = STAGE_Y + 28.0f, gy1 = STAGE_Y + STAGE_H - 16.0f, gh = gy1 - gy0;
-    const float zeroY = gy0 + gh * 0.26f; // Above zeroY: Upward Lift (+18 dB), Below zeroY: Downward GR (-24 dB)
-    const RGBA acc = (getIntParam(FetParam.circuitMode, 0) == 1) ? RGBA(82, 168, 255, 255)
-                   : ((getIntParam(FetParam.circuitMode, 0) == 2) ? RGBA(186, 224, 246, 255) : colGold);
+    const float zeroY = gy0 + gh * 0.26f;
+    const RGBA acc = circuitAccent();
+    const RGBA mintCol = wf ? RGBA(18, 152, 108, 255) : colMint;
+    const RGBA roseCol = wf ? RGBA(214, 42, 74, 255)  : colRose;
 
     const bool mb = getBoolParam(FetParam.multiband, false);
     drawTxt(cropped, dirty, scale, mb ? "3-BAND FET" : "WAVEFORM, GR & UPWARD",
-            gx0, STAGE_Y + 14.0f, 9.5f, colTextMuted, HorizontalAlignment.left);
+            gx0, STAGE_Y + 14.0f, 9.5f, themeTextMuted(), HorizontalAlignment.left);
 
     // Live 3-Band L/M/H mini-meters in top-right header when 3-BAND mode is active!
     if (mb && _client !is null) {
       static immutable string[3] bLbl = ["L", "M", "H"];
-      static immutable RGBA[3] bCol = [colRose, colGold, colCyan];
+      const RGBA[3] bCol = [roseCol, acc, wf ? RGBA(26, 136, 184, 255) : colCyan];
       foreach (b; 0 .. 3) {
         const float bx = gx1 - 168.0f + cast(float) b * 56.0f;
         const float by = STAGE_Y + 8.0f;
         drawTxt(cropped, dirty, scale, bLbl[b], bx, by + 6.0f, 8.5f, bCol[b], HorizontalAlignment.left);
-        fillBox(c, bx + 12.0f, by + 2.0f, 38.0f, 4.0f, RGBA(255, 255, 255, 18));
+        fillBox(c, bx + 12.0f, by + 2.0f, 38.0f, 4.0f, wf ? RGBA(20, 26, 40, 24) : RGBA(255, 255, 255, 18));
         const float grW = clampF(_client.engine.bandGrDb[b] / 20.0f, 0.0f, 1.0f) * 38.0f;
-        if (grW > 0.5f) fillBox(c, bx + 12.0f, by + 2.0f, grW, 4.0f, colRose);
-        fillBox(c, bx + 12.0f, by + 8.0f, 38.0f, 4.0f, RGBA(255, 255, 255, 18));
+        if (grW > 0.5f) fillBox(c, bx + 12.0f, by + 2.0f, grW, 4.0f, roseCol);
+        fillBox(c, bx + 12.0f, by + 8.0f, 38.0f, 4.0f, wf ? RGBA(20, 26, 40, 24) : RGBA(255, 255, 255, 18));
         const float upW = clampF(_client.engine.bandUpDb[b] / 14.0f, 0.0f, 1.0f) * 38.0f;
-        if (upW > 0.5f) fillBox(c, bx + 12.0f, by + 8.0f, upW, 4.0f, colMint);
+        if (upW > 0.5f) fillBox(c, bx + 12.0f, by + 8.0f, upW, 4.0f, mintCol);
       }
     }
 
+    // Subtle inset backing behind scrolling graph (no outer box border!)
+    fillBox(c, gx0, gy0, gw, gh, wf ? RGBA(20, 26, 40, 12) : RGBA(4, 6, 12, 96));
+
     // Horizontal gridlines: +12, 0 (zeroY), -6, -12, -18, -24 dB
-    drawHLine(c, gx0, gx1, gy0 + (zeroY - gy0) * 0.33f, RGBA(colMint.r, colMint.g, colMint.b, 26));
-    drawTxt(cropped, dirty, scale, "+12", gx1 + 17.0f, gy0 + (zeroY - gy0) * 0.33f, 8.5f, RGBA(colMint.r, colMint.g, colMint.b, 160), HorizontalAlignment.center);
+    drawHLine(c, gx0, gx1, gy0 + (zeroY - gy0) * 0.33f, RGBA(mintCol.r, mintCol.g, mintCol.b, wf ? 52 : 28));
+    drawTxt(cropped, dirty, scale, "+12", gx1 + 17.0f, gy0 + (zeroY - gy0) * 0.33f, 8.5f, RGBA(mintCol.r, mintCol.g, mintCol.b, 195), HorizontalAlignment.center);
     static immutable float[5] dbGrid = [0.0f, 6.0f, 12.0f, 18.0f, 24.0f];
     static immutable string[5] dbLbl = ["0", "-6", "-12", "-18", "-24"];
     foreach (i; 0 .. dbGrid.length) {
       const float ly = zeroY + (dbGrid[i] / 24.0f) * (gy1 - zeroY);
-      drawHLine(c, gx0, gx1, ly, (i == 0) ? RGBA(214, 224, 255, 68) : RGBA(210, 214, 248, 18));
-      drawTxt(cropped, dirty, scale, dbLbl[i], gx1 + 17.0f, ly, 8.5f, colTextDim, HorizontalAlignment.center);
+      drawHLine(c, gx0, gx1, ly, (i == 0) ? (wf ? RGBA(60, 70, 94, 90) : RGBA(214, 224, 255, 68))
+                                          : (wf ? RGBA(70, 80, 104, 34) : RGBA(210, 214, 248, 18)));
+      drawTxt(cropped, dirty, scale, dbLbl[i], gx1 + 17.0f, ly, 8.5f, themeTextDim(), HorizontalAlignment.center);
     }
 
     if (_client is null) return;
@@ -760,95 +773,91 @@ package:
     const int wr = _client.engine.histWriteIdx;
     const float dx = gw / cast(float)(N - 1);
 
-    // 1. Input silhouette & Compressed Output waveform rising from bottom
     foreach (i; 0 .. N) {
       const int idx = (wr + i) & (N - 1);
       const float px = gx0 + cast(float) i * dx;
       const float inH  = clampF(_client.engine.histIn[idx],  0.0f, 1.0f) * (gy1 - zeroY) * 0.94f;
       const float outH = clampF(_client.engine.histOut[idx], 0.0f, 1.0f) * (gy1 - zeroY) * 0.94f;
-      if (inH > 1.0f)  fillBox(c, px, gy1 - inH,  dx + 0.6f, inH,  RGBA(170, 178, 214, 34));
-      if (outH > 1.0f) fillBox(c, px, gy1 - outH, dx + 0.6f, outH, RGBA(acc.r, acc.g, acc.b, 86));
+      if (inH > 1.0f)  fillBox(c, px, gy1 - inH,  dx + 0.6f, inH,  wf ? RGBA(80, 92, 120, 44) : RGBA(170, 178, 214, 34));
+      if (outH > 1.0f) fillBox(c, px, gy1 - outH, dx + 0.6f, outH, RGBA(acc.r, acc.g, acc.b, wf ? 96 : 86));
     }
 
-    // 2. Upward Lift Curtain & Trace (luminous Mint rising ABOVE zeroY!)
     float prevUx = gx0, prevUy = zeroY;
     foreach (i; 0 .. N) {
       const int idx = (wr + i) & (N - 1);
       const float px = gx0 + cast(float) i * dx;
       const float upNorm = clampF(_client.engine.histUp[idx] / 18.0f, 0.0f, 1.0f);
       const float py = zeroY - upNorm * (zeroY - gy0);
-      if (py < zeroY - 1.0f) {
-        fillBox(c, px, py, dx + 0.6f, zeroY - py, RGBA(colMint.r, colMint.g, colMint.b, 56));
-      }
-      if (i > 0 && (py < zeroY - 0.5f || prevUy < zeroY - 0.5f)) {
-        drawThickLine(c, prevUx, prevUy, px, py, 2.0f, colMint);
-      }
+      if (py < zeroY - 1.0f) fillBox(c, px, py, dx + 0.6f, zeroY - py, RGBA(mintCol.r, mintCol.g, mintCol.b, 62));
+      if (i > 0 && (py < zeroY - 0.5f || prevUy < zeroY - 0.5f)) drawThickLine(c, prevUx, prevUy, px, py, 2.0f, mintCol);
       prevUx = px; prevUy = py;
     }
 
-    // 3. Downward GR Curtain & Glowing Trace (vivid Rose hanging BELOW zeroY!)
     float prevX = gx0, prevY = zeroY;
     foreach (i; 0 .. N) {
       const int idx = (wr + i) & (N - 1);
       const float px = gx0 + cast(float) i * dx;
       const float grNorm = clampF(_client.engine.histGr[idx] / 24.0f, 0.0f, 1.0f);
       const float py = zeroY + grNorm * (gy1 - zeroY);
-      if (py > zeroY + 1.0f) {
-        fillBox(c, px, zeroY, dx + 0.6f, py - zeroY, RGBA(colRose.r, colRose.g, colRose.b, 54));
-      }
+      if (py > zeroY + 1.0f) fillBox(c, px, zeroY, dx + 0.6f, py - zeroY, RGBA(roseCol.r, roseCol.g, roseCol.b, 56));
       if (i > 0) {
-        drawThickLine(c, prevX, prevY, px, py, 4.0f, RGBA(colRose.r, colRose.g, colRose.b, 38));
-        drawThickLine(c, prevX, prevY, px, py, 2.0f, colRose);
+        drawThickLine(c, prevX, prevY, px, py, 4.0f, RGBA(roseCol.r, roseCol.g, roseCol.b, 38));
+        drawThickLine(c, prevX, prevY, px, py, 2.0f, roseCol);
       }
       prevX = px; prevY = py;
     }
   }
 
   // ===========================================================================
-  // 4. Satin-Matte Lower Deck (`MAIN` | `UPWARD / 3-BAND` | `ANALOG & SC` + RATIO Strip)
+  // 4. Floating Satin-Matte Anodized Control Pane (exact Synth2 upper grey pane!)
+  //    Zero protruding tab corners — clean internal segmented tabs + top bevel!
   // ===========================================================================
 
   private void drawLowerDeck(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    const float x0 = CURVE_X, w = (WAVE_X + WAVE_W) - CURVE_X; // 894px
-    const float tabH = 28.0f, bodyY = DECK_Y + tabH, bodyH = DECK_H - tabH;
-    const float dialY = bodyY + 56.0f, dR = 19.5f;
+    const float x0 = DECK_X, y0 = DECK_Y, w = DECK_W, h = DECK_H, rad = 14.0f;
+    const float hdrH = 28.0f;
+    const float dialY = y0 + hdrH + 56.0f, dR = 19.5f;
     const bool wf = isWhiteFace();
     const RGBA acc = circuitAccent();
-    const RGBA deckFill   = wf ? RGBA(218, 222, 232, 250) : RGBA(44, 46, 56, 244);
-    const RGBA deckBorder = wf ? RGBA(132, 140, 162, 130) : RGBA(198, 200, 218, 56);
     char[24] buf;
 
-    drawGlassPanel(c, x0, bodyY + 3.0f, w, bodyH, RGBA(2, 3, 7, wf ? 35 : 130), RGBA(0, 0, 0, 0), 14.0f);
-    drawGlassPanel(c, x0, bodyY, w, bodyH, deckFill, deckBorder, 14.0f);
+    // Soft floating drop shadow beneath the elevated pane (Synth2 signature!)
+    drawGlassPanel(c, x0 + 2.0f, y0 + 5.0f, w - 4.0f, h, RGBA(2, 3, 7, wf ? 42 : 145), RGBA(0, 0, 0, 0), rad);
 
-    // 3 Chrome tabs (`MAIN` | `UPWARD / 3-BAND` | `ANALOG & SC`)
+    // Elevated Satin-Matte Anodized Grey Pane (exact Synth2 `RGBA(52, 54, 62, 248)`!)
+    const RGBA paneFill   = wf ? RGBA(220, 224, 234, 250) : RGBA(52, 54, 62, 248);
+    const RGBA paneBorder = wf ? RGBA(130, 138, 160, 140) : RGBA(255, 255, 255, 42);
+    drawGlassPanel(c, x0, y0, w, h, paneFill, paneBorder, rad);
+    // Crisp machined top edge bevel
+    drawThickLine(c, x0 + rad, y0 + 1.0f, x0 + w - rad, y0 + 1.0f, 1.0f,
+                  wf ? RGBA(255, 255, 255, 170) : RGBA(255, 255, 255, 32));
+
+    // Internal tab bar inside the floating pane (zero outer corner seams!)
+    const float seamY = y0 + hdrH;
+    drawHLine(c, x0 + 12.0f, x0 + w - 12.0f, seamY, wf ? RGBA(120, 130, 152, 65) : RGBA(255, 255, 255, 24));
+
     static immutable string[3] tabNames = ["MAIN", "UPWARD / 3-BAND", "ANALOG & SC"];
-    const float tabW = 140.0f;
+    const float tabW = 138.0f;
     foreach (i; 0 .. 3) {
-      const float tx = x0 + cast(float) i * (tabW + 5.0f);
+      const float tx = x0 + 12.0f + cast(float) i * (tabW + 6.0f);
       const bool sel = (_activeTab == i);
-      const RGBA tabAcc = (i == 1) ? (wf ? RGBA(22, 156, 112, 255) : colMint) : acc;
+      const RGBA tabAcc = (i == 1) ? (wf ? RGBA(18, 152, 108, 255) : colMint) : acc;
       if (sel) {
-        drawGlassPanel(c, tx, DECK_Y, tabW, tabH + 8.0f, deckFill, deckBorder, 10.0f);
-        fillBox(c, tx + 1.5f, bodyY - 1.0f, tabW - 3.0f, 10.0f, deckFill);
-        drawThickLine(c, tx + 10.0f, DECK_Y + 1.5f, tx + tabW - 10.0f, DECK_Y + 1.5f, 2.2f, tabAcc);
-        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + tabW * 0.5f, DECK_Y + 14.5f, tabW - 14.0f, 9.5f,
-                   themeTextPrimary(), HorizontalAlignment.center);
-      } else {
-        drawGlassPanel(c, tx, DECK_Y + 3.0f, tabW, tabH - 4.0f,
-                       wf ? RGBA(20, 26, 40, 14) : RGBA(20, 22, 32, 185),
-                       wf ? RGBA(120, 130, 152, 65) : RGBA(180, 184, 210, 32), 8.0f);
-        drawTxtFit(cropped, dirty, scale, tabNames[i], tx + tabW * 0.5f, DECK_Y + 15.0f, tabW - 14.0f, 9.2f,
-                   themeTextMuted(), HorizontalAlignment.center);
+        drawGlassPanel(c, tx, y0 + 5.0f, tabW, hdrH - 8.0f,
+                       wf ? RGBA(255, 255, 255, 160) : RGBA(255, 255, 255, 20),
+                       RGBA(tabAcc.r, tabAcc.g, tabAcc.b, 120), 6.0f);
+        drawThickLine(c, tx + 10.0f, seamY - 1.0f, tx + tabW - 10.0f, seamY - 1.0f, 2.0f, tabAcc);
       }
+      drawTxtFit(cropped, dirty, scale, tabNames[i], tx + tabW * 0.5f, y0 + hdrH * 0.5f, tabW - 14.0f, 9.5f,
+                 sel ? themeTextPrimary() : themeTextMuted(), HorizontalAlignment.center);
     }
 
-    // Live GR / Upward Activity Bar right of the 3 tabs
-    const float barX = x0 + 3.0f * (tabW + 5.0f) + 14.0f;
-    const float barW = (x0 + w) - barX - 8.0f;
-    fillBox(c, barX, DECK_Y + 11.0f, barW, 5.0f, wf ? RGBA(20, 26, 40, 32) : RGBA(14, 15, 24, 195));
+    // Live GR Activity Bar right of tabs inside header strip
+    const float barX = x0 + 12.0f + 3.0f * (tabW + 6.0f) + 14.0f;
+    const float barW = (x0 + w - 14.0f) - barX;
+    fillBox(c, barX, y0 + 12.0f, barW, 4.5f, wf ? RGBA(20, 26, 40, 28) : RGBA(16, 18, 26, 175));
     const float grFill = clampF(_dispGrDb / 20.0f, 0.0f, 1.0f) * barW;
-    if (grFill > 1.0f) fillBox(c, barX + barW - grFill, DECK_Y + 11.0f, grFill, 5.0f, colRose);
+    if (grFill > 1.0f) fillBox(c, barX + barW - grFill, y0 + 12.0f, grFill, 4.5f, wf ? RGBA(214, 42, 74, 255) : colRose);
 
     // 5 Rotary Knobs per tab!
     static immutable float[5] d5 = [100.0f, 272.0f, 444.0f, 616.0f, 788.0f];
@@ -1000,10 +1009,10 @@ package:
       }
     }
 
-    // 3 Deck Tabs
-    const float x0 = CURVE_X, tabH = 28.0f, tabW = 140.0f;
+    // 3 Internal Deck Tabs inside floating satin-matte pane
+    const float x0 = DECK_X, tabH = 28.0f, tabW = 138.0f;
     foreach (i; 0 .. 3) {
-      if (inRect(x, y, x0 + cast(float) i * (tabW + 5.0f), DECK_Y, tabW, tabH)) { _activeTab = i; return Click.handled; }
+      if (inRect(x, y, x0 + 12.0f + cast(float) i * (tabW + 6.0f), DECK_Y, tabW, tabH)) { _activeTab = i; return Click.handled; }
     }
 
     const float dialY = DECK_Y + tabH + 56.0f;
@@ -1182,17 +1191,17 @@ unittest {
     }
     dumpPpm("fet_black_main.ppm");
 
-    // 2. Whiteface + HOTT 3-Band FET + UPWARD / 3-BAND tab (logical x=230, y=372 -> phys x=134, y=217)
+    // 2. Whiteface + HOTT 3-Band FET + UPWARD / 3-BAND tab (logical x=230, y=368 -> phys x=134, y=214)
     client.applyFactoryPreset(1);
     pumpRhythm(96, 3.0);
-    gui.testClick(134, 217);
+    gui.testClick(134, 214);
     gui.testDraw();
     dumpPpm("fet_white_3band.ppm");
 
-    // 3. Blackface + Drum Room ALL-IN (BLUE circuit + ALL-buttons-in) + ANALOG & SC tab (logical x=370, y=372 -> phys x=216, y=217)
+    // 3. Blackface + Drum Room ALL-IN (BLUE circuit + ALL-buttons-in) + ANALOG & SC tab (logical x=380, y=368 -> phys x=222, y=214)
     client.applyFactoryPreset(2);
     pumpRhythm(72, 6.0);
-    gui.testClick(216, 217);
+    gui.testClick(222, 214);
     gui.testDraw();
     dumpPpm("fet_blue_allin.ppm");
   }
