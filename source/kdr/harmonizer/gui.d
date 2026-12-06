@@ -212,14 +212,7 @@ package:
       if (oL >= _holdOutL) _holdOutL = oL; else _holdOutL *= 0.992f;
       if (oR >= _holdOutR) _holdOutR = oR; else _holdOutR *= 0.992f;
 
-      if (const auto sp = _client.spectrum()) {
-        foreach (b; 0 .. SpectrumAnalyzer.NUM_BANDS) {
-          const float iv = sp.inputLevels[b];
-          const float ov = sp.outputLevels[b];
-          _dispPre[b]  = (iv > _dispPre[b])  ? iv : (_dispPre[b]  * 0.84f + iv * 0.16f);
-          _dispPost[b] = (ov > _dispPost[b]) ? ov : (_dispPost[b] * 0.84f + ov * 0.16f);
-        }
-      }
+      _aurora.pushFromRing(_client.scopeRing(), _client.scopeWriteIdx(), _client.sampleRate());
     }
   }
 
@@ -293,35 +286,40 @@ package:
   }
 
   // ===========================================================================
-  // 2. Unified Frameless Harmonic Spectrum + Comb Resonator Visualizer
+  // 2. Unified Cyber-Aurora Spectrogram / Phasegram (Frosted Bloom + Crisp Overtones!)
   // ===========================================================================
 
   private void drawHarmonicSpectrumStage(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale) {
-    drawGlassPanel(c, STAGE_X, STAGE_Y, STAGE_W, STAGE_H,
-                   RGBA(13, 15, 24, 232), RGBA(214, 228, 255, 24), 12.0f);
+    // Deep obsidian base under the spectrogram
+    ui.pathRoundedRect(c, STAGE_X, STAGE_Y, STAGE_W, STAGE_H, 12.0f);
+    c.fillStyle = RGBA(7, 9, 16, 238);
+    c.fill();
 
-    const float gx0 = STAGE_X + 14.0f, gy0 = STAGE_Y + 26.0f;
-    const float gw  = STAGE_W - 28.0f, gh  = STAGE_H - 48.0f;
-    const float gy1 = gy0 + gh;
+    // Shared `kdr.ui.AuroraSpectrogram`:
+    //   Layer 1 ("ボワ〜"): scrolling Cyber-Aurora spectrogram + 2-pass frosted-glass bloom
+    //   Layer 2 ("バキッ"): razor-sharp harmonic partial ridge filaments + right-edge live spectral needle
+    _aurora.draw(c, cropped, dirty, scale, STAGE_X, STAGE_Y, STAGE_W, STAGE_H, _showPhasegram, true);
 
-    // Subtle logarithmic frequency grid (`100`, `250`, `500`, `1k`, `2k`, `4k`)
-    static immutable float[6] gridHz = [100.0f, 250.0f, 500.0f, 1000.0f, 2000.0f, 4000.0f];
-    static immutable string[6] gridLbl = ["100", "250", "500", "1k", "2k", "4k"];
-    foreach (i; 0 .. 6) {
-      const float x = hzToStageX(gridHz[i], gx0, gw);
-      drawVLine(c, x, gy0, gy1, RGBA(210, 224, 255, 14));
-      drawTxt(cropped, dirty, scale, gridLbl[i], x, gy1 + 12.0f, 9.5f, colTextDim, HorizontalAlignment.center);
+    const float ix = STAGE_X + 2.0f, iy = STAGE_Y + 2.0f;
+    const float iw = STAGE_W - 4.0f, ih = STAGE_H - 4.0f;
+
+    // Crisp horizontal frequency grid matching AuroraSpectrogram Y-axis (`60 Hz .. 16 kHz`)
+    static immutable float[5] mFreqs = [100.0f, 400.0f, 1000.0f, 4000.0f, 12000.0f];
+    static immutable string[5] mLbls = ["100", "400", "1k", "4k", "12k"];
+    foreach (i, f; mFreqs) {
+      const float frac = log(f / 60.0f) / log(266.0f);
+      const float ly = iy + ih * (1.0f - frac);
+      drawHLine(c, ix, ix + iw, ly, RGBA(220, 212, 255, 22));
+      drawTxt(cropped, dirty, scale, mLbls[i], ix + 8.0f, ly - 3.0f, 9.5f, RGBA(198, 196, 226, 165),
+              HorizontalAlignment.left, VerticalAlignment.baseline);
     }
-    foreach (row; 1 .. 4) {
-      drawHLine(c, gx0, gx0 + gw, gy0 + gh * (cast(float) row * 0.25f), RGBA(210, 224, 255, 11));
-    }
 
-    // Active resonant pitch-class comb lines (Octave 3 + optional Octaves 2 & 4 in HQ)
+    // Crisp horizontal resonant pitch-class comb guide filaments (drawn AFTER blur -> razor-sharp!)
     bool[12] activeNotes;
     const int activeCnt = gatherActiveNotes(activeNotes);
     const bool isHQ = (getIntParam(Params.quality, 1) == 1);
     const float colorVal = getFloatParam(Params.color, 0.85f);
-    const float glowAlpha = clampF(0.25f + colorVal * 0.35f, 0.15f, 0.90f);
+    const float glowAlpha = clampF(0.28f + colorVal * 0.36f, 0.20f, 0.92f);
 
     foreach (n; 0 .. 12) {
       if (!activeNotes[n]) continue;
@@ -330,46 +328,23 @@ package:
       foreach (oIdx; 0 .. 3) {
         if (!isHQ && oIdx != 1) continue;
         const float hz = baseHz * octMul[oIdx];
-        if (hz < 70.0f || hz > 7200.0f) continue;
-        const float lx = hzToStageX(hz, gx0, gw);
-        const ubyte aGlow = cast(ubyte)(glowAlpha * ((oIdx == 1) ? 90.0f : 42.0f));
-        const RGBA lineCol = (oIdx == 1) ? RGBA(colPurple.r, colPurple.g, colPurple.b, aGlow)
-                                         : RGBA(colCyan.r, colCyan.g, colCyan.b, aGlow);
-        drawVLine(c, lx, gy0 + 4.0f, gy1, lineCol);
+        if (hz < 62.0f || hz > 15500.0f) continue;
+        const float frac = log(hz / 60.0f) / log(266.0f);
+        const float ly = iy + ih * (1.0f - frac);
+        const ubyte aLine = cast(ubyte)(glowAlpha * ((oIdx == 1) ? 92.0f : 44.0f));
+        const RGBA lineCol = (oIdx == 1) ? RGBA(colPurple.r, colPurple.g, colPurple.b, aLine)
+                                         : RGBA(colCyan.r, colCyan.g, colCyan.b, aLine);
+        drawHLine(c, ix + 34.0f, ix + iw - 54.0f, ly, lineCol);
         if (oIdx == 1) {
-          drawTxt(cropped, dirty, scale, noteNames[n], lx, gy0 + 8.0f, 9.5f,
-                  RGBA(colPurple.r, colPurple.g, colPurple.b, 210), HorizontalAlignment.center);
+          drawTxt(cropped, dirty, scale, noteNames[n], ix + iw - 58.0f, ly, 9.0f,
+                  RGBA(244, 236, 255, 225), HorizontalAlignment.center);
         }
       }
     }
 
-    // 32-Band Pre (dry slate) & Post (vivid harmonic color gradient) Spectrum Bars
-    enum int B = SpectrumAnalyzer.NUM_BANDS;
-    const float slotW = gw / cast(float) B;
-    const float barW  = (slotW > 5.0f) ? (slotW - 4.0f) : 2.0f;
-    foreach (b; 0 .. B) {
-      const float bx = gx0 + cast(float) b * slotW + 2.0f;
-      const float preN  = clampF(_dispPre[b]  * 1.35f, 0.0f, 1.0f);
-      const float postN = clampF(_dispPost[b] * 1.35f, 0.0f, 1.0f);
-      const float preH  = preN  * (gh - 18.0f);
-      const float postH = postN * (gh - 18.0f);
-
-      if (preH > 1.0f) {
-        fillBox(c, bx, gy1 - preH, barW, preH, RGBA(118, 138, 184, 72));
-      }
-      if (postH > 1.0f) {
-        const float frac = cast(float) b / cast(float)(B - 1);
-        const ubyte rC = cast(ubyte)(168.0f + frac * 76.0f);
-        const ubyte gC = cast(ubyte)(112.0f + (1.0f - fabs(frac - 0.5f) * 2.0f) * 96.0f);
-        const ubyte bC = cast(ubyte)(255.0f - frac * 68.0f);
-        fillBox(c, bx, gy1 - postH, barW, postH, RGBA(rC, gC, bC, 195));
-        fillBox(c, bx, gy1 - postH, barW, 2.2f, RGBA(242, 240, 255, 225));
-      }
-    }
-
-    // Header Title + Live Active Note Summary Badge
-    drawTxt(cropped, dirty, scale, "HARMONIC RESONATOR SPECTRUM", STAGE_X + 16, STAGE_Y + 14, 10.0f,
-            colTextMuted, HorizontalAlignment.left);
+    // Header Title + Mode Pill (`SPEC` / `PHASE`, click stage to toggle!) + Live Active Note Badge
+    drawTxt(cropped, dirty, scale, _showPhasegram ? "HARMONIC AURORA  //  PHASEGRAM" : "HARMONIC AURORA  //  SPECTROGRAM",
+            STAGE_X + 46, STAGE_Y + 14, 10.0f, RGBA(226, 222, 255, 210), HorizontalAlignment.left);
 
     char[48] badge;
     const bool isMidi = getBoolParam(Params.midiMode, false);
@@ -378,6 +353,9 @@ package:
       : snprintf(badge.ptr, badge.length, "SCALE RESONATOR  (%d NOTES)", activeCnt);
     drawTxt(cropped, dirty, scale, (nLen > 0) ? badge[0 .. nLen] : "SCALE RESONATOR",
             STAGE_X + STAGE_W - 104, STAGE_Y + 14, 10.0f, isMidi ? colMint : colCyan, HorizontalAlignment.center);
+
+    // Crisp outer glass rim
+    drawGlassPanel(c, STAGE_X, STAGE_Y, STAGE_W, STAGE_H, RGBA(0, 0, 0, 0), RGBA(224, 214, 255, 48), 12.0f);
   }
 
   // ===========================================================================
@@ -510,6 +488,12 @@ package:
       if (inRect(x, y, 624, 10, 88, 24)) { toggleBool(Params.midiMode); return Click.handled; }
       if (inRect(x, y, 720, 10, 108, 24)) { toggleBool(Params.spectral); return Click.handled; }
       if (inRect(x, y, 840, 10, 70, 24)) { toggleBool(Params.power); return Click.handled; }
+      return Click.handled;
+    }
+
+    // 2B. Clicking the upper spectrogram toggles SPEC <-> PHASE (just like synth2!)
+    if (inRect(x, y, STAGE_X, STAGE_Y, STAGE_W, STAGE_H)) {
+      _showPhasegram = !_showPhasegram;
       return Click.handled;
     }
 
@@ -664,6 +648,7 @@ private:
   UIWindowResizer _resizer;
 
   bool _presetMenuOpen = false;
+  bool _showPhasegram = false;
   ui.ParamDragState _paramDrag;
 
   float _hoverX = -100.0f, _hoverY = -100.0f;
@@ -672,8 +657,7 @@ private:
 
   float _dispOutL = 0.0f, _dispOutR = 0.0f;
   float _holdOutL = 0.0f, _holdOutR = 0.0f;
-  float[SpectrumAnalyzer.NUM_BANDS] _dispPre = 0.0f;
-  float[SpectrumAnalyzer.NUM_BANDS] _dispPost = 0.0f;
+  ui.AuroraSpectrogram!(96, 56) _aurora;
 }
 
 // =============================================================================
@@ -693,23 +677,25 @@ unittest {
 
   gui.testResize(DEFAULT_WIDTH, DEFAULT_HEIGHT);
 
-  // Pump rich harmonic saw-like bass signal through DSP so spectrum + peak meters light up!
+  // Pump rich sweeping harmonic colour-bass signal through DSP so the Aurora spectrogram scrolls vividly!
   float[32] inL, inR, outL, outR;
   const(float)*[2] inPtrs = [inL.ptr, inR.ptr];
   float*[2] outPtrs = [outL.ptr, outR.ptr];
   TimeInfo ti;
-  foreach (blk; 0 .. 180) {
+  foreach (blk; 0 .. 420) {
+    const float sweep = 1.0f + 0.55f * sin(cast(float) blk * 0.045f);
     foreach (i; 0 .. 32) {
       const float t = cast(float)(blk * 32 + i) / 48000.0f;
-      const float s = 0.42f * sin(2.0f * PI_F * 82.41f * t)
-                    + 0.28f * sin(2.0f * PI_F * 164.81f * t)
-                    + 0.20f * sin(2.0f * PI_F * 329.63f * t)
-                    + 0.14f * sin(2.0f * PI_F * 659.25f * t);
+      const float s = 0.28f * sin(2.0f * PI_F * 82.41f * t)
+                    + 0.22f * sin(2.0f * PI_F * 164.81f * sweep * t)
+                    + 0.16f * sin(2.0f * PI_F * 329.63f * sweep * t)
+                    + 0.12f * sin(2.0f * PI_F * 659.25f * t)
+                    + 0.09f * sin(2.0f * PI_F * 1318.5f * sweep * t);
       inL[i] = s;
       inR[i] = s * 0.92f;
     }
     client.processAudio(inPtrs[], outPtrs[], 32, ti);
-    if ((blk & 7) == 0) gui.testAnimate(0.02, cast(double) blk * 0.005);
+    if ((blk % 4) == 0) gui.testAnimate(0.02, cast(double) blk * 0.005);
   }
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);

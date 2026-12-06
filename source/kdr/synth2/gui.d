@@ -1396,41 +1396,9 @@ package:
     drawGlassPanel(c, SPEC_X, SPEC_Y, SPEC_W, SPEC_H, RGBA(0, 0, 0, 0), RGBA(224, 214, 255, 52), 12.0f);
   }
 
-  /// Cool Cyber-Aurora FL Harmor spectrogram palette (deep blue -> electric cyan -> luminous purple -> neon pink).
+  /// Cool Cyber-Aurora FL Harmor spectrogram palette (shared via `kdr.ui.auroraHeatColor`).
   private static RGBA harmorHeatColor(float v, float alphaMul) pure @nogc nothrow @safe {
-    if (v <= 0.04f) return RGBA(0, 0, 0, 0);
-    if (v > 1.0f) v = 1.0f;
-    float r, g, b, a;
-    if (v < 0.30f) {
-      // Deep obsidian-sapphire -> vivid cobalt blue
-      const float k = (v - 0.04f) / 0.26f;
-      r = 16.0f + k * (26.0f - 16.0f);
-      g = 24.0f + k * (76.0f - 24.0f);
-      b = 84.0f + k * (218.0f - 84.0f);
-      a = 45.0f + k * 145.0f;
-    } else if (v < 0.58f) {
-      // Cobalt blue -> electric cyan
-      const float k = (v - 0.30f) / 0.28f;
-      r = 26.0f + k * (52.0f - 26.0f);
-      g = 76.0f + k * (212.0f - 76.0f);
-      b = 218.0f + k * (255.0f - 218.0f);
-      a = 190.0f + k * 50.0f;
-    } else if (v < 0.84f) {
-      // Electric cyan -> luminous amethyst purple
-      const float k = (v - 0.58f) / 0.26f;
-      r = 52.0f + k * (178.0f - 52.0f);
-      g = 212.0f + k * (104.0f - 212.0f);
-      b = 255.0f;
-      a = 240.0f + k * 15.0f;
-    } else {
-      // Amethyst purple -> radiant neon pink-lavender
-      const float k = (v - 0.84f) / 0.16f;
-      r = 178.0f + k * (255.0f - 178.0f);
-      g = 104.0f + k * (142.0f - 104.0f);
-      b = 255.0f + k * (238.0f - 255.0f);
-      a = 255.0f;
-    }
-    return RGBA(cast(ubyte) r, cast(ubyte) g, cast(ubyte) b, cast(ubyte)(a * alphaMul));
+    return ui.auroraHeatColor(v, alphaMul);
   }
 
   // ===========================================================================
@@ -3309,57 +3277,7 @@ package:
   private static void applyFrostedGlassBlur(
       ImageRef!RGBA cropped, box2i dirty, float scale,
       float lx, float ly, float lw, float lh) {
-    int x0 = cast(int)(lx * scale) - dirty.min.x;
-    int y0 = cast(int)(ly * scale) - dirty.min.y;
-    int x1 = cast(int)((lx + lw) * scale) - dirty.min.x;
-    int y1 = cast(int)((ly + lh) * scale) - dirty.min.y;
-    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
-    if (x1 > cropped.w) x1 = cropped.w; if (y1 > cropped.h) y1 = cropped.h;
-    const int w = x1 - x0, h = y1 - y0;
-    if (w <= 4 || h <= 4) return;
-    enum int MAX_DIM = 2048;
-    if (w > MAX_DIM || h > MAX_DIM) return;
-    const int rad = (scale >= 1.5f) ? 6 : 4;
-    const int span = rad * 2 + 1;
-    RGBA[MAX_DIM] lineBuf;
-
-    foreach (pass; 0 .. 2) {
-      foreach (y; y0 .. y1) {
-        auto row = cropped.scanline(y);
-        int sr = 0, sg = 0, sb = 0;
-        foreach (k; -rad .. rad + 1) {
-          int sx = x0 + k; if (sx < x0) sx = x0; if (sx >= x1) sx = x1 - 1;
-          sr += row[sx].r; sg += row[sx].g; sb += row[sx].b;
-        }
-        foreach (i; 0 .. w) {
-          lineBuf[i] = RGBA(cast(ubyte)(sr / span), cast(ubyte)(sg / span), cast(ubyte)(sb / span), 255);
-          int ox = x0 + i - rad; if (ox < x0) ox = x0;
-          int ix = x0 + i + rad + 1; if (ix >= x1) ix = x1 - 1;
-          sr += cast(int) row[ix].r - cast(int) row[ox].r;
-          sg += cast(int) row[ix].g - cast(int) row[ox].g;
-          sb += cast(int) row[ix].b - cast(int) row[ox].b;
-        }
-        row[x0 .. x1] = lineBuf[0 .. w];
-      }
-      foreach (x; x0 .. x1) {
-        int sr = 0, sg = 0, sb = 0;
-        foreach (k; -rad .. rad + 1) {
-          int sy = y0 + k; if (sy < y0) sy = y0; if (sy >= y1) sy = y1 - 1;
-          const RGBA p = cropped.scanline(sy)[x];
-          sr += p.r; sg += p.g; sb += p.b;
-        }
-        foreach (i; 0 .. h) {
-          lineBuf[i] = RGBA(cast(ubyte)(sr / span), cast(ubyte)(sg / span), cast(ubyte)(sb / span), 255);
-          int oy = y0 + i - rad; if (oy < y0) oy = y0;
-          int iy = y0 + i + rad + 1; if (iy >= y1) iy = y1 - 1;
-          const RGBA pin = cropped.scanline(iy)[x], pout = cropped.scanline(oy)[x];
-          sr += cast(int) pin.r - cast(int) pout.r;
-          sg += cast(int) pin.g - cast(int) pout.g;
-          sb += cast(int) pin.b - cast(int) pout.b;
-        }
-        foreach (i; 0 .. h) cropped.scanline(y0 + i)[x] = lineBuf[i];
-      }
-    }
+    ui.applyFrostedGlassBlur(cropped, dirty, scale, lx, ly, lw, lh);
   }
 
   private void drawGlassPanel(

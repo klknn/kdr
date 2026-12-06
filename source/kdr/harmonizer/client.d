@@ -70,6 +70,9 @@ class HarmonizerClient : Client {
 
   float meterOutL() const pure { return _dsp ? _dsp.meterOutL : 0.0f; }
   float meterOutR() const pure { return _dsp ? _dsp.meterOutR : 0.0f; }
+  const(float)[] scopeRing() const pure { return _dsp ? _dsp.scopeRing[] : null; }
+  int scopeWriteIdx() const pure { return _dsp ? _dsp.scopeWriteIdx : 0; }
+  float sampleRate() const pure { return _sampleRate; }
   const(bool[12]) midiNotes() const pure { return _midiNotes; }
   int midiNoteCount() const pure { return _midiNoteCount; }
 

@@ -16,7 +16,7 @@
 module kdr.ui;
 
 import core.stdc.stdio : snprintf;
-import std.math : cos, sin, log10, sqrt, fabs, PI;
+import std.math : cos, sin, log10, sqrt, fabs, pow, atan2, PI;
 
 import dplug.client.params : Parameter, BoolParameter, FloatParameter, IntegerParameter;
 import dplug.math.box : box2i;
@@ -559,4 +559,270 @@ struct ParamDragState {
   }
 
   void stop() pure @safe { paramIdx = -1; }
+}
+
+// =============================================================================
+// 10. Shared Cyber-Aurora Spectrogram & Frosted Bloom (`synth2` + `harmonizer`)
+// =============================================================================
+
+/// 2-pass separable box blur on the framebuffer region for dreamy frosted-glass bloom.
+void applyFrostedGlassBlur(
+    ImageRef!RGBA cropped, box2i dirty, float scale,
+    float lx, float ly, float lw, float lh) {
+  int x0 = cast(int)(lx * scale) - dirty.min.x;
+  int y0 = cast(int)(ly * scale) - dirty.min.y;
+  int x1 = cast(int)((lx + lw) * scale) - dirty.min.x;
+  int y1 = cast(int)((ly + lh) * scale) - dirty.min.y;
+  if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+  if (x1 > cropped.w) x1 = cropped.w; if (y1 > cropped.h) y1 = cropped.h;
+  const int w = x1 - x0, h = y1 - y0;
+  if (w <= 4 || h <= 4) return;
+  enum int MAX_DIM = 2048;
+  if (w > MAX_DIM || h > MAX_DIM) return;
+  const int rad = (scale >= 1.5f) ? 6 : 4;
+  const int span = rad * 2 + 1;
+  RGBA[MAX_DIM] lineBuf;
+
+  foreach (pass; 0 .. 2) {
+    foreach (y; y0 .. y1) {
+      auto row = cropped.scanline(y);
+      int sr = 0, sg = 0, sb = 0;
+      foreach (k; -rad .. rad + 1) {
+        int sx = x0 + k; if (sx < x0) sx = x0; if (sx >= x1) sx = x1 - 1;
+        sr += row[sx].r; sg += row[sx].g; sb += row[sx].b;
+      }
+      foreach (i; 0 .. w) {
+        lineBuf[i] = RGBA(cast(ubyte)(sr / span), cast(ubyte)(sg / span), cast(ubyte)(sb / span), 255);
+        int ox = x0 + i - rad; if (ox < x0) ox = x0;
+        int ix = x0 + i + rad + 1; if (ix >= x1) ix = x1 - 1;
+        sr += cast(int) row[ix].r - cast(int) row[ox].r;
+        sg += cast(int) row[ix].g - cast(int) row[ox].g;
+        sb += cast(int) row[ix].b - cast(int) row[ox].b;
+      }
+      row[x0 .. x1] = lineBuf[0 .. w];
+    }
+    foreach (x; x0 .. x1) {
+      int sr = 0, sg = 0, sb = 0;
+      foreach (k; -rad .. rad + 1) {
+        int sy = y0 + k; if (sy < y0) sy = y0; if (sy >= y1) sy = y1 - 1;
+        const RGBA p = cropped.scanline(sy)[x];
+        sr += p.r; sg += p.g; sb += p.b;
+      }
+      foreach (i; 0 .. h) {
+        lineBuf[i] = RGBA(cast(ubyte)(sr / span), cast(ubyte)(sg / span), cast(ubyte)(sb / span), 255);
+        int oy = y0 + i - rad; if (oy < y0) oy = y0;
+        int iy = y0 + i + rad + 1; if (iy >= y1) iy = y1 - 1;
+        const RGBA pin = cropped.scanline(iy)[x], pout = cropped.scanline(oy)[x];
+        sr += cast(int) pin.r - cast(int) pout.r;
+        sg += cast(int) pin.g - cast(int) pout.g;
+        sb += cast(int) pin.b - cast(int) pout.b;
+      }
+      foreach (i; 0 .. h) cropped.scanline(y0 + i)[x] = lineBuf[i];
+    }
+  }
+}
+
+/// Cool Cyber-Aurora spectrogram palette (deep sapphire -> cobalt -> electric cyan -> luminous purple -> neon pink).
+RGBA auroraHeatColor(float v, float alphaMul) pure @nogc nothrow @safe {
+  if (v <= 0.04f) return RGBA(0, 0, 0, 0);
+  if (v > 1.0f) v = 1.0f;
+  float r, g, b, a;
+  if (v < 0.30f) {
+    const float k = (v - 0.04f) / 0.26f;
+    r = 16.0f + k * (26.0f - 16.0f);
+    g = 24.0f + k * (76.0f - 24.0f);
+    b = 84.0f + k * (218.0f - 84.0f);
+    a = 45.0f + k * 145.0f;
+  } else if (v < 0.58f) {
+    const float k = (v - 0.30f) / 0.28f;
+    r = 26.0f + k * (52.0f - 26.0f);
+    g = 76.0f + k * (212.0f - 76.0f);
+    b = 218.0f + k * (255.0f - 218.0f);
+    a = 190.0f + k * 50.0f;
+  } else if (v < 0.84f) {
+    const float k = (v - 0.58f) / 0.26f;
+    r = 52.0f + k * (178.0f - 52.0f);
+    g = 212.0f + k * (104.0f - 212.0f);
+    b = 255.0f;
+    a = 240.0f + k * 15.0f;
+  } else {
+    const float k = (v - 0.84f) / 0.16f;
+    r = 178.0f + k * (255.0f - 178.0f);
+    g = 104.0f + k * (142.0f - 104.0f);
+    b = 255.0f + k * (238.0f - 255.0f);
+    a = 255.0f;
+  }
+  return RGBA(cast(ubyte) r, cast(ubyte) g, cast(ubyte) b, cast(ubyte)(a * alphaMul));
+}
+
+/// Reusable @nogc 256-pt radix-2 FFT scrolling Cyber-Aurora Spectrogram / Phasegram.
+/// Combines soft frosted-glass ambient bloom ("ボワ〜") with optional razor-sharp overtone ridges ("バキッ").
+struct AuroraSpectrogram(int COLS, int BINS) {
+@nogc nothrow:
+  float[BINS][COLS] specGrid = 0.0f;
+  float[BINS][COLS] phaseGrid = 0.0f;
+  int head = 0;
+
+  void pushFromRing(const(float)[] ring, int writeIdx, float sampleRate = 48000.0f) {
+    enum int N = 256;
+    float[N] re;
+    float[N] im;
+    bool hasSig = false;
+    const int ringLen = cast(int) ring.length;
+    const int ringMask = ringLen - 1;
+
+    if (ringLen >= N && (ringLen & ringMask) == 0) {
+      const int st = (writeIdx - N) & ringMask;
+      foreach (i; 0 .. N) {
+        const float s = ring[(st + i) & ringMask];
+        if (fabs(s) > 1e-4f) hasSig = true;
+        const float win = 0.5f * (1.0f - cos(2.0f * PI_F * cast(float) i / cast(float)(N - 1)));
+        re[i] = s * win;
+        im[i] = 0.0f;
+      }
+    } else {
+      foreach (i; 0 .. N) { re[i] = 0.0f; im[i] = 0.0f; }
+    }
+
+    const int col = head;
+    if (hasSig) {
+      int j = 0;
+      foreach (i; 1 .. N) {
+        int bit = N >> 1;
+        while ((j & bit) != 0) { j ^= bit; bit >>= 1; }
+        j ^= bit;
+        if (i < j) {
+          const float tr = re[i]; re[i] = re[j]; re[j] = tr;
+          const float ti = im[i]; im[i] = im[j]; im[j] = ti;
+        }
+      }
+      for (int len = 2; len <= N; len <<= 1) {
+        const float ang = -2.0f * PI_F / cast(float) len;
+        const float wLenR = cos(ang), wLenI = sin(ang);
+        for (int i = 0; i < N; i += len) {
+          float wR = 1.0f, wI = 0.0f;
+          const int halfLen = len >> 1;
+          foreach (k; 0 .. halfLen) {
+            const float uR = re[i + k], uI = im[i + k];
+            const float vR = re[i + k + halfLen] * wR - im[i + k + halfLen] * wI;
+            const float vI = re[i + k + halfLen] * wI + im[i + k + halfLen] * wR;
+            re[i + k] = uR + vR; im[i + k] = uI + vI;
+            re[i + k + halfLen] = uR - vR; im[i + k + halfLen] = uI - vI;
+            const float nwR = wR * wLenR - wI * wLenI;
+            wI = wR * wLenI + wI * wLenR;
+            wR = nwR;
+          }
+        }
+      }
+
+      const float sr = (sampleRate > 1000.0f) ? sampleRate : 48000.0f;
+      foreach (b; 0 .. BINS) {
+        const float frac = cast(float) b / cast(float)(BINS - 1);
+        const float hz = 60.0f * pow(266.0f, frac);
+        float binF = hz / (sr / cast(float) N);
+        if (binF < 1.0f) binF = 1.0f;
+        if (binF > cast(float)(N / 2 - 2)) binF = cast(float)(N / 2 - 2);
+        const int b0 = cast(int) binF;
+        const float ft = binF - cast(float) b0;
+        const float m0 = sqrt(re[b0] * re[b0] + im[b0] * im[b0]) / (cast(float) N * 0.14f);
+        const float m1 = sqrt(re[b0 + 1] * re[b0 + 1] + im[b0 + 1] * im[b0 + 1]) / (cast(float) N * 0.14f);
+        float mag = (m0 * (1.0f - ft) + m1 * ft) * (1.0f + frac * 1.85f);
+        const float db = (mag > 1e-5f) ? (20.0f * log10(mag)) : -70.0f;
+        const float norm = clampF((db + 42.0f) / 34.0f, 0.0f, 1.0f);
+        specGrid[col][b] = pow(norm, 0.82f);
+        phaseGrid[col][b] = (atan2(im[b0], re[b0]) / PI_F + 1.0f) * 0.5f;
+      }
+    } else {
+      const int prev = (col + COLS - 1) % COLS;
+      foreach (b; 0 .. BINS) {
+        specGrid[col][b] = specGrid[prev][b] * 0.88f;
+        phaseGrid[col][b] = phaseGrid[prev][b];
+      }
+    }
+    head = (head + 1) % COLS;
+  }
+
+  /// Renders Layer 1 (soft frosted-glass bloom) + optional Layer 2 (crisp sharp overtone filaments on top!).
+  void draw(ref Canvas c, ImageRef!RGBA cropped, box2i dirty, float scale,
+            float x, float y, float w, float h, bool showPhase, bool drawCrispOvertones = false) const {
+    const float pad = 2.0f;
+    const float ix = x + pad, iy = y + pad;
+    const float iw = w - pad * 2.0f, ih = h - pad * 2.0f;
+    const float colW = iw / cast(float) COLS;
+    const float binH = ih / cast(float) BINS;
+
+    // 1. Soft Ambient Bloom Layer ("ボワ〜")
+    foreach (ci; 0 .. COLS) {
+      const int ringCol = (head + ci) % COLS;
+      const float cx = ix + cast(float) ci * colW;
+      const float ageFade = (ci < 10) ? (0.22f + 0.78f * (cast(float) ci / 10.0f)) : 1.0f;
+      foreach (b; 0 .. BINS) {
+        const float mag = specGrid[ringCol][b];
+        if (mag < 0.04f) continue;
+        const RGBA hc = showPhase
+          ? auroraHeatColor(0.15f + phaseGrid[ringCol][b] * 0.85f, ageFade * (0.25f + 0.65f * mag))
+          : auroraHeatColor(mag, ageFade * 0.90f);
+        if (hc.a < 4) continue;
+        const float by = iy + ih - cast(float)(b + 1) * binH;
+        c.fillStyle = hc;
+        c.fillRect(cx, by, colW + 0.55f, binH + 0.55f);
+      }
+    }
+
+    // Dreamy frosted-glass diffusion veil
+    applyFrostedGlassBlur(cropped, dirty, scale, ix, iy, iw, ih);
+    pathRoundedRect(c, x, y, w, h, 12.0f);
+    c.fillStyle = RGBA(12, 13, 24, 64);
+    c.fill();
+    pathRoundedRect(c, x + 1, y + 1, w - 2, h * 0.24f, 11.0f);
+    c.fillStyle = RGBA(230, 222, 255, 10);
+    c.fill();
+
+    // 2. Crisp High-Contrast Layer ("バキッ") drawn AFTER blur so harmonic ridges & peaks stay razor-sharp!
+    if (drawCrispOvertones) {
+      const float crispH = (binH * 0.34f > 1.2f) ? (binH * 0.34f) : 1.2f;
+      foreach (ci; 0 .. COLS) {
+        const int ringCol = (head + ci) % COLS;
+        const float cx = ix + cast(float) ci * colW;
+        const float ageFade = (ci < 12) ? (cast(float) ci / 12.0f) : 1.0f;
+        foreach (b; 1 .. BINS - 1) {
+          const float mag = specGrid[ringCol][b];
+          if (mag < 0.44f) continue;
+          const float prevM = specGrid[ringCol][b - 1];
+          const float nextM = specGrid[ringCol][b + 1];
+          // Strict local spectral peak ridge (ignores flat saturated plateaus -> crisp harmonic partials only!)
+          if (mag >= prevM && mag >= nextM && (mag > prevM + 0.012f || mag > nextM + 0.012f)) {
+            const float peakK = clampF((mag - 0.44f) / 0.56f, 0.0f, 1.0f);
+            const float by = iy + ih - (cast(float) b + 0.5f) * binH - crispH * 0.5f;
+            const RGBA sharpCol = showPhase
+              ? auroraHeatColor(0.25f + phaseGrid[ringCol][b] * 0.75f, ageFade * (0.55f + 0.45f * peakK))
+              : RGBA(
+                  cast(ubyte)(175.0f + peakK * 80.0f),
+                  cast(ubyte)(215.0f + peakK * 38.0f),
+                  255,
+                  cast(ubyte)(ageFade * (115.0f + peakK * 135.0f)));
+            c.fillStyle = sharpCol;
+            c.fillRect(cx, by, colW + 0.4f, crispH);
+          }
+        }
+      }
+
+      // Live leading-edge crisp spectral profile needle along the right edge
+      const int latestCol = (head + COLS - 1) % COLS;
+      const float edgeW = (w > 220.0f) ? 46.0f : 22.0f;
+      const float edgeX = ix + iw - 2.0f;
+      foreach (b; 0 .. BINS) {
+        const float mag = specGrid[latestCol][b];
+        if (mag < 0.08f) continue;
+        const float by = iy + ih - (cast(float) b + 0.5f) * binH;
+        const float barL = mag * edgeW;
+        c.fillStyle = auroraHeatColor(mag, 0.72f);
+        c.fillRect(edgeX - barL, by - 0.8f, barL, 1.6f);
+        if (mag > 0.55f) {
+          c.fillStyle = RGBA(248, 245, 255, 220);
+          c.fillRect(edgeX - barL - 1.5f, by - 1.1f, 2.5f, 2.2f);
+        }
+      }
+    }
+  }
 }

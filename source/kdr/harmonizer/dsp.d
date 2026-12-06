@@ -395,6 +395,9 @@ class HarmonizerDSP {
 
       outL[f] = outSampleL;
       outR[f] = outSampleR;
+      const float mono = 0.5f * (outSampleL + outSampleR);
+      scopeRing[scopeWriteIdx & (SCOPE_LEN - 1)] = mono;
+      scopeWriteIdx = (scopeWriteIdx + 1) & (SCOPE_LEN - 1);
       const float aL = abs(outSampleL);
       const float aR = abs(outSampleR);
       if (aL > blkPeakL) blkPeakL = aL;
@@ -407,8 +410,12 @@ class HarmonizerDSP {
     _spectrum.analyzeBlock(inL, outL, frames, _sampleRate, activeNotes);
   }
 
+  enum int SCOPE_LEN = 1024;
+  float[SCOPE_LEN] scopeRing = 0.0f;
+  int scopeWriteIdx = 0;
   float meterOutL = 0.0f;
   float meterOutR = 0.0f;
+  float sampleRate() const pure { return _sampleRate; }
 
   /// Spectrum visualizer access
   const(SpectrumAnalyzer)* spectrum() const pure {
