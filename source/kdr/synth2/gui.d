@@ -2656,39 +2656,52 @@ package:
     bool valid;
   }
 
+  private Click openMenuAt(PopupMenu m, float ax, float ay, float aw, float ah) {
+    _openMenu = m;
+    _menuAnchorX = ax;
+    _menuAnchorY = ay;
+    _menuAnchorW = aw;
+    _menuAnchorH = ah;
+    return Click.handled;
+  }
+
   private PopupGeo computePopupGeo(PopupMenu m) const {
     PopupGeo g;
     if (m == PopupMenu.none) return g;
-    float ax = 0, ay = 0, aw = 100, ah = 24, mw = 136;
+    const float ax = _menuAnchorX;
+    const float ay = _menuAnchorY;
+    const float aw = _menuAnchorW;
+    const float ah = _menuAnchorH;
+    float mw = 136;
     const float rowH = 26.0f;
     int cnt = 0, pid = -1;
 
     final switch (m) {
       case PopupMenu.none: return g;
       case PopupMenu.preset:
-        ax = 526; ay = 10; aw = 112; ah = 24; mw = 166; cnt = PRESET_COUNT; pid = -1; break;
+        mw = 166; cnt = PRESET_COUNT; pid = -1; break;
       case PopupMenu.voice:
-        ax = 668; ay = 10; aw = 60; ah = 24; mw = 112; cnt = cast(int) EnumMembers!VoiceKind.length; pid = Params.voiceKind; break;
+        mw = 112; cnt = cast(int) EnumMembers!VoiceKind.length; pid = Params.voiceKind; break;
       case PopupMenu.oscWave:
-        ax = HUD_X + 12; ay = HUD_Y + 46; aw = 158; ah = 26; mw = 158; cnt = cast(int) EnumMembers!Waveform.length;
+        mw = 158; cnt = cast(int) EnumMembers!Waveform.length;
         pid = (_oscSub == OscSub.osc1) ? Params.osc1Waveform : ((_oscSub == OscSub.osc2) ? Params.osc2Waveform : Params.oscSubWaveform); break;
       case PopupMenu.filterKind:
-        ax = HUD_X + 14; ay = HUD_Y + 14; aw = 152; ah = 28; mw = 152; cnt = cast(int) EnumMembers!FilterKind.length; pid = Params.filterKind; break;
+        mw = 152; cnt = cast(int) EnumMembers!FilterKind.length; pid = Params.filterKind; break;
       case PopupMenu.menvDest:
-        ax = HUD_X + 12; ay = HUD_Y + 48; aw = 158; ah = 24; mw = 158; cnt = cast(int) EnumMembers!MEnvDest.length; pid = Params.menvDest; break;
+        mw = 158; cnt = cast(int) EnumMembers!MEnvDest.length; pid = Params.menvDest; break;
       case PopupMenu.lfoWave:
-        ax = HUD_X + 12; ay = HUD_Y + 46; aw = 76; ah = 26; mw = 126; cnt = cast(int) EnumMembers!Waveform.length;
+        mw = 126; cnt = cast(int) EnumMembers!Waveform.length;
         pid = (_lfoSub == 0) ? Params.lfo1Wave : Params.lfo2Wave; break;
       case PopupMenu.lfoDest:
-        ax = HUD_X + 94; ay = HUD_Y + 46; aw = 76; ah = 26; mw = 122; cnt = cast(int) EnumMembers!LfoDest.length;
+        mw = 122; cnt = cast(int) EnumMembers!LfoDest.length;
         pid = (_lfoSub == 0) ? Params.lfo1Dest : Params.lfo2Dest; break;
       case PopupMenu.lfoMul:
-        ax = HUD_X + 550; ay = HUD_Y + 30; aw = 108; ah = 28; mw = 112; cnt = cast(int) EnumMembers!Multiplier.length;
+        mw = 112; cnt = cast(int) EnumMembers!Multiplier.length;
         pid = (_lfoSub == 0) ? Params.lfo1Mul : Params.lfo2Mul; break;
       case PopupMenu.delayKind:
-        ax = HUD_X + 198; ay = HUD_Y + 30; aw = 78; ah = 28; mw = 120; cnt = cast(int) EnumMembers!DelayKind.length; pid = Params.delayKind; break;
+        mw = 120; cnt = cast(int) EnumMembers!DelayKind.length; pid = Params.delayKind; break;
       case PopupMenu.effectKind:
-        ax = HUD_X + 198; ay = HUD_Y + 30; aw = 96; ah = 28; mw = 136; cnt = cast(int) EnumMembers!EffectKind.length; pid = Params.effectKind; break;
+        mw = 136; cnt = cast(int) EnumMembers!EffectKind.length; pid = Params.effectKind; break;
     }
 
     const float mh = cast(float) cnt * rowH + 12.0f;
@@ -2776,12 +2789,12 @@ package:
         applyPreset((currentPresetIdx() + PRESET_COUNT - 1) % PRESET_COUNT);
         return Click.handled;
       }
-      if (inRect(x, y, 526, 10, 112, 24)) { _openMenu = PopupMenu.preset; return Click.handled; }
+      if (inRect(x, y, 526, 10, 112, 24)) return openMenuAt(PopupMenu.preset, 526, 10, 112, 24);
       if (inRect(x, y, 640, 10, 18, 24)) {
         applyPreset((currentPresetIdx() + 1) % PRESET_COUNT);
         return Click.handled;
       }
-      if (inRect(x, y, 668, 10, 60, 24)) { _openMenu = PopupMenu.voice; return Click.handled; }
+      if (inRect(x, y, 668, 10, 60, 24)) return openMenuAt(PopupMenu.voice, 668, 10, 60, 24);
       if (inRect(x, y, 732, 10, 68, 24)) return startParamDrag(Params.voicePoly, y, isDoubleClick);
       if (inRect(x, y, 804, 10, 72, 24)) return startParamDrag(Params.voicePortament, y, isDoubleClick);
       if (inRect(x, y, 880, 10, 96, 24)) return startParamDrag(Params.ampGain, y, isDoubleClick);
@@ -2799,14 +2812,14 @@ package:
           _dragMode = DragMode.modWheel;
           applyModWheelDrag(y);
         }
-        return Click.handled;
+        return Click.startDrag;
       }
       const int note = hitTestKeyboardNote(x, y);
       if (note >= 0) {
         _dragMode = DragMode.keyboard;
         _mouseHeldNote = note;
         if (_client !is null) _client.enqueueGuiNoteOn(note, 96);
-        return Click.handled;
+        return Click.startDrag;
       }
       return Click.handled;
     }
@@ -2831,7 +2844,7 @@ package:
     if (_stage == Stage.filter) {
       _dragMode = DragMode.filterXY;
       applyFilterXY(x, y);
-      return Click.handled;
+      return Click.startDrag;
     }
     if (_stage == Stage.env) {
       // Check nearest of the 4 A/D/S/R nodes
@@ -2845,7 +2858,7 @@ package:
       if (best >= 0) {
         _dragMode = DragMode.envNode;
         _dragEnvNode = best;
-        return Click.handled;
+        return Click.startDrag;
       }
     }
     return Click.unhandled;
@@ -2859,12 +2872,12 @@ package:
     const float gBotY = 336.0f, gBotDialY = 538.0f;
 
     // Upper Deck: SUB
-    if (inRect(x, y, xSub + 78, topY + 9, 76, 22)) { _oscSub = OscSub.sub; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (inRect(x, y, xSub + 78, topY + 9, 76, 22)) { _oscSub = OscSub.sub; return openMenuAt(PopupMenu.oscWave, xSub + 78, topY + 9, 76, 22); }
     if (hitDial(x, y, xSub + 46, topDialY)) return startParamDrag(Params.oscSubVol, y, dbl);
     if (inRect(x, y, xSub + 86, topDialY - 12, 68, 24)) { toggleBool(Params.oscSubOct); return Click.handled; }
 
     // Upper Deck: OSC 1
-    if (inRect(x, y, xO1 + 154, topY + 9, 82, 22)) { _oscSub = OscSub.osc1; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (inRect(x, y, xO1 + 154, topY + 9, 82, 22)) { _oscSub = OscSub.osc1; return openMenuAt(PopupMenu.oscWave, xO1 + 154, topY + 9, 82, 22); }
     if (hitDial(x, y, xO1 + 36,  topDialY)) return startParamDrag(Params.osc1Det, y, dbl);
     if (hitDial(x, y, xO1 + 95,  topDialY)) return startParamDrag(Params.osc1Unison, y, dbl);
     if (hitDial(x, y, xO1 + 154, topDialY)) return startParamDrag(Params.osc1FM, y, dbl);
@@ -2873,14 +2886,14 @@ package:
     // Upper Deck: OSC 2
     if (inRect(x, y, xO2 + 64, topY + 9, 44, 22)) { toggleBool(Params.osc2Sync); return Click.handled; }
     if (inRect(x, y, xO2 + 110, topY + 9, 44, 22)) { toggleBool(Params.osc2Ring); return Click.handled; }
-    if (inRect(x, y, xO2 + 158, topY + 9, 78, 22)) { _oscSub = OscSub.osc2; _openMenu = PopupMenu.oscWave; return Click.handled; }
+    if (inRect(x, y, xO2 + 158, topY + 9, 78, 22)) { _oscSub = OscSub.osc2; return openMenuAt(PopupMenu.oscWave, xO2 + 158, topY + 9, 78, 22); }
     if (hitDial(x, y, xO2 + 36,  topDialY)) return startParamDrag(Params.osc2Pitch, y, dbl);
     if (hitDial(x, y, xO2 + 95,  topDialY)) return startParamDrag(Params.osc2Fine, y, dbl);
     if (hitDial(x, y, xO2 + 154, topDialY)) return startParamDrag(Params.oscMix, y, dbl);
     if (hitDial(x, y, xO2 + 213, topDialY)) return startParamDrag(Params.oscPhase, y, dbl);
 
     // Upper Deck: FILTER
-    if (inRect(x, y, xFlt + 154, topY + 9, 84, 22)) { _openMenu = PopupMenu.filterKind; return Click.handled; }
+    if (inRect(x, y, xFlt + 154, topY + 9, 84, 22)) return openMenuAt(PopupMenu.filterKind, xFlt + 154, topY + 9, 84, 22);
     if (hitDial(x, y, xFlt + 36,  topDialY)) return startParamDrag(Params.filterCutoff, y, dbl);
     if (hitDial(x, y, xFlt + 96,  topDialY)) return startParamDrag(Params.filterQ, y, dbl);
     if (hitDial(x, y, xFlt + 156, topDialY)) return startParamDrag(Params.filterEnvAmount, y, dbl);
@@ -2890,7 +2903,7 @@ package:
     foreach (i; 0 .. 3) {
       if (inRect(x, y, xEnv + 56.0f + cast(float) i * 54.0f, gBotY + 6, 50, 24)) { _envSub = cast(EnvSub) i; return Click.handled; }
     }
-    if (_envSub == EnvSub.mod && inRect(x, y, xEnv + 228, gBotY + 6, 72, 20)) { _openMenu = PopupMenu.menvDest; return Click.handled; }
+    if (_envSub == EnvSub.mod && inRect(x, y, xEnv + 228, gBotY + 6, 72, 20)) return openMenuAt(PopupMenu.menvDest, xEnv + 228, gBotY + 6, 72, 20);
     if (_envSub == EnvSub.amp) {
       if (hitDial(x, y, xEnv + 42,  gBotDialY)) return startParamDrag(Params.ampAttack, y, dbl);
       if (hitDial(x, y, xEnv + 118, gBotDialY)) return startParamDrag(Params.ampDecay, y, dbl);
@@ -2910,13 +2923,13 @@ package:
     // Lower Tier: LFO
     if (inRect(x, y, xLfo2 + 14, gBotY + 6, 56, 24)) { _lfoSub = 0; return Click.handled; }
     if (inRect(x, y, xLfo2 + 74, gBotY + 6, 56, 24)) { _lfoSub = 1; return Click.handled; }
-    if (inRect(x, y, xLfo2 + 178, gBotY + 6, 54, 20)) { _openMenu = PopupMenu.lfoWave; return Click.handled; }
-    if (inRect(x, y, xLfo2 + 236, gBotY + 6, 56, 20)) { _openMenu = PopupMenu.lfoDest; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 178, gBotY + 6, 54, 20)) return openMenuAt(PopupMenu.lfoWave, xLfo2 + 178, gBotY + 6, 54, 20);
+    if (inRect(x, y, xLfo2 + 236, gBotY + 6, 56, 20)) return openMenuAt(PopupMenu.lfoDest, xLfo2 + 236, gBotY + 6, 56, 20);
     const bool isL1 = (_lfoSub == 0);
     if (hitDial(x, y, xLfo2 + 52,  gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Speed : Params.lfo2Speed, y, dbl);
     if (hitDial(x, y, xLfo2 + 132, gBotDialY)) return startParamDrag(isL1 ? Params.lfo1Amount : Params.lfo2Amount, y, dbl);
     if (inRect(x, y, xLfo2 + 192, gBotDialY - 14, 96, 24)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
-    if (inRect(x, y, xLfo2 + 192, gBotDialY + 13, 96, 24)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
+    if (inRect(x, y, xLfo2 + 192, gBotDialY + 13, 96, 24)) return openMenuAt(PopupMenu.lfoMul, xLfo2 + 192, gBotDialY + 13, 96, 24);
 
     // Lower Tier: FX (Per-tab Power icon ⏻ + `CHR | DLY | FX | EQ` Chrome tabs)
     if (inRect(x, y, xFx2 + 6, gBotY + 7, 20, 20)) { toggleFxSubPower(_fxSub); return Click.handled; }
@@ -2929,13 +2942,13 @@ package:
       if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.chorusFeedback, y, dbl);
       if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.chorusLevel, y, dbl);
     } else if (_fxSub == 1) {
-      if (inRect(x, y, xFx2 + 224, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
+      if (inRect(x, y, xFx2 + 224, gBotY + 6, 68, 20)) return openMenuAt(PopupMenu.delayKind, xFx2 + 224, gBotY + 6, 68, 20);
       if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.delayTime, y, dbl);
       if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.delayFeedback, y, dbl);
       if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.delayTone, y, dbl);
       if (hitDial(x, y, xFx2 + 264, gBotDialY)) return startParamDrag(Params.delayMix, y, dbl);
     } else if (_fxSub == 2) {
-      if (inRect(x, y, xFx2 + 224, gBotY + 6, 68, 20)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
+      if (inRect(x, y, xFx2 + 224, gBotY + 6, 68, 20)) return openMenuAt(PopupMenu.effectKind, xFx2 + 224, gBotY + 6, 68, 20);
       if (hitDial(x, y, xFx2 + 42,  gBotDialY)) return startParamDrag(Params.effectCtrl1, y, dbl);
       if (hitDial(x, y, xFx2 + 116, gBotDialY)) return startParamDrag(Params.effectCtrl2, y, dbl);
       if (hitDial(x, y, xFx2 + 190, gBotDialY)) return startParamDrag(Params.effectMix, y, dbl);
@@ -2959,7 +2972,7 @@ package:
             _oscSub = cast(OscSub) i; return Click.handled;
           }
         }
-        if (inRect(x, y, HUD_X + 12, HUD_Y + 46, 158, 26)) { _openMenu = PopupMenu.oscWave; return Click.handled; }
+        if (inRect(x, y, HUD_X + 12, HUD_Y + 46, 158, 26)) return openMenuAt(PopupMenu.oscWave, HUD_X + 12, HUD_Y + 46, 158, 26);
         if (_oscSub == OscSub.osc1) {
           if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.osc1Det, y, dbl);
           if (hitDial(x, y, HUD_X + 324, dialCy)) return startParamDrag(Params.osc1Unison, y, dbl);
@@ -2983,7 +2996,7 @@ package:
         return Click.handled;
 
       case Stage.filter:
-        if (inRect(x, y, HUD_X + 14, HUD_Y + 14, 152, 28)) { _openMenu = PopupMenu.filterKind; return Click.handled; }
+        if (inRect(x, y, HUD_X + 14, HUD_Y + 14, 152, 28)) return openMenuAt(PopupMenu.filterKind, HUD_X + 14, HUD_Y + 14, 152, 28);
         if (inRect(x, y, HUD_X + 14, HUD_Y + 48, 152, 24)) { toggleBool(Params.filterUseVelocity); return Click.handled; }
         if (hitDial(x, y, HUD_X + 230, dialCy)) return startParamDrag(Params.filterCutoff, y, dbl);
         if (hitDial(x, y, HUD_X + 322, dialCy)) return startParamDrag(Params.filterQ, y, dbl);
@@ -2999,7 +3012,7 @@ package:
           }
         }
         if (_envSub == EnvSub.mod && inRect(x, y, HUD_X + 12, HUD_Y + 48, 158, 24)) {
-          _openMenu = PopupMenu.menvDest; return Click.handled;
+          return openMenuAt(PopupMenu.menvDest, HUD_X + 12, HUD_Y + 48, 158, 24);
         }
         if (_envSub == EnvSub.amp) {
           if (hitDial(x, y, HUD_X + 234, dialCy)) return startParamDrag(Params.ampAttack, y, dbl);
@@ -3023,14 +3036,14 @@ package:
       case Stage.lfo:
         if (inRect(x, y, HUD_X + 12, HUD_Y + 14, 76, 24)) { _lfoSub = 0; return Click.handled; }
         if (inRect(x, y, HUD_X + 94, HUD_Y + 14, 76, 24)) { _lfoSub = 1; return Click.handled; }
-        if (inRect(x, y, HUD_X + 12, HUD_Y + 46, 76, 26)) { _openMenu = PopupMenu.lfoWave; return Click.handled; }
-        if (inRect(x, y, HUD_X + 94, HUD_Y + 46, 76, 26)) { _openMenu = PopupMenu.lfoDest; return Click.handled; }
+        if (inRect(x, y, HUD_X + 12, HUD_Y + 46, 76, 26)) return openMenuAt(PopupMenu.lfoWave, HUD_X + 12, HUD_Y + 46, 76, 26);
+        if (inRect(x, y, HUD_X + 94, HUD_Y + 46, 76, 26)) return openMenuAt(PopupMenu.lfoDest, HUD_X + 94, HUD_Y + 46, 76, 26);
         const bool isL1 = (_lfoSub == 0);
         if (hitDial(x, y, HUD_X + 244, dialCy)) return startParamDrag(isL1 ? Params.lfo1Speed : Params.lfo2Speed, y, dbl);
         if (hitDial(x, y, HUD_X + 350, dialCy)) return startParamDrag(isL1 ? Params.lfo1Amount : Params.lfo2Amount, y, dbl);
         if (inRect(x, y, HUD_X + 430, HUD_Y + 14, 106, 26)) { toggleBool(isL1 ? Params.lfo1Sync : Params.lfo2Sync); return Click.handled; }
         if (inRect(x, y, HUD_X + 430, HUD_Y + 48, 106, 26)) { toggleBool(isL1 ? Params.lfo1Trigger : Params.lfo2Trigger); return Click.handled; }
-        if (inRect(x, y, HUD_X + 550, HUD_Y + 30, 108, 28)) { _openMenu = PopupMenu.lfoMul; return Click.handled; }
+        if (inRect(x, y, HUD_X + 550, HUD_Y + 30, 108, 28)) return openMenuAt(PopupMenu.lfoMul, HUD_X + 550, HUD_Y + 30, 108, 28);
         return Click.handled;
 
       case Stage.fx:
@@ -3046,13 +3059,13 @@ package:
           if (hitDial(x, y, HUD_X + 510, dialCy)) return startParamDrag(Params.chorusFeedback, y, dbl);
           if (hitDial(x, y, HUD_X + 604, dialCy)) return startParamDrag(Params.chorusLevel, y, dbl);
         } else if (_fxSub == 1) {
-          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 78, 28)) { _openMenu = PopupMenu.delayKind; return Click.handled; }
+          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 78, 28)) return openMenuAt(PopupMenu.delayKind, HUD_X + 198, HUD_Y + 30, 78, 28);
           if (hitDial(x, y, HUD_X + 328, dialCy)) return startParamDrag(Params.delayTime, y, dbl);
           if (hitDial(x, y, HUD_X + 422, dialCy)) return startParamDrag(Params.delayFeedback, y, dbl);
           if (hitDial(x, y, HUD_X + 516, dialCy)) return startParamDrag(Params.delayTone, y, dbl);
           if (hitDial(x, y, HUD_X + 610, dialCy)) return startParamDrag(Params.delayMix, y, dbl);
         } else if (_fxSub == 2) {
-          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 96, 28)) { _openMenu = PopupMenu.effectKind; return Click.handled; }
+          if (inRect(x, y, HUD_X + 198, HUD_Y + 30, 96, 28)) return openMenuAt(PopupMenu.effectKind, HUD_X + 198, HUD_Y + 30, 96, 28);
           if (hitDial(x, y, HUD_X + 362, dialCy)) return startParamDrag(Params.effectCtrl1, y, dbl);
           if (hitDial(x, y, HUD_X + 478, dialCy)) return startParamDrag(Params.effectCtrl2, y, dbl);
           if (hitDial(x, y, HUD_X + 594, dialCy)) return startParamDrag(Params.effectMix, y, dbl);
@@ -3134,7 +3147,7 @@ package:
     _dragParamIdx = idx;
     _dragStartNorm = getNormParam(idx);
     _dragStartY = y;
-    return Click.handled;
+    return Click.startDrag;
   }
 
   private void applyFilterXY(float x, float y) {
@@ -3865,6 +3878,7 @@ private:
   int _fxSub = 0;
 
   PopupMenu _openMenu = PopupMenu.none;
+  float _menuAnchorX = 0.0f, _menuAnchorY = 0.0f, _menuAnchorW = 0.0f, _menuAnchorH = 0.0f;
   DragMode _dragMode = DragMode.none;
   int _dragParamIdx = -1;
   int _dragEnvNode = -1;
@@ -4033,4 +4047,48 @@ unittest {
     "Regression: Synth2 preset reset to default after DAW state save/reload");
   assert(fabs(gui3.getNormParam(Params.filterCutoff) - 0.73) < 0.01,
     "Tweaked Synth2 filter cutoff must be preserved after DAW state save/reload");
+}
+
+/// Regression test: knob drags must return Click.startDrag (so Dplug dispatches onMouseDrag)
+/// and dropdown menus on the MAIN overview must anchor directly below/above the clicked button.
+unittest {
+  import std.math : fabs;
+
+  auto client = new Synth2Client();
+  client.reset(48000.0, 32, 0, 2);
+  auto gui = mallocNew!Synth2GUI(client.params(), client);
+  scope(exit) destroyFree(gui);
+
+  MouseState ms;
+  // 1. Clicking a knob (FILTER cutoff dial on MAIN overview: xFlt=678, dialX=714, topDialY=272)
+  //    must return Click.startDrag and dragging upward must increase the parameter.
+  gui.setNormParam(Params.filterCutoff, 0.40);
+  const double beforeCutoff = gui.getNormParam(Params.filterCutoff);
+  const auto clickRes = gui.handleMouseClick(714.0f, 272.0f, 1, false, ms);
+  assert(clickRes == Click.startDrag, "Knob click must return Click.startDrag");
+  gui.handleMouseDrag(714.0f, 222.0f, 0.0f, -50.0f, ms);
+  gui.handleStopDrag();
+  assert(gui.getNormParam(Params.filterCutoff) > beforeCutoff + 0.05,
+    "Dragging knob upward must increase filter cutoff");
+
+  // 2. Clicking OSC1 waveform button on MAIN overview (xO1=178, btn=(332, 63, 82, 22))
+  //    must open popup directly below that button (y = 63 + 22 + 6 = 91), not near HUD_Y.
+  gui.handleMouseClick(360.0f, 74.0f, 1, false, ms);
+  assert(gui._openMenu == Synth2GUI.PopupMenu.oscWave);
+  const auto gOsc = gui.computePopupGeo(gui._openMenu);
+  assert(gOsc.valid);
+  assert(fabs(gOsc.y - 91.0f) < 1.0f, "MAIN OSC1 dropdown must open directly below clicked button");
+  assert(gOsc.x < 360.0f && gOsc.x + gOsc.w > 360.0f, "MAIN OSC1 dropdown must align horizontally with button");
+
+  // Dismiss menu
+  gui.handleMouseClick(10.0f, 10.0f, 1, false, ms);
+  assert(gui._openMenu == Synth2GUI.PopupMenu.none);
+
+  // 3. Clicking LFO MUL button near the bottom of MAIN overview (xLfo2=324, btn=(516, 551, 96, 24))
+  //    must drop UP directly above the clicked button (g.y + g.h == 551 - 6 = 545).
+  gui.handleMouseClick(560.0f, 560.0f, 1, false, ms);
+  assert(gui._openMenu == Synth2GUI.PopupMenu.lfoMul);
+  const auto gMul = gui.computePopupGeo(gui._openMenu);
+  assert(gMul.valid);
+  assert(fabs((gMul.y + gMul.h) - 545.0f) < 1.0f, "Bottom-row dropdown must drop up directly above clicked button");
 }

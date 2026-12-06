@@ -19,7 +19,7 @@ import dplug.core.vec : makeVec, Vec;
 import dplug.client.params : BoolParameter, EnumParameter, IntegerParameter,
   LinearFloatParameter, LogFloatParameter, Parameter;
 
-enum int NUM_FET_PRESETS = 8;
+enum int NUM_FET_PRESETS = 9;
 
 /// 4-bit bitmask for independent multi-button RATIO selection (just like hardware 20/12/8/4 buttons!).
 enum int RATIO_BIT_4  = 1 << 0; // 1

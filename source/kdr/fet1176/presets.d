@@ -42,6 +42,7 @@ static immutable string[NUM_FET_PRESETS] fetPresetNames = [
   "Blue Vintage Grit",
   "Parallel NY Crush",
   "Init Neutral",
+  "Over The Top",
 ];
 
 @nogc nothrow pure @safe
@@ -116,6 +117,17 @@ void loadFetPreset(int idx, ref FetConfig cfg) {
       cfg.ratioMask = RATIO_BIT_4; cfg.circuitMode = FetCircuitMode.black;
       cfg.scHpfHz = 20.0f; cfg.drivePct = 0.0f; cfg.mixPct = 100.0f;
       cfg.upwardPct = 0.0f; cfg.multiband = false; cfg.faceMode = FetFaceMode.blackFace;
+      break;
+
+    case 8: // Over The Top (HOTT default-inspired 3-Band Upward/Downward FET)
+      cfg.inputDb = 12.0f; cfg.outputDb = 2.0f;
+      cfg.attackPct = 35.0f; cfg.releasePct = 42.0f;
+      cfg.ratioMask = RATIO_BIT_20; cfg.circuitMode = FetCircuitMode.silver;
+      cfg.scHpfHz = 20.0f; cfg.drivePct = 18.0f; cfg.mixPct = 100.0f;
+      cfg.upwardPct = 85.0f; cfg.multiband = true;
+      cfg.loXoverHz = 88.0f; cfg.hiXoverHz = 2500.0f;
+      cfg.lowTrimDb = 4.5f; cfg.highTrimDb = 4.5f;
+      cfg.faceMode = FetFaceMode.blackFace;
       break;
 
     default: break;

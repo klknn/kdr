@@ -1009,13 +1009,13 @@ package:
       const float dHarm2 = (x - _harmNodeX) * (x - _harmNodeX) + (y - _harmNodeY) * (y - _harmNodeY);
       const float dDisp2 = (x - _dispNodeX) * (x - _dispNodeX) + (y - _dispNodeY) * (y - _dispNodeY);
       if (dSub2 <= 24.0f * 24.0f && dSub2 <= dHarm2 && dSub2 <= dDisp2) {
-        _activeTab = 0; _dragMode = DragMode.subNode; applySubNodeDrag(x, y); return Click.handled;
+        _activeTab = 0; _dragMode = DragMode.subNode; applySubNodeDrag(x, y); return Click.startDrag;
       }
       if (dHarm2 <= 24.0f * 24.0f && dHarm2 <= dDisp2) {
-        _activeTab = 1; _dragMode = DragMode.harmNode; applyHarmNodeDrag(x, y); return Click.handled;
+        _activeTab = 1; _dragMode = DragMode.harmNode; applyHarmNodeDrag(x, y); return Click.startDrag;
       }
       if (dDisp2 <= 24.0f * 24.0f) {
-        _activeTab = 2; _dragMode = DragMode.dispNode; applyDispNodeDrag(x, y); return Click.handled;
+        _activeTab = 2; _dragMode = DragMode.dispNode; applyDispNodeDrag(x, y); return Click.startDrag;
       }
       return Click.handled;
     }
@@ -1111,7 +1111,7 @@ package:
     _dragParamIdx = idx;
     _dragStartNorm = getNormParam(idx);
     _dragStartY = y;
-    return Click.handled;
+    return Click.startDrag;
   }
 
   private void applySubNodeDrag(float x, float y) {

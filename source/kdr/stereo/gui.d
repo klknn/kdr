@@ -824,7 +824,7 @@ package:
     _dragParamIdx = idx;
     _dragStartNorm = getNormParam(idx);
     _dragStartY = y;
-    return Click.handled;
+    return Click.startDrag;
   }
 
   // ===========================================================================
