@@ -1116,16 +1116,14 @@ nothrow @nogc:
     const float mh = MON_H - 26.0f;
     const RGBA accent = bandAccent(_activeBand);
 
-    // Subtle radar/HUD grid + reticle tick marks
+    // Sleek 2000s mastering grid (0, -12, -24, -36, -48 dB)
     foreach (i; 0 .. 5) {
       const float y = my + (cast(float) i / 4.0f) * mh;
       ui.drawHLine(c, mx, mx + mw, y, (i == 0 || i == 4) ? colCrtGridMajor : colCrtGrid, _scale);
     }
     foreach (i; 1 .. 8) {
       const float x = mx + (cast(float) i / 8.0f) * mw;
-      ui.drawVLine(c, x, my, my + mh, RGBA(24, 66, 36, 125), _scale);
-      // Small tactical HUD crosshair ticks on mid line
-      ui.drawHLine(c, x - 3.0f, x + 3.0f, my + mh * 0.5f, RGBA(76, 210, 120, 145), _scale);
+      ui.drawVLine(c, x, my, my + mh, RGBA(22, 58, 34, 110), _scale);
     }
 
     if (_client !is null) {
@@ -1133,7 +1131,7 @@ nothrow @nogc:
       enum int N = MaximizerEngine.HIST_LEN;
       const float stepX = mw / cast(float)(N - 1);
 
-      // 1. Anime/Game-style segmented plasma waveform + glowing crest line!
+      // 1. Smooth 2000s translucent input silhouette + glowing phosphor output waveform + crisp crest line
       float prevOutX = mx, prevOutY = my + mh;
       foreach (i; 0 .. N) {
         const int idx = (wIdx + 1 + i) & (N - 1);
@@ -1145,34 +1143,29 @@ nothrow @nogc:
 
         if (inN > 0.01f) {
           const float hIn = inN * mh;
-          c.fillStyle = RGBA(16, 76, 40, 115);
+          c.fillStyle = RGBA(22, 92, 48, 118);
           c.fillRect(x, my + mh - hIn, stepX + 0.6f, hIn);
         }
         if (outN > 0.01f) {
           const float hOut = outN * mh;
           const float yTop = my + mh - hOut;
-          // Lower body dark emerald -> upper body neon phosphor glow
-          const float midSplit = hOut * 0.35f;
-          c.fillStyle = RGBA(accent.r / 3, cast(ubyte) clampI(cast(int)(accent.g * 0.58f), 0, 255), accent.b / 2, 135);
-          c.fillRect(x, yTop + midSplit, stepX + 0.6f, hOut - midSplit);
-          c.fillStyle = RGBA(accent.r, accent.g, accent.b, 175);
-          c.fillRect(x, yTop, stepX + 0.6f, midSplit + 0.6f);
+          // Smooth two-tone emerald depth gradient (richer deeper base, luminous top)
+          const float hiBand = hOut * 0.28f;
+          c.fillStyle = RGBA(accent.r / 2, cast(ubyte) clampI(cast(int)(accent.g * 0.72f), 0, 255), accent.b / 2, 138);
+          c.fillRect(x, yTop + hiBand, stepX + 0.6f, hOut - hiBand);
+          c.fillStyle = RGBA(accent.r, accent.g, accent.b, 168);
+          c.fillRect(x, yTop, stepX + 0.6f, hiBand + 0.6f);
         }
 
         const float curOutY = my + mh - outN * mh;
         if (i > 0 && outN > 0.02f) {
-          drawThickLine(c, prevOutX, prevOutY, x, curOutY, 1.5f, colPhosHot);
+          drawThickLine(c, prevOutX, prevOutY, x, curOutY, 1.3f, RGBA(184, 255, 204, 215));
         }
         prevOutX = x;
         prevOutY = curOutY;
       }
 
-      // Horizontal anime HUD energy scan-slice cutouts over the waveform
-      for (float sy = my + 5.0f; sy < my + mh - 2.0f; sy += 6.0f) {
-        ui.drawHLine(c, mx, mx + mw, sy, RGBA(5, 16, 9, 135), _scale);
-      }
-
-      // 2. Multi-pass Neon Laser Gain Reduction beam + hazard plasma curtain!
+      // 2. Sleek 2000s glowing amber-gold Gain Reduction trace + soft translucent curtain
       float prevX = mx, prevY = my;
       foreach (i; 0 .. N) {
         const int idx = (wIdx + 1 + i) & (N - 1);
@@ -1181,23 +1174,20 @@ nothrow @nogc:
         const float x = mx + cast(float) i * stepX;
         const float y = my + grDrop;
         if (grDrop > 0.8f) {
-          // Alternating subtle vertical plasma energy bars inside GR curtain
-          const bool stripe = ((i & 3) == 0);
-          c.fillStyle = stripe ? RGBA(255, 148, 36, 95) : RGBA(255, 196, 52, 52);
+          c.fillStyle = RGBA(255, 186, 52, 54);
           c.fillRect(x, my, stepX + 0.6f, grDrop);
         }
         if (i > 0) {
-          // Outer orange-amber neon bloom + hot bright yellow-white laser core!
-          drawThickLine(c, prevX, prevY, x, y, 4.4f, RGBA(255, 128, 28, 72));
-          drawThickLine(c, prevX, prevY, x, y, 2.1f, colGrAmber);
-          drawThickLine(c, prevX, prevY, x, y, 0.9f, RGBA(255, 250, 200, 235));
+          drawThickLine(c, prevX, prevY, x, y, 3.6f, RGBA(255, 152, 36, 58));
+          drawThickLine(c, prevX, prevY, x, y, 1.8f, colGrAmber);
+          drawThickLine(c, prevX, prevY, x, y, 0.7f, RGBA(255, 248, 200, 210));
         }
         prevX = x;
         prevY = y;
       }
     }
 
-    // Threshold & Ceiling laser guide lines + right-edge HUD triangular pointers!
+    // Threshold & Ceiling reference lines + sleek right-edge pointer tabs
     const float thDb = (_activeBand < 3)
       ? pReadFloat(_params[bandParamBase(_activeBand) + 1])
       : pReadFloat(_params[MaxParam.masterThresh]);
@@ -1207,35 +1197,30 @@ nothrow @nogc:
 
     const float yTh = my + (1.0f - clampF((thDb + 48.0f) / 48.0f, 0.0f, 1.0f)) * mh;
     const float yCl = my + (1.0f - clampF((clDb + 48.0f) / 48.0f, 0.0f, 1.0f)) * mh;
-    ui.drawHLine(c, mx, mx + mw, yTh, RGBA(accent.r, accent.g, accent.b, 175), _scale);
-    ui.drawHLine(c, mx, mx + mw, yCl, RGBA(255, 202, 62, 210), _scale);
+    ui.drawHLine(c, mx, mx + mw, yTh, RGBA(accent.r, accent.g, accent.b, 155), _scale);
+    ui.drawHLine(c, mx, mx + mw, yCl, RGBA(255, 202, 62, 195), _scale);
 
-    // Triangular HUD marker for TH & CL on right edge
     c.beginPath();
-    c.moveTo(mx + mw - 7.0f, yTh); c.lineTo(mx + mw, yTh - 4.0f); c.lineTo(mx + mw, yTh + 4.0f);
+    c.moveTo(mx + mw - 6.0f, yTh); c.lineTo(mx + mw, yTh - 3.5f); c.lineTo(mx + mw, yTh + 3.5f);
     c.closePath();
     c.fillStyle = accent;
     c.fill();
 
     c.beginPath();
-    c.moveTo(mx + mw - 7.0f, yCl); c.lineTo(mx + mw, yCl - 4.0f); c.lineTo(mx + mw, yCl + 4.0f);
+    c.moveTo(mx + mw - 6.0f, yCl); c.lineTo(mx + mw, yCl - 3.5f); c.lineTo(mx + mw, yCl + 3.5f);
     c.closePath();
     c.fillStyle = colGrAmber;
     c.fill();
 
-    // Tactical HUD Corner Brackets
-    drawHudBrackets(c, mx, my, mw, mh, RGBA(110, 255, 152, 210));
-
-    // Anime/Game HUD header status bar
+    // Clean 2000s header + status badge
     const bool limiting = (_dispGr[_activeBand] < -0.4f);
-    ui.drawTxt(_font, cropped, dirty, _scale, "[ HUD // WAVEFORM & GR MONITOR ]",
+    ui.drawTxt(_font, cropped, dirty, _scale, "REAL-TIME WAVEFORM & GAIN REDUCTION",
                mx + 2.0f, MON_Y + 8.0f, 9.2f, colLcdText, HorizontalAlignment.left);
-    // Blinking/lit LIMIT ENGAGED badge
-    ui.pathRoundedRect(c, mx + mw - 86.0f, MON_Y + 2.5f, 84.0f, 12.0f, 2.5f);
-    c.fillStyle = limiting ? RGBA(120, 44, 14, 220) : RGBA(16, 48, 26, 200);
+    ui.pathRoundedRect(c, mx + mw - 84.0f, MON_Y + 2.5f, 82.0f, 12.0f, 3.0f);
+    c.fillStyle = limiting ? RGBA(116, 44, 16, 215) : RGBA(16, 48, 26, 195);
     c.fill();
     ui.drawTxt(_font, cropped, dirty, _scale, limiting ? "LIMIT ACTIVE" : "STANDBY",
-               mx + mw - 44.0f, MON_Y + 8.5f, 8.2f, limiting ? colGrAmber : colPhosMaster, HorizontalAlignment.center);
+               mx + mw - 43.0f, MON_Y + 8.5f, 8.2f, limiting ? colGrAmber : colPhosMaster, HorizontalAlignment.center);
   }
 
   private void drawBandsSpectrum(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
@@ -1249,103 +1234,80 @@ nothrow @nogc:
     const float xLo = clampF(freqToMonX(loHz), mx + 20.0f, mx + mw - 60.0f);
     const float xHi = clampF(freqToMonX(hiHz), xLo + 30.0f, mx + mw - 20.0f);
 
-    // Band zone tinting
-    ui.fillBox(c, mx,  my, xLo - mx,        mh, (_activeBand == BAND_LOW)  ? RGBA(42, 234, 182, 32) : RGBA(42, 234, 182, 10), _scale);
-    ui.fillBox(c, xLo, my, xHi - xLo,       mh, (_activeBand == BAND_MID)  ? RGBA(86, 250, 112, 32) : RGBA(86, 250, 112, 10), _scale);
-    ui.fillBox(c, xHi, my, (mx + mw) - xHi, mh, (_activeBand == BAND_HIGH) ? RGBA(182, 250, 72, 32) : RGBA(182, 250, 72, 10), _scale);
+    // Subtle 2000s band zone tinting
+    ui.fillBox(c, mx,  my, xLo - mx,        mh, (_activeBand == BAND_LOW)  ? RGBA(42, 234, 182, 28) : RGBA(42, 234, 182, 9), _scale);
+    ui.fillBox(c, xLo, my, xHi - xLo,       mh, (_activeBand == BAND_MID)  ? RGBA(86, 250, 112, 28) : RGBA(86, 250, 112, 9), _scale);
+    ui.fillBox(c, xHi, my, (mx + mw) - xHi, mh, (_activeBand == BAND_HIGH) ? RGBA(182, 250, 72, 28) : RGBA(182, 250, 72, 9), _scale);
 
-    // Horizontal dB grid
+    // Horizontal dB grid + subtle vertical log-frequency grid
     foreach (i; 0 .. 5) {
       const float y = my + (cast(float) i / 4.0f) * mh;
       ui.drawHLine(c, mx, mx + mw, y, (i == 0 || i == 4) ? colCrtGridMajor : colCrtGrid, _scale);
     }
+    static immutable float[5] gridFreqs = [100.0f, 300.0f, 1000.0f, 3000.0f, 10000.0f];
+    foreach (gf; gridFreqs) {
+      const float gx = freqToMonX(gf);
+      ui.drawVLine(c, gx, my, my + mh, RGBA(22, 56, 34, 95), _scale);
+    }
 
-    // Per-band GR curtains dropping from top with glowing amber-orange plasma bar
+    // Per-band GR curtains dropping smoothly from top
     const float[3] bx0 = [mx, xLo, xHi];
     const float[3] bx1 = [xLo, xHi, mx + mw];
-    static immutable string[3] bHud = ["BAND-01 LOW", "BAND-02 MID", "BAND-03 HIGH"];
+    static immutable string[3] bHud = ["LOW", "MID", "HIGH"];
     foreach (b; 0 .. 3) {
       const float drop = clampF(-_dispGr[b] / 24.0f, 0.0f, 1.0f) * (mh * 0.65f);
       if (drop > 1.0f) {
-        ui.fillBox(c, bx0[b] + 1.0f, my, (bx1[b] - bx0[b]) - 2.0f, drop, RGBA(255, 174, 42, 62), _scale);
-        drawThickLine(c, bx0[b] + 1.0f, my + drop, bx1[b] - 1.0f, my + drop, 2.2f, colGrAmber);
+        ui.fillBox(c, bx0[b] + 1.0f, my, (bx1[b] - bx0[b]) - 2.0f, drop, RGBA(255, 186, 52, 54), _scale);
+        drawThickLine(c, bx0[b] + 1.0f, my + drop, bx1[b] - 1.0f, my + drop, 2.0f, colGrAmber);
       }
-      if ((bx1[b] - bx0[b]) > 56.0f) {
+      if ((bx1[b] - bx0[b]) > 42.0f) {
         ui.drawTxt(_font, cropped, dirty, _scale, bHud[b],
-                   0.5f * (bx0[b] + bx1[b]), my + mh - 10.0f, 8.0f,
-                   (_activeBand == b) ? bandAccent(b) : RGBA(90, 152, 108, 175), HorizontalAlignment.center);
+                   0.5f * (bx0[b] + bx1[b]), my + mh - 10.0f, 8.5f,
+                   (_activeBand == b) ? bandAccent(b) : RGBA(104, 162, 122, 175), HorizontalAlignment.center);
       }
     }
 
-    // 32-column Arcade / Anime Segmented Block Spectrum + Glowing Laser Outline!
+    // Smooth 2000s Ozone-style 64-bin glowing phosphor FFT curve + translucent gradient fill
     if (_client !is null) {
-      enum int COLS = 32;
-      const float colPitch = mw / cast(float) COLS;
-      const float colW = (colPitch > 3.0f) ? (colPitch - 2.0f) : 1.5f;
-      enum int SEG_Y = 26;
-      const float segPitch = mh / cast(float) SEG_Y;
-      const float segH = (segPitch > 2.2f) ? (segPitch - 1.4f) : 1.0f;
-
-      float prevX = mx + colPitch * 0.5f;
-      float prevY = my + mh;
-      foreach (col; 0 .. COLS) {
-        const float d0 = atomicLoad(_client.engine.specBinsDb[col * 2]);
-        const float d1 = atomicLoad(_client.engine.specBinsDb[col * 2 + 1]);
-        const float db = (d0 > d1) ? d0 : d1;
+      enum int BINS = MaximizerEngine.SPEC_BINS;
+      const float bw = mw / cast(float)(BINS - 1);
+      float prevX = mx, prevY = my + mh;
+      foreach (i; 0 .. BINS) {
+        const float db = atomicLoad(_client.engine.specBinsDb[i]);
         const float norm = clampF((db + 64.0f) / 64.0f, 0.0f, 1.0f);
-        const int litSegs = cast(int)(norm * cast(float) SEG_Y + 0.5f);
-        const float cx0 = mx + cast(float) col * colPitch + 1.0f;
-
-        foreach (s; 0 .. litSegs) {
-          const float frac = cast(float)(s + 1) / cast(float) SEG_Y;
-          const float sy = my + mh - cast(float)(s + 1) * segPitch;
-          RGBA bCol = (frac > 0.85f) ? colGrAmber
-                    : ((frac > 0.55f) ? colPhosHigh : colPhosMaster);
-          c.fillStyle = RGBA(bCol.r, bCol.g, bCol.b, (s == litSegs - 1) ? 245 : 155);
-          c.fillRect(cx0, sy, colW, segH);
+        const float x = mx + cast(float) i * bw;
+        const float y = my + (1.0f - norm) * mh;
+        if (norm > 0.01f) {
+          const float hBar = my + mh - y;
+          const float topSlice = (hBar > 14.0f) ? 14.0f : hBar;
+          c.fillStyle = RGBA(34, 152, 74, 74);
+          c.fillRect(x, y + topSlice, bw + 0.7f, hBar - topSlice);
+          c.fillStyle = RGBA(62, 236, 118, 118);
+          c.fillRect(x, y, bw + 0.7f, topSlice + 0.5f);
         }
-        // Floating hot white-green peak cap on top of each arcade column
-        if (litSegs > 0) {
-          const float capY = my + mh - cast(float) litSegs * segPitch - 1.5f;
-          c.fillStyle = colPhosHot;
-          c.fillRect(cx0, capY, colW, 1.8f);
+        if (i > 0) {
+          drawThickLine(c, prevX, prevY, x, y, 4.0f, RGBA(60, 248, 116, 48));
+          drawThickLine(c, prevX, prevY, x, y, 1.8f, colPhosMaster);
+          drawThickLine(c, prevX, prevY, x, y, 0.8f, colPhosHot);
         }
-
-        const float lx = cx0 + colW * 0.5f;
-        const float ly = my + (1.0f - norm) * mh;
-        if (col > 0) {
-          drawThickLine(c, prevX, prevY, lx, ly, 3.2f, RGBA(60, 248, 116, 55));
-          drawThickLine(c, prevX, prevY, lx, ly, 1.4f, colPhosHot);
-        }
-        prevX = lx;
-        prevY = ly;
+        prevX = x;
+        prevY = y;
       }
     }
 
-    // Draggable HUD Targeting Reticle Diamond Crossover Lines!
-    void drawXoverReticle(float x, RGBA col, const(char)[] hzTxt) {
-      drawThickLine(c, x, my, x, my + mh, 2.8f, RGBA(col.r, col.g, col.b, 65));
+    // Sleek 2000s glowing vertical crossover lines + 3D metallic orb drag handles
+    void drawXoverHandle(float x, RGBA col, const(char)[] hzTxt) {
+      drawThickLine(c, x, my, x, my + mh, 3.0f, RGBA(col.r, col.g, col.b, 55));
       ui.drawVLine(c, x, my, my + mh, colPhosHot, _scale);
-      const float cy = my + mh * 0.5f;
-      // Glowing diamond handle
-      c.beginPath();
-      c.moveTo(x, cy - 7.5f); c.lineTo(x + 7.5f, cy);
-      c.lineTo(x, cy + 7.5f); c.lineTo(x - 7.5f, cy);
-      c.closePath();
-      c.fillStyle = col;
-      c.fill();
-      ui.fillCircle(c, x, cy, 2.4f, colPhosHot, _scale);
-      ui.drawTxt(_font, cropped, dirty, _scale, hzTxt, x + 5.0f, my + 12.0f, 9.0f, col, HorizontalAlignment.left);
+      drawCgLedOrb(c, x, my + mh * 0.5f, 4.5f, col, true);
+      ui.drawTxt(_font, cropped, dirty, _scale, hzTxt, x + 6.0f, my + 12.0f, 9.0f, col, HorizontalAlignment.left);
     }
 
     char[24] loBuf, hiBuf;
-    drawXoverReticle(xLo, colPhosLow,  fmtHz(loHz, loBuf));
-    drawXoverReticle(xHi, colPhosHigh, fmtHz(hiHz, hiBuf));
+    drawXoverHandle(xLo, colPhosLow,  fmtHz(loHz, loBuf));
+    drawXoverHandle(xHi, colPhosHigh, fmtHz(hiHz, hiBuf));
 
-    // Tactical HUD Corner Brackets
-    drawHudBrackets(c, mx, my, mw, mh, RGBA(110, 255, 152, 210));
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "[ HUD // SPECTRUM ANALYZER & XOVER ]",
+    ui.drawTxt(_font, cropped, dirty, _scale, "MULTIBAND SPECTRUM & CROSSOVER (DRAG HANDLES)",
                mx + 2.0f, MON_Y + 8.0f, 9.2f, colLcdText, HorizontalAlignment.left);
   }
 
