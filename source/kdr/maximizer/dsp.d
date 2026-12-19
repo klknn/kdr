@@ -711,9 +711,13 @@ struct MaximizerEngine {
   float ditherErrL = 0.0f;
   float ditherErrR = 0.0f;
 
-  // Stereo Phase Correlation Meter (-1..+1)
+  // Stereo Phase Correlation Meter (-1..+1) & Sound Field Vectorscope Ring
+  enum int FIELD_LEN = 256;
   float corrLR = 0.0f, corrL2 = 1e-9f, corrR2 = 1e-9f;
   shared(float) meterCorr = 1.0f;
+  float[FIELD_LEN] fieldL = 0.0f;
+  float[FIELD_LEN] fieldR = 0.0f;
+  shared(int) fieldWriteIdx = 0;
 
   // Dynamics & Loudness
   BandProcessor[3] bands;
@@ -766,6 +770,9 @@ struct MaximizerEngine {
     ditherErrR = 0.0f;
     corrLR = 0.0f; corrL2 = 1e-9f; corrR2 = 1e-9f;
     atomicStore(meterCorr, 1.0f);
+    fieldL[] = 0.0f;
+    fieldR[] = 0.0f;
+    atomicStore(fieldWriteIdx, 0);
     foreach (ref b; bands) b.reset();
     master.reset();
     lufs.init(sampleRate);
@@ -928,10 +935,14 @@ struct MaximizerEngine {
       float yL = alignedDryL * (1.0f - mix) + wetL * mix;
       float yR = alignedDryR * (1.0f - mix) + wetR * mix;
 
-      // Update Stereo Phase Correlation & LUFS on actual mastered signal (before audition MONO/DELTA)
+      // Update Stereo Phase Correlation & Sound Field ring on actual mastered signal
       corrLR = 0.997f * corrLR + 0.003f * (yL * yR);
       corrL2 = 0.997f * corrL2 + 0.003f * (yL * yL);
       corrR2 = 0.997f * corrR2 + 0.003f * (yR * yR);
+      const int fw = (atomicLoad(fieldWriteIdx) + 1) & (FIELD_LEN - 1);
+      fieldL[fw] = yL;
+      fieldR[fw] = yR;
+      atomicStore(fieldWriteIdx, fw);
 
       if (cfg.ditherMode != DitherMode.off) {
         const float qScale = (cfg.ditherMode == DitherMode.bit16) ? 32768.0f : 8388608.0f;

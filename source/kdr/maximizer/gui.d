@@ -401,6 +401,32 @@ nothrow @nogc:
       }
     }
 
+    // 4a. Direct interactive dragging on Transfer Curve (Threshold X / Ceiling Y)
+    {
+      const float gx = CURVE_X + 22.0f;
+      const float gy = CURVE_Y + 18.0f;
+      const float gw = CURVE_W - 30.0f;
+      const float gh = CURVE_H - 34.0f;
+      if (inRect(lx, ly, gx - 4.0f, gy - 4.0f, gw + 8.0f, gh + 8.0f)) {
+        const float thDb = (_activeBand < 3)
+          ? pReadFloat(_params[bandParamBase(_activeBand) + 1])
+          : pReadFloat(_params[MaxParam.masterThresh]);
+        const float clDb = (_activeBand < 3)
+          ? pReadFloat(_params[bandParamBase(_activeBand) + 2])
+          : pReadFloat(_params[MaxParam.masterCeil]);
+        const float xTh = gx + clampF((thDb + 48.0f) / 48.0f, 0.0f, 1.0f) * gw;
+        const float yCl = gy + (1.0f - clampF((clDb + 48.0f) / 48.0f, 0.0f, 1.0f)) * gh;
+        if (fabs(ly - yCl) <= 9.0f && fabs(lx - xTh) > 9.0f) {
+          _dragCurveMode = 2; // Ceiling only
+        } else if (fabs(lx - xTh) <= 9.0f && fabs(ly - yCl) > 9.0f) {
+          _dragCurveMode = 1; // Threshold only
+        } else {
+          _dragCurveMode = 3; // Both Threshold (X) + Ceiling (Y)
+        }
+        return Click.startDrag;
+      }
+    }
+
     // 4b. Always-visible bottom-right LUFS panel RESET button
     if (inRect(lx, ly, LUFS_X + 150.0f, LUFS_Y + 12.0f, 44.0f, 18.0f)) {
       if (_client !is null) _client.engine.lufs.resetIntegrated();
@@ -443,10 +469,10 @@ nothrow @nogc:
       return _drag.begin(_params, hasHost(), MaxParam.highXoverHz, ly, isDoubleClick);
     }
 
-    // 7. Middle Strip: 3-mode HUD View Selector (MON / 3D / BAND) — LUFS is always visible below-right!
-    foreach (vm; 0 .. 3) {
-      const float vx = 748.0f + cast(float) vm * 65.0f;
-      if (inRect(lx, ly, vx, STRIP_Y + 5.0f, 62.0f, 28.0f)) {
+    // 7. Middle Strip: 4-mode HUD View Selector (MON / 3D / BAND / FIELD) — LUFS always visible below-right!
+    foreach (vm; 0 .. 4) {
+      const float vx = 748.0f + cast(float) vm * 48.0f;
+      if (inRect(lx, ly, vx, STRIP_Y + 5.0f, 46.0f, 28.0f)) {
         _viewMode = cast(MaxViewMode) vm;
         pWriteInt(_params[MaxParam.viewMode], vm, hasHost());
         return Click.handled;
@@ -486,6 +512,25 @@ nothrow @nogc:
   void handleMouseDrag(float lx, float ly, MouseState mstate) {
     _hoverX = lx;
     _hoverY = ly;
+    if (_dragCurveMode > 0) {
+      const float gx = CURVE_X + 22.0f;
+      const float gy = CURVE_Y + 18.0f;
+      const float gw = CURVE_W - 30.0f;
+      const float gh = CURVE_H - 34.0f;
+      const float inDb  = -48.0f + clampF((lx - gx) / gw, 0.0f, 1.0f) * 48.0f;
+      const float outDb = -48.0f + (1.0f - clampF((ly - gy) / gh, 0.0f, 1.0f)) * 48.0f;
+      const int thIdx = (_activeBand < 3) ? (bandParamBase(_activeBand) + 1) : MaxParam.masterThresh;
+      const int clIdx = (_activeBand < 3) ? (bandParamBase(_activeBand) + 2) : MaxParam.masterCeil;
+      if (_dragCurveMode == 1 || _dragCurveMode == 3) {
+        const float minTh = (_activeBand < 3) ? -36.0f : -24.0f;
+        pWriteFloat(_params[thIdx], clampF(inDb, minTh, 0.0f), hasHost());
+      }
+      if (_dragCurveMode == 2 || _dragCurveMode == 3) {
+        const float maxCl = (_activeBand < 3) ? 0.0f : -0.1f;
+        pWriteFloat(_params[clIdx], clampF(outDb, -12.0f, maxCl), hasHost());
+      }
+      return;
+    }
     if (_dragXover >= 0) {
       const float freq = monXToFreq(lx);
       if (_dragXover == 0) {
@@ -501,6 +546,7 @@ nothrow @nogc:
   void handleStopDrag() {
     _drag.stop();
     _dragXover = -1;
+    _dragCurveMode = 0;
   }
 
   bool handleMouseWheel(float lx, float ly, int wheelDeltaY, MouseState mstate) {
@@ -1097,7 +1143,7 @@ nothrow @nogc:
       case MaxViewMode.monitor: drawScrollingMonitor(c, cropped, dirty); break;
       case MaxViewMode.spec3d:  drawSpec3D(c, cropped, dirty); break;
       case MaxViewMode.bands:   drawBandsSpectrum(c, cropped, dirty); break;
-      case MaxViewMode.lufs:    drawLufsMonitor(c, cropped, dirty); break;
+      case MaxViewMode.field:   drawSoundField(c, cropped, dirty); break;
     }
     drawMasteringMeters(c, cropped, dirty);
   }
@@ -1601,139 +1647,89 @@ nothrow @nogc:
                mx + mw - 56.0f, MON_Y + 8.0f, 8.2f, colTextMuted, HorizontalAlignment.center);
   }
 
-  /// ITU-R BS.1770 K-Weighted Loudness Monitor (Integrated / Short-Term / Momentary / LRA / History).
-  private void drawLufsMonitor(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
+  /// Retro Green Semicircular Sound Field / Polar Lissajous Vectorscope (`FIELD` view).
+  private void drawSoundField(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     const float mx = MON_X + 6.0f;
     const float my = MON_Y + 18.0f;
     const float mw = MON_W - 12.0f;
     const float mh = MON_H - 26.0f;
 
-    float lufsI = -70.0f, lufsS = -70.0f, lufsM = -70.0f, lufsMax = -70.0f, lra = 0.0f, tpDb = -96.0f;
-    if (_client !is null) {
-      lufsI   = atomicLoad(_client.engine.lufs.lufsI);
-      lufsS   = atomicLoad(_client.engine.lufs.lufsS);
-      lufsM   = atomicLoad(_client.engine.lufs.lufsM);
-      lufsMax = atomicLoad(_client.engine.lufs.lufsMax);
-      lra     = atomicLoad(_client.engine.lufs.lraLu);
-      tpDb    = atomicLoad(_client.engine.lufs.truePeakDb);
+    const float cx = mx + mw * 0.48f;
+    const float cy = my + mh - 14.0f;
+    const float rad = mh - 24.0f;
+
+    // 1. Semicircular polar radar arcs (33%, 66%, 100%)
+    foreach (k; 1 .. 4) {
+      const float r = rad * (cast(float) k / 3.0f);
+      drawArc(c, cx, cy, r, PI_F, 2.0f * PI_F, (k == 3) ? colCrtGridMajor : colCrtGrid, (k == 3) ? 1.4f : 1.0f);
     }
 
-    // ---- Top-Left: Giant Integrated LUFS Readout + S / M / LRA / TP LCD Cards ----
-    const float leftW = 248.0f;
-    const float topH  = 118.0f;
-    drawBevelBox(c, mx + 2.0f, my + 2.0f, leftW, topH, RGBA(7, 18, 11, 255), 4.0f, true);
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "INTEGRATED (LUFS)", mx + 12.0f, my + 14.0f, 8.5f, colTextMuted, HorizontalAlignment.left);
-
-    // 3D CG RESET button
-    drawCgButton(c, MON_X + 188.0f, MON_Y + 24.0f, 52.0f, 20.0f, 4.0f, RGBA(48, 66, 54, 255), false, colPhosMaster);
-    ui.drawTxt(_font, cropped, dirty, _scale, "RESET", MON_X + 214.0f, MON_Y + 34.5f, 8.5f, colPhosHot, HorizontalAlignment.center);
-
-    // Giant digital Integrated LUFS number (turns crimson-red if hotter than -9 LUFS!)
-    char[24] bI, bS, bM, bMax, bLra, bTp;
-    const int nI = (lufsI <= -69.5f) ? snprintf(bI.ptr, bI.length, "--.-")
-                                     : snprintf(bI.ptr, bI.length, "%.1f", cast(double) lufsI);
-    const RGBA iCol = (lufsI > -9.0f) ? colClipRed
-                    : ((lufsI > -14.0f) ? colGrAmber : colPhosHot);
-    ui.drawTxt(_font, cropped, dirty, _scale, (nI > 0) ? bI[0 .. nI] : "--.-",
-               mx + 14.0f, my + 44.0f, 28.0f, iCol, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, "LUFS", mx + 114.0f, my + 50.0f, 10.0f, colTextMuted, HorizontalAlignment.left);
-
-    // 2x2 Sub-readouts: SHORT-TERM | MOMENTARY | LRA | TRUE PEAK
-    const int nS   = (lufsS   <= -69.5f) ? snprintf(bS.ptr,   bS.length,   "--.-") : snprintf(bS.ptr,   bS.length,   "%.1f", cast(double) lufsS);
-    const int nM   = (lufsM   <= -69.5f) ? snprintf(bM.ptr,   bM.length,   "--.-") : snprintf(bM.ptr,   bM.length,   "%.1f", cast(double) lufsM);
-    const int nLra = snprintf(bLra.ptr, bLra.length, "%.1f LU", cast(double) lra);
-    const int nTp  = (tpDb    <= -90.0f) ? snprintf(bTp.ptr,  bTp.length,  "--.-") : snprintf(bTp.ptr,  bTp.length,  "%.1f dB", cast(double) tpDb);
-
-    ui.drawHLine(c, mx + 8.0f, mx + leftW - 6.0f, my + 66.0f, colCrtGridMajor, _scale);
-    ui.drawTxt(_font, cropped, dirty, _scale, "SHORT-TERM", mx + 12.0f,  my + 76.0f,  7.8f, colTextDim, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, (nS > 0) ? bS[0 .. nS] : "--.-", mx + 12.0f, my + 89.0f, 11.5f, colLcdText, HorizontalAlignment.left);
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "MOMENTARY",  mx + 92.0f,  my + 76.0f,  7.8f, colTextDim, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, (nM > 0) ? bM[0 .. nM] : "--.-", mx + 92.0f, my + 89.0f, 11.5f, colPhosHigh, HorizontalAlignment.left);
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "TRUE PEAK",  mx + 172.0f, my + 76.0f,  7.8f, colTextDim, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, (nTp > 0) ? bTp[0 .. nTp] : "--.-", mx + 172.0f, my + 89.0f, 11.0f,
-               (tpDb > -0.3f) ? colClipRed : colLcdText, HorizontalAlignment.left);
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "LRA:", mx + 12.0f, my + 108.0f, 8.5f, colTextDim, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, (nLra > 0) ? bLra[0 .. nLra] : "0.0 LU", mx + 40.0f, my + 108.0f, 9.5f, colGrAmber, HorizontalAlignment.left);
-
-    const int nMax = (lufsMax <= -69.5f) ? snprintf(bMax.ptr, bMax.length, "--.-") : snprintf(bMax.ptr, bMax.length, "%.1f", cast(double) lufsMax);
-    ui.drawTxt(_font, cropped, dirty, _scale, "MAX M:", mx + 116.0f, my + 108.0f, 8.5f, colTextDim, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, (nMax > 0) ? bMax[0 .. nMax] : "--.-", mx + 158.0f, my + 108.0f, 9.5f, colLcdText, HorizontalAlignment.left);
-
-    // ---- Top-Right: 3 Segmented Vertical Loudness Bars (I / S / M) ----
-    const float barAreaX = mx + leftW + 10.0f;
-    const float barAreaW = mw - leftW - 12.0f;
-    drawBevelBox(c, barAreaX, my + 2.0f, barAreaW, topH, RGBA(7, 18, 11, 255), 4.0f, true);
-
-    const float bTop = my + 14.0f;
-    const float bH   = topH - 28.0f;
-    const float normI = clampF((lufsI + 48.0f) / 48.0f, 0.0f, 1.0f);
-    const float normS = clampF((lufsS + 48.0f) / 48.0f, 0.0f, 1.0f);
-    const float normM = clampF((lufsM + 48.0f) / 48.0f, 0.0f, 1.0f);
-
-    drawSegmentedBar(c, barAreaX + 18.0f, bTop, 28.0f, bH, normI, 0.0f, false, false);
-    drawSegmentedBar(c, barAreaX + 58.0f, bTop, 28.0f, bH, normS, 0.0f, false, false);
-    drawSegmentedBar(c, barAreaX + 98.0f, bTop, 28.0f, bH, normM, 0.0f, false, false);
-
-    // -14 LUFS Streaming target guide line across I/S/M bars
-    const float yTarget = bTop + (1.0f - ((-14.0f + 48.0f) / 48.0f)) * bH;
-    ui.drawHLine(c, barAreaX + 12.0f, barAreaX + 132.0f, yTarget, RGBA(255, 202, 62, 190), _scale);
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "I", barAreaX + 32.0f,  bTop + bH + 8.0f, 9.0f, iCol, HorizontalAlignment.center);
-    ui.drawTxt(_font, cropped, dirty, _scale, "S", barAreaX + 72.0f,  bTop + bH + 8.0f, 9.0f, colLcdText, HorizontalAlignment.center);
-    ui.drawTxt(_font, cropped, dirty, _scale, "M", barAreaX + 112.0f, bTop + bH + 8.0f, 9.0f, colPhosHigh, HorizontalAlignment.center);
-
-    static immutable string[4] lScale = ["0", "-14", "-28", "-48"];
-    foreach (i; 0 .. 4) {
-      const float sy = bTop + (cast(float) i / 3.0f) * bH;
-      ui.drawTxt(_font, cropped, dirty, _scale, lScale[i], barAreaX + 144.0f, sy + 2.0f, 8.2f,
-                 (i == 1) ? colGrAmber : colTextDim, HorizontalAlignment.left);
+    // Base horizon & radial guides (-90, -45=L, 0=C, +45=R, +90)
+    ui.drawHLine(c, cx - rad, cx + rad, cy, colCrtGridMajor, _scale);
+    static immutable float[3] guideDeg = [-45.0f, 0.0f, 45.0f];
+    foreach (deg; guideDeg) {
+      const float ang = -0.5f * PI_F + deg * (PI_F / 180.0f);
+      drawThickLine(c, cx, cy, cx + cos(ang) * rad, cy + sin(ang) * rad,
+                    (deg == 0.0f) ? 1.2f : 0.9f, (deg == 0.0f) ? colCrtGridMajor : colCrtGrid);
     }
 
-    // ---- Bottom Strip: Scrolling Loudness History Graph (with Red Hot Zone above -14 LUFS) ----
-    const float hx = mx + 2.0f;
-    const float hy = my + topH + 8.0f;
-    const float hw = mw - 4.0f;
-    const float hh = mh - topH - 10.0f;
-    drawBevelBox(c, hx, hy, hw, hh, RGBA(5, 14, 9, 255), 3.0f, true);
+    ui.drawTxt(_font, cropped, dirty, _scale, "L", cx - rad * 0.74f, cy - rad * 0.74f, 9.0f, colPhosLow, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "C", cx,               cy - rad - 7.0f,  9.0f, colLcdText, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "R", cx + rad * 0.74f, cy - rad * 0.74f, 9.0f, colPhosHigh, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "-S", cx - rad - 10.0f, cy - 2.0f, 8.0f, colTextDim, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "+S", cx + rad + 10.0f, cy - 2.0f, 8.0f, colTextDim, HorizontalAlignment.center);
 
-    // Red-tinted "hot / over -14 LUFS" ceiling zone (classic loudness history look!)
-    const float y14 = hy + (1.0f - ((-14.0f + 48.0f) / 48.0f)) * hh;
-    ui.fillBox(c, hx + 1.0f, hy + 1.0f, hw - 2.0f, y14 - hy, RGBA(180, 26, 24, 72), _scale);
-    ui.drawHLine(c, hx + 1.0f, hx + hw - 1.0f, y14, RGBA(255, 86, 72, 180), _scale);
-    ui.drawHLine(c, hx + 1.0f, hx + hw - 1.0f, hy + hh * 0.5f, colCrtGrid, _scale);
-
+    // 2. Plot 256-sample phosphor green polar vector cloud (M/S rotated 45 deg into upper fan!)
     if (_client !is null) {
-      enum int H = MaximizerEngine.lufs.HIST_SLOTS;
-      const int hwIdx = atomicLoad(_client.engine.lufs.histWriteIdx);
-      const float dx = (hw - 4.0f) / cast(float)(H - 1);
-      float prevMx = hx + 2.0f, prevMy = hy + hh;
-      float prevSx = hx + 2.0f, prevSy = hy + hh;
-      foreach (i; 0 .. H) {
-        const int idx = (hwIdx + 1 + i) & (H - 1);
-        const float mV = clampF((_client.engine.lufs.histM[idx] + 48.0f) / 48.0f, 0.0f, 1.0f);
-        const float sV = clampF((_client.engine.lufs.histS[idx] + 48.0f) / 48.0f, 0.0f, 1.0f);
-        const float x  = hx + 2.0f + cast(float) i * dx;
-        const float ym = hy + (1.0f - mV) * hh;
-        const float ys = hy + (1.0f - sV) * hh;
+      enum int N = MaximizerEngine.FIELD_LEN;
+      const int wIdx = atomicLoad(_client.engine.fieldWriteIdx);
+      float prevX = cx, prevY = cy;
+      foreach (i; 0 .. N) {
+        const int idx = (wIdx + 1 + i) & (N - 1);
+        const float l = _client.engine.fieldL[idx];
+        const float r = _client.engine.fieldR[idx];
+        // Mid = vertical axis, Side = horizontal axis; fold into upper semicircle (polar sample fan)
+        const float mid  = (l + r) * 0.7071f;
+        const float side = (r - l) * 0.7071f;
+        const float px = cx + clampF(side, -1.0f, 1.0f) * rad * 0.95f;
+        const float py = cy - clampF(fabs(mid), 0.0f, 1.0f) * rad * 0.95f;
+
+        const float age = cast(float) i / cast(float)(N - 1);
+        const ubyte alpha = cast(ubyte)(36 + age * 190);
         if (i > 0) {
-          drawThickLine(c, prevMx, prevMy, x, ym, 1.3f, RGBA(140, 255, 168, 175));
-          drawThickLine(c, prevSx, prevSy, x, ys, 2.0f, colGrAmber);
+          drawThickLine(c, prevX, prevY, px, py, 1.1f, RGBA(52, 238, 114, cast(ubyte)(alpha * 0.55f)));
         }
-        prevMx = x; prevMy = ym;
-        prevSx = x; prevSy = ys;
+        ui.fillCircle(c, px, py, (age > 0.75f) ? 2.1f : 1.3f,
+                      (age > 0.85f) ? RGBA(196, 255, 214, alpha) : RGBA(60, 248, 116, alpha), _scale);
+        prevX = px;
+        prevY = py;
       }
     }
 
-    ui.drawTxt(_font, cropped, dirty, _scale, "LOUDNESS HISTORY (-14 LUFS TARGET)",
-               hx + 6.0f, hy + hh - 8.0f, 7.8f, colTextMuted, HorizontalAlignment.left);
+    // 3. Right-side vertical phase correlation column (+1 top .. -1 bottom)
+    const float corr = (_client !is null) ? atomicLoad(_client.engine.meterCorr) : 1.0f;
+    const float cbx = mx + mw - 28.0f;
+    const float cby = my + 10.0f;
+    const float cbh = mh - 26.0f;
+    drawBevelBox(c, cbx, cby, 14.0f, cbh, colLcdBg, 2.0f, true);
+    const float midY = cby + cbh * 0.5f;
+    const float fillH = fabs(corr) * (cbh * 0.5f - 2.0f);
+    if (corr >= 0.0f) {
+      ui.fillBox(c, cbx + 2.0f, midY - fillH, 10.0f, fillH, colPhosMaster, _scale);
+    } else {
+      ui.fillBox(c, cbx + 2.0f, midY, 10.0f, fillH, colClipRed, _scale);
+    }
+    ui.drawHLine(c, cbx, cbx + 14.0f, midY, colTextMuted, _scale);
+    ui.drawTxt(_font, cropped, dirty, _scale, "+1", cbx + 7.0f, cby - 5.0f, 7.5f, colPhosMaster, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "-1", cbx + 7.0f, cby + cbh + 7.0f, 7.5f, colClipRed, HorizontalAlignment.center);
 
-    drawHudBrackets(c, mx, my, mw, mh, RGBA(110, 255, 152, 210));
-    ui.drawTxt(_font, cropped, dirty, _scale, "[ HUD // ITU-R BS.1770 LOUDNESS MONITOR ]",
+    drawHudBrackets(c, mx, my, mw, mh, RGBA(110, 255, 152, 200));
+    char[24] cBuf;
+    const int cn = snprintf(cBuf.ptr, cBuf.length, "CORR %+.2f", cast(double) corr);
+    ui.drawTxt(_font, cropped, dirty, _scale, "[ HUD // SOUND FIELD VECTORSCOPE ]",
                mx + 2.0f, MON_Y + 8.0f, 9.2f, colLcdText, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, (cn > 0) ? cBuf[0 .. cn] : "CORR +1.00",
+               mx + mw - 52.0f, MON_Y + 8.0f, 8.5f, (corr < 0.0f) ? colClipRed : colPhosHot, HorizontalAlignment.center);
   }
 
   private void drawSegmentedBar(ref Canvas c, float x, float y, float w, float h,
@@ -1912,15 +1908,15 @@ nothrow @nogc:
     ui.drawTxt(_font, cropped, dirty, _scale, fmtHz(pReadFloat(_params[MaxParam.highXoverHz]), hiBuf),
                712.0f, STRIP_Y + 19.0f, 9.5f, colLcdText, HorizontalAlignment.center);
 
-    // 3-mode HUD View Selector (MON / 3D / BAND) — LUFS is always visible on the bottom-right!
-    static immutable string[3] viewLbls = ["MON", "3D", "BAND"];
-    foreach (vm; 0 .. 3) {
-      const float vx = 748.0f + cast(float) vm * 65.0f;
+    // 4-mode HUD View Selector (MON / 3D / BAND / FIELD) — LUFS always visible below-right!
+    static immutable string[4] viewLbls = ["MON", "3D", "BAND", "FIELD"];
+    foreach (vm; 0 .. 4) {
+      const float vx = 748.0f + cast(float) vm * 48.0f;
       const bool on = (cast(int) _viewMode == vm);
-      drawCgButton(c, vx, STRIP_Y + 5.0f, 62.0f, 28.0f, 5.0f,
+      drawCgButton(c, vx, STRIP_Y + 5.0f, 46.0f, 28.0f, 5.0f,
                    on ? RGBA(26, 98, 52, 255) : RGBA(48, 64, 54, 255), on, colPhosMaster);
       ui.drawTxt(_font, cropped, dirty, _scale, viewLbls[vm],
-                 vx + 31.0f, STRIP_Y + 19.5f + (on ? 0.6f : 0.0f), 9.0f,
+                 vx + 23.0f, STRIP_Y + 19.5f + (on ? 0.6f : 0.0f), 8.5f,
                  on ? colPhosHot : colTextBright, HorizontalAlignment.center);
     }
   }
@@ -2168,6 +2164,7 @@ private:
   MaxViewMode _viewMode = MaxViewMode.monitor;
   ui.ParamDragState _drag;
   int _dragXover = -1; // 0 = lowXover, 1 = highXover
+  int _dragCurveMode = 0; // 0=none, 1=thresh, 2=ceil, 3=both
 
   // Smoothed meter ballistics
   float[NUM_BANDS] _dispInL  = -96.0f;
@@ -2248,17 +2245,24 @@ unittest {
 
     // 2. Switch to 3D Waterfall Spectrogram Terrain view
     const float sc0 = gui.currentScale();
-    gui.testClick(cast(int)(844.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // 3D
+    gui.testClick(cast(int)(819.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // 3D
     pumpAudio(80, 3.0);
     gui.testDraw();
     dumpPpm("max_spec3d.ppm");
 
     // 3. Switch to BANDS spectrum view + LOW band selected
-    gui.testClick(cast(int)(909.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // BAND
+    gui.testClick(cast(int)(867.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // BAND
     gui.testClick(cast(int)(50.0f * sc0),  cast(int)((STRIP_Y + 19.0f) * sc0)); // LOW
     pumpAudio(80, 5.0);
     gui.testDraw();
     dumpPpm("max_low_bands.ppm");
+
+    // 4. Switch to FIELD Sound Field vectorscope view + MASTER selected
+    gui.testClick(cast(int)(915.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // FIELD
+    gui.testClick(cast(int)((STRIP_X + 6.0f + 3.0f * 140.0f + 40.0f) * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // MASTER
+    pumpAudio(60, 7.0);
+    gui.testDraw();
+    dumpPpm("max_field.ppm");
   }
 
   // Verify full Dplug _windowListener knob drag on Master Drive (row 0, col 0)
@@ -2274,4 +2278,14 @@ unittest {
   gui.testRelease(px, py - 32);
   assert(gui.getNormParam(MaxParam.masterPreGain) > beforeDrive + 0.05,
     "Full Dplug _windowListener knob drag must move Master Drive");
+
+  // Verify direct curve Threshold drag
+  const double beforeTh = gui.getNormParam(MaxParam.masterThresh);
+  const int cx0 = cast(int)((CURVE_X + 120.0f) * sc);
+  const int cy0 = cast(int)((CURVE_Y + 110.0f) * sc);
+  assert(gui.testClick(cx0, cy0));
+  gui.testMove(cx0 - 40, cy0, -40, 0);
+  gui.testRelease(cx0 - 40, cy0);
+  assert(gui.getNormParam(MaxParam.masterThresh) < beforeTh - 0.05,
+    "Direct curve drag must adjust Master Threshold");
 }

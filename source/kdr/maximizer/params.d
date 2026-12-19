@@ -60,7 +60,7 @@ enum MaxViewMode : int {
   monitor = 0, // Scrolling waveform + gain reduction history
   spec3d  = 1, // 3D isometric waterfall spectrogram terrain
   bands   = 2, // Real-time spectrum + draggable crossover bands
-  lufs    = 3, // ITU-R BS.1770 K-weighted LUFS loudness monitor & history
+  field   = 3, // Semicircular polar Sound Field / Lissajous vectorscope
 }
 
 static immutable string[] maxViewModeNames = [
