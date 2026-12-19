@@ -942,6 +942,46 @@ nothrow @nogc:
     drawRackScrew(c, BASE_WIDTH - 9.0f, BASE_HEIGHT - 9.0f, 4.2f);
   }
 
+  /// Helper: trace regular pointy-top hexagon path centered at (cx, cy) with radius r.
+  private void pathHex(ref Canvas c, float cx, float cy, float r) {
+    c.beginPath();
+    foreach (k; 0 .. 6) {
+      const float a = -PI_F * 0.5f + cast(float) k * (PI_F / 3.0f);
+      const float px = cx + cos(a) * r;
+      const float py = cy + sin(a) * r;
+      if (k == 0) c.moveTo(px, py);
+      else        c.lineTo(px, py);
+    }
+    c.closePath();
+  }
+
+  /// Helper: stroke regular pointy-top hexagon outline with crisp thickness.
+  private void strokeHex(ref Canvas c, float cx, float cy, float r, float w, RGBA col) {
+    foreach (k; 0 .. 6) {
+      const float a0 = -PI_F * 0.5f + cast(float) k * (PI_F / 3.0f);
+      const float a1 = -PI_F * 0.5f + cast(float)((k + 1) % 6) * (PI_F / 3.0f);
+      drawThickLine(c, cx + cos(a0) * r, cy + sin(a0) * r,
+                       cx + cos(a1) * r, cy + sin(a1) * r, w, col);
+    }
+  }
+
+  /// Helper: draw double-hex neon core emblem.
+  private void drawHexCoreIcon(ref Canvas c, float cx, float cy, float r, RGBA accent) {
+    pathHex(c, cx, cy, r + 2.4f);
+    c.fillStyle = RGBA(accent.r, accent.g, accent.b, 36);
+    c.fill();
+
+    pathHex(c, cx, cy, r - 0.5f);
+    c.fillStyle = RGBA(6, 18, 11, 245);
+    c.fill();
+
+    strokeHex(c, cx, cy, r,        1.75f, accent);
+    strokeHex(c, cx, cy, r * 0.68f, 1.15f, lerpCol(accent, RGBA(190, 255, 214, 255), 0.45f));
+
+    ui.fillCircle(c, cx, cy, r * 0.30f, RGBA(accent.r, accent.g, accent.b, 96), _scale);
+    ui.fillCircle(c, cx, cy, r * 0.20f, RGBA(230, 255, 238, 255), _scale);
+  }
+
   private void drawHeader(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     // Sculpted top metallic rail
     enum int HB = 8;
@@ -958,116 +998,72 @@ nothrow @nogc:
     ui.drawHLine(c, 0, BASE_WIDTH, HDR_H - 1.5f, colBevelDark, _scale);
     ui.drawHLine(c, 0, BASE_WIDTH, HDR_H, RGBA(122, 156, 132, 145), _scale);
 
-    // Left: Heavy-Duty Sculpted Armored Chrome Beast Wars / PS1 Emblem Plate!
+    // Left: Split-Pill Logo (Dark Hex Core Bay + Luminous Emerald Glass Pill matching active green buttons)
     const bool bypassed = pReadBool(_params[MaxParam.bypass]);
     {
-      const float ex = 14.0f, ey = 2.0f, ew = 269.0f, eh = 40.0f;
-      const float cut = 9.0f;
+      const float lx = 18.0f, ly = 5.0f, lw = 264.0f, lh = 34.0f;
+      const float rad = lh * 0.5f;
+      const RGBA accent = bypassed ? colClipRed : colPhosMaster;
 
-      // Helper for octagonal armored shield polygon
-      void armorPath(float ox, float oy, float inset) {
-        const float x0 = ex + ox + inset;
-        const float y0 = ey + oy + inset;
-        const float x1 = ex + ox + ew - inset;
-        const float y1 = ey + oy + eh - inset;
-        const float c0 = (cut - inset * 0.5f > 2.0f) ? (cut - inset * 0.5f) : 2.0f;
-        c.beginPath();
-        c.moveTo(x0 + c0, y0);
-        c.lineTo(x1 - 3.0f, y0);
-        c.lineTo(x1, y0 + 5.0f);
-        c.lineTo(x1 - c0, y1);
-        c.lineTo(x0 + 3.0f, y1);
-        c.lineTo(x0, y1 - 5.0f);
-        c.closePath();
-      }
-
-      // 1. Deep heavy 3D cast drop shadow
-      armorPath(2.8f, 3.2f, 0.0f);
-      c.fillStyle = RGBA(2, 5, 3, 235);
+      // 1. Cast drop shadow
+      ui.pathRoundedRect(c, lx + 1.4f, ly + 2.0f, lw, lh, rad);
+      c.fillStyle = RGBA(2, 6, 4, 190);
       c.fill();
 
-      // 2. Heavy outer dark gunmetal armor base
-      armorPath(0.0f, 0.0f, 0.0f);
-      c.fillStyle = RGBA(12, 18, 14, 255);
+      // 2. Outer dark bezel + subtle luminous rim
+      ui.pathRoundedRect(c, lx, ly, lw, lh, rad);
+      c.fillStyle = bypassed ? RGBA(52, 22, 22, 245) : RGBA(64, 214, 118, 205);
+      c.fill();
+      ui.pathRoundedRect(c, lx + 1.1f, ly + 1.1f, lw - 2.2f, lh - 2.2f, rad - 1.1f);
+      c.fillStyle = RGBA(10, 26, 16, 250);
       c.fill();
 
-      // 3. Thick bright brushed-chrome top-left chamfered armor rim
-      armorPath(-0.4f, -0.4f, 1.0f);
-      c.fillStyle = RGBA(184, 224, 196, 245);
+      // 3. Luminous emerald glass gel body (brightness unified with PUNCH / MASTER / 3D buttons)
+      const float ix = lx + 1.8f, iy = ly + 1.8f, iw = lw - 3.6f, ih = lh - 3.6f;
+      const float irad = ih * 0.5f;
+      const RGBA botCol = bypassed ? RGBA(76, 26, 24, 255)  : RGBA(32, 138, 72, 255);
+      const RGBA midCol = bypassed ? RGBA(104, 36, 32, 255) : RGBA(44, 170, 90, 255);
+      const RGBA topCol = bypassed ? RGBA(132, 50, 44, 255) : RGBA(72, 206, 118, 255);
+
+      ui.pathRoundedRect(c, ix, iy, iw, ih, irad);
+      c.fillStyle = botCol;
       c.fill();
 
-      // 4. Mid-tone machined steel armor plate
-      armorPath(0.6f, 0.6f, 2.2f);
-      c.fillStyle = RGBA(58, 78, 65, 255);
+      ui.pathRoundedRect(c, ix + 0.5f, iy + 0.4f, iw - 1.0f, ih * 0.74f, irad * 0.74f);
+      c.fillStyle = midCol;
       c.fill();
 
-      // 5. Recessed deep dark emerald-steel armored core well
-      armorPath(0.0f, 0.0f, 4.2f);
-      c.fillStyle = RGBA(8, 22, 13, 255);
+      ui.pathRoundedRect(c, ix + 2.0f, iy + 0.7f, iw - 4.0f, ih * 0.46f, irad * 0.46f);
+      c.fillStyle = topCol;
       c.fill();
 
-      // Horizontal metallic sheen bands inside the core well
-      c.fillStyle = RGBA(142, 248, 174, 38);
-      c.fillRect(ex + 12.0f, ey + 5.0f, ew - 24.0f, 11.0f);
-      c.fillStyle = RGBA(36, 112, 62, 32);
-      c.fillRect(ex + 10.0f, ey + 16.0f, ew - 22.0f, 9.0f);
+      // Glossy top specular reflection capsule
+      ui.pathRoundedRect(c, ix + 10.0f, iy + 1.6f, iw - 20.0f, ih * 0.34f, ih * 0.17f);
+      c.fillStyle = RGBA(230, 255, 238, 76);
+      c.fill();
 
-      // 4 Heavy 3D chrome corner rivets bolted onto the armor frame!
-      drawRackScrew(c, ex + 10.5f,      ey + 7.5f,       2.6f);
-      drawRackScrew(c, ex + ew - 8.5f,  ey + 7.5f,       2.6f);
-      drawRackScrew(c, ex + 7.5f,       ey + eh - 7.5f,  2.6f);
-      drawRackScrew(c, ex + ew - 12.0f, ey + eh - 7.5f,  2.6f);
+      // Luminous bottom internal bounce (matches pressed CG button glow)
+      ui.pathRoundedRect(c, ix + 14.0f, iy + ih - 4.4f, iw - 28.0f, 3.0f, 1.5f);
+      c.fillStyle = bypassed ? RGBA(255, 112, 102, 72) : RGBA(126, 255, 172, 92);
+      c.fill();
 
-      // 6. Heavy bolted chrome turret housing for the 3D glass power orb!
-      const float orbX = ex + 26.0f;
-      const float orbY = ey + eh * 0.5f;
-      ui.fillCircle(c, orbX + 1.4f, orbY + 1.6f, 11.2f, RGBA(3, 8, 5, 230), _scale);
-      ui.fillCircle(c, orbX - 0.6f, orbY - 0.6f, 10.6f, RGBA(154, 192, 166, 235), _scale);
-      ui.fillCircle(c, orbX + 0.5f, orbY + 0.5f, 10.2f, RGBA(24, 36, 28, 255), _scale);
-      ui.fillCircle(c, orbX,        orbY,         8.6f, RGBA(44, 62, 50, 255), _scale);
-      drawCgLedOrb(c, orbX, orbY, 5.8f, bypassed ? colClipRed : colPhosMaster, true);
+      // 4. Dark recessed circular hex-core bay on left end of pill
+      const float hx = lx + 20.0f;
+      const float hy = ly + lh * 0.5f;
+      ui.fillCircle(c, hx, hy, 15.5f, RGBA(6, 16, 10, 252), _scale);
+      ui.strokeCircle(c, hx, hy, 15.2f, bypassed ? RGBA(214, 96, 88, 175) : RGBA(132, 242, 166, 185), 1.1f, _scale);
+      drawHexCoreIcon(c, hx, hy, 10.6f, accent);
 
-      // 7. Chunky 3D beveled cyber-vent energy bars on right wing!
-      foreach (k; 0 .. 3) {
-        const float sx = ex + ew - 46.0f + cast(float) k * 10.0f;
-        // Dark inset slot
-        c.beginPath();
-        c.moveTo(sx + 6.0f, ey + 6.5f); c.lineTo(sx + 13.0f, ey + 6.5f);
-        c.lineTo(sx + 6.0f, ey + eh - 6.5f); c.lineTo(sx - 1.0f, ey + eh - 6.5f);
-        c.closePath();
-        c.fillStyle = RGBA(4, 10, 6, 240);
-        c.fill();
-        // Glowing 3D energy bar inside slot
-        c.beginPath();
-        c.moveTo(sx + 6.8f, ey + 7.5f); c.lineTo(sx + 11.8f, ey + 7.5f);
-        c.lineTo(sx + 5.4f, ey + eh - 7.5f); c.lineTo(sx + 0.4f, ey + eh - 7.5f);
-        c.closePath();
-        c.fillStyle = (k == 0) ? RGBA(52, 244, 112, 235)
-                    : ((k == 1) ? RGBA(154, 255, 184, 210) : RGBA(255, 198, 54, 230));
-        c.fill();
-      }
+      // 5. Crisp high-contrast title + subtitle with dark shadow
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER",
+                 lx + 46.2f, ly + 13.8f, 14.8f, RGBA(4, 18, 9, 235), HorizontalAlignment.left);
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER",
+                 lx + 45.2f, ly + 12.8f, 14.8f, RGBA(246, 255, 249, 255), HorizontalAlignment.left);
 
-      // Thick glowing emerald plasma rail separating title & subtitle
-      ui.fillBox(c, ex + 43.0f, ey + 26.0f, ew - 92.0f, 2.2f, RGBA(52, 244, 112, 210), _scale);
-      ui.drawHLine(c, ex + 43.0f, ex + ew - 49.0f, ey + 26.0f, colPhosHot, _scale);
-
-      // 8. Heavy Bold 5-Pass 3D Chrome-Extruded Block Title ("KDR MAXIMIZER")!
-      const float tx = ex + 44.0f;
-      const float ty = ey + 15.5f;
-      const float fs = 17.5f;
-      // Deep drop shadow
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 2.8f, ty + 2.6f, fs, RGBA(2, 6, 3, 250), HorizontalAlignment.left);
-      // Chunky 3D steel extrusion
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 1.8f, ty + 1.7f, fs, RGBA(18, 92, 44, 255), HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 1.0f, ty + 0.9f, fs, RGBA(44, 176, 86, 255), HorizontalAlignment.left);
-      // Bright chrome top-left specular bevel
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx - 0.8f, ty - 0.8f, fs, RGBA(236, 255, 242, 250), HorizontalAlignment.left);
-      // Muscular bold double-struck phosphor face
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx,        ty,        fs, colPhosMaster, HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 0.6f, ty,        fs, RGBA(164, 255, 192, 210), HorizontalAlignment.left);
-
-      // Embossed industrial sub-designation
-      ui.drawTxt(_font, cropped, dirty, _scale, "/// MK-III MULTIBAND LIMITER", tx + 1.0f, ey + 33.0f, 8.2f, colLcdText, HorizontalAlignment.left);
+      ui.drawTxt(_font, cropped, dirty, _scale, "3-BAND + TRUE-PEAK MASTER",
+                 lx + 46.6f, ly + 26.4f, 8.0f, RGBA(4, 18, 9, 210), HorizontalAlignment.left);
+      ui.drawTxt(_font, cropped, dirty, _scale, "3-BAND + TRUE-PEAK MASTER",
+                 lx + 46.0f, ly + 25.8f, 8.0f, RGBA(220, 255, 232, 245), HorizontalAlignment.left);
     }
 
     // Center: 3D CG prev/next buttons flanking recessed green LCD Preset Window
