@@ -59,6 +59,10 @@ struct MaximizerConfig {
   float          masterTiltDb = 0.0f;
   bool           gainMatch    = false;
 
+  ExciterMode exciterMode = ExciterMode.tape;
+  bool        msMode      = false;
+  bool        linearPhase = false;
+
   BandConfig[3] bands;
   MasterConfig  master;
 }

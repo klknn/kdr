@@ -441,21 +441,21 @@ nothrow @nogc:
 
     // 5. Middle Strip: 4 Band Tabs (LOW / MID / HIGH / MASTER) + M / S mini buttons
     foreach (b; 0 .. 4) {
-      const float tx = STRIP_X + 6.0f + cast(float) b * 140.0f;
+      const float tx = STRIP_X + 6.0f + ((b < 3) ? (cast(float) b * 116.0f) : 348.0f);
       const float ty = STRIP_Y + 4.0f;
-      const float tw = 134.0f;
+      const float tw = (b < 3) ? 114.0f : 86.0f;
       const float th = 30.0f;
       if (inRect(lx, ly, tx, ty, tw, th)) {
         if (b < 3) {
           // Mini M (Mode cycle COMP -> OFF -> MUTE -> COMP)
-          if (inRect(lx, ly, tx + tw - 42.0f, ty + 6.0f, 18.0f, 18.0f)) {
+          if (inRect(lx, ly, tx + tw - 41.0f, ty + 5.0f, 18.0f, 18.0f)) {
             const int modeIdx = bandParamBase(b) + 12;
             const int cur = pReadInt(_params[modeIdx]);
             pWriteInt(_params[modeIdx], (cur + 1) % 3, hasHost());
             return Click.handled;
           }
           // Mini S (Solo toggle)
-          if (inRect(lx, ly, tx + tw - 21.0f, ty + 6.0f, 18.0f, 18.0f)) {
+          if (inRect(lx, ly, tx + tw - 21.0f, ty + 5.0f, 18.0f, 18.0f)) {
             const int curSolo = pReadInt(_params[MaxParam.soloBand]);
             pWriteInt(_params[MaxParam.soloBand], (curSolo == b) ? -1 : b, hasHost());
             return Click.handled;
@@ -465,6 +465,21 @@ nothrow @nogc:
         pWriteInt(_params[MaxParam.activeBand], b, hasHost());
         return Click.handled;
       }
+    }
+
+    // 5b. Phase 3 Engine Mode Buttons: EXCITER (TAPE/TUBE/WARM/RETRO), M/S, LINEAR-PHASE
+    if (inRect(lx, ly, 458.0f, STRIP_Y + 5.0f, 42.0f, 28.0f)) {
+      const int cur = pReadInt(_params[MaxParam.exciterMode]);
+      pWriteInt(_params[MaxParam.exciterMode], (cur + 1) % 4, hasHost());
+      return Click.handled;
+    }
+    if (inRect(lx, ly, 502.0f, STRIP_Y + 5.0f, 33.0f, 28.0f)) {
+      pWriteBool(_params[MaxParam.msMode], !pReadBool(_params[MaxParam.msMode]), hasHost());
+      return Click.handled;
+    }
+    if (inRect(lx, ly, 537.0f, STRIP_Y + 5.0f, 34.0f, 28.0f)) {
+      pWriteBool(_params[MaxParam.linearPhase], !pReadBool(_params[MaxParam.linearPhase]), hasHost());
+      return Click.handled;
     }
 
     // 6. Middle Strip: Draggable LO XOVER / HI XOVER pills
@@ -1849,9 +1864,9 @@ nothrow @nogc:
     const int soloBand = pReadInt(_params[MaxParam.soloBand]);
 
     foreach (b; 0 .. 4) {
-      const float tx = STRIP_X + 6.0f + cast(float) b * 140.0f;
+      const float tx = STRIP_X + 6.0f + ((b < 3) ? (cast(float) b * 116.0f) : 348.0f);
       const float ty = STRIP_Y + 4.0f;
-      const float tw = 134.0f;
+      const float tw = (b < 3) ? 114.0f : 86.0f;
       const float th = 30.0f;
       const bool sel = (_activeBand == b);
       const RGBA acc = bandAccent(b);
@@ -1861,20 +1876,20 @@ nothrow @nogc:
                    sel ? RGBA(26, 98, 52, 255) : RGBA(50, 68, 56, 255), sel, acc);
 
       // Tiny glowing 3D LED jewel on left of active tab
-      drawCgLedOrb(c, tx + 11.0f, ty + 13.0f, 3.0f, acc, sel);
+      drawCgLedOrb(c, tx + 10.0f, ty + 13.0f, 2.8f, acc, sel);
 
       // Live mini horizontal GR bar along bottom of tab
       const float grFrac = clampF(-_dispGr[b] / 18.0f, 0.0f, 1.0f);
-      ui.fillBox(c, tx + 7.0f, ty + th - 5.5f, tw - 14.0f, 2.5f, RGBA(6, 16, 10, 225), _scale);
+      ui.fillBox(c, tx + 6.0f, ty + th - 5.5f, tw - 12.0f, 2.5f, RGBA(6, 16, 10, 225), _scale);
       if (grFrac > 0.01f) {
-        ui.fillBox(c, tx + 7.0f, ty + th - 5.5f, (tw - 14.0f) * grFrac, 2.5f, colGrAmber, _scale);
+        ui.fillBox(c, tx + 6.0f, ty + th - 5.5f, (tw - 12.0f) * grFrac, 2.5f, colGrAmber, _scale);
       }
 
-      const float txtX = (b < 3) ? (tx + 22.0f) : (tx + tw * 0.5f + 5.0f);
+      const float txtX = (b < 3) ? (tx + 19.0f) : (tx + tw * 0.5f + 5.0f);
       const float txtY = ty + 13.5f + (sel ? 0.6f : 0.0f);
-      ui.drawTxt(_font, cropped, dirty, _scale, tabNames[b], txtX + 0.8f, txtY + 0.8f, 11.0f,
+      ui.drawTxt(_font, cropped, dirty, _scale, tabNames[b], txtX + 0.8f, txtY + 0.8f, 10.2f,
                  RGBA(4, 10, 6, 220), (b < 3) ? HorizontalAlignment.left : HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, tabNames[b], txtX, txtY, 11.0f,
+      ui.drawTxt(_font, cropped, dirty, _scale, tabNames[b], txtX, txtY, 10.2f,
                  sel ? colPhosHot : colTextBright,
                  (b < 3) ? HorizontalAlignment.left : HorizontalAlignment.center);
 
@@ -1883,7 +1898,7 @@ nothrow @nogc:
         const bool isSolo = (soloBand == b);
 
         // 3D CG Mode mini pill (C / O / M)
-        const float mx = tx + tw - 43.0f;
+        const float mx = tx + tw - 41.0f;
         const RGBA mFill = (mode == BandMode.mute) ? RGBA(126, 36, 34, 255)
                          : ((mode == BandMode.off) ? RGBA(64, 72, 62, 255) : RGBA(24, 92, 48, 255));
         const RGBA mTxt  = (mode == BandMode.mute) ? RGBA(255, 198, 194, 255)
@@ -1891,16 +1906,37 @@ nothrow @nogc:
         const string mLbl = (mode == BandMode.mute) ? "M" : ((mode == BandMode.off) ? "O" : "C");
         drawCgButton(c, mx, ty + 4.5f, 18.0f, 17.5f, 4.0f, mFill, mode == BandMode.mute,
                      (mode == BandMode.mute) ? colClipRed : acc);
-        ui.drawTxt(_font, cropped, dirty, _scale, mLbl, mx + 9.0f, ty + 13.5f, 9.0f, mTxt, HorizontalAlignment.center);
+        ui.drawTxt(_font, cropped, dirty, _scale, mLbl, mx + 9.0f, ty + 13.5f, 8.8f, mTxt, HorizontalAlignment.center);
 
         // 3D CG Solo mini pill (S)
-        const float sx = tx + tw - 21.5f;
+        const float sx = tx + tw - 21.0f;
         drawCgButton(c, sx, ty + 4.5f, 18.0f, 17.5f, 4.0f,
                      isSolo ? RGBA(136, 108, 24, 255) : RGBA(44, 58, 49, 255), isSolo, colGrAmber);
-        ui.drawTxt(_font, cropped, dirty, _scale, "S", sx + 9.0f, ty + 13.5f, 9.0f,
+        ui.drawTxt(_font, cropped, dirty, _scale, "S", sx + 9.0f, ty + 13.5f, 8.8f,
                    isSolo ? RGBA(255, 244, 188, 255) : colTextMuted, HorizontalAlignment.center);
       }
     }
+
+    // Phase 3 Engine Mode Buttons: Exciter (TAPE/TUBE/WARM/RETRO), M/S, Linear-Phase
+    const int exM = clampI(pReadInt(_params[MaxParam.exciterMode]), 0, 3);
+    const bool msOn = pReadBool(_params[MaxParam.msMode]);
+    const bool linOn = pReadBool(_params[MaxParam.linearPhase]);
+    static immutable string[4] exShort = ["TAPE", "TUBE", "WARM", "RETR"];
+
+    drawCgButton(c, 458.0f, STRIP_Y + 5.0f, 42.0f, 28.0f, 5.0f,
+                 (exM > 0) ? RGBA(116, 72, 22, 255) : RGBA(44, 62, 50, 255), exM > 0, colGrAmber);
+    ui.drawTxt(_font, cropped, dirty, _scale, exShort[exM], 479.0f, STRIP_Y + 19.5f, 8.0f,
+               (exM > 0) ? RGBA(255, 236, 172, 255) : colLcdText, HorizontalAlignment.center);
+
+    drawCgButton(c, 502.0f, STRIP_Y + 5.0f, 33.0f, 28.0f, 5.0f,
+                 msOn ? RGBA(26, 98, 52, 255) : RGBA(44, 58, 49, 255), msOn, colPhosLow);
+    ui.drawTxt(_font, cropped, dirty, _scale, msOn ? "M/S" : "L/R", 518.5f, STRIP_Y + 19.5f, 8.0f,
+               msOn ? colPhosHot : colTextMuted, HorizontalAlignment.center);
+
+    drawCgButton(c, 537.0f, STRIP_Y + 5.0f, 34.0f, 28.0f, 5.0f,
+                 linOn ? RGBA(26, 98, 52, 255) : RGBA(44, 58, 49, 255), linOn, colPhosHigh);
+    ui.drawTxt(_font, cropped, dirty, _scale, linOn ? "LIN" : "MIN", 554.0f, STRIP_Y + 19.5f, 8.0f,
+               linOn ? colPhosHot : colTextMuted, HorizontalAlignment.center);
 
     // LO / HI Crossover LCD drag pills
     char[24] loBuf, hiBuf;
@@ -2265,7 +2301,7 @@ unittest {
 
     // 4. Switch to FIELD Sound Field vectorscope view + MASTER selected
     gui.testClick(cast(int)(915.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // FIELD
-    gui.testClick(cast(int)((STRIP_X + 6.0f + 3.0f * 140.0f + 40.0f) * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // MASTER
+    gui.testClick(cast(int)((STRIP_X + 6.0f + 348.0f + 40.0f) * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // MASTER
     pumpAudio(60, 7.0);
     gui.testDraw();
     dumpPpm("max_field.ppm");
@@ -2273,7 +2309,7 @@ unittest {
 
   // Verify full Dplug _windowListener knob drag on Master Drive (row 0, col 0)
   const float sc = gui.currentScale();
-  gui.testClick(cast(int)((STRIP_X + 6.0f + 3.0f * 140.0f + 40.0f) * sc), cast(int)((STRIP_Y + 19.0f) * sc)); // MASTER
+  gui.testClick(cast(int)((STRIP_X + 6.0f + 348.0f + 40.0f) * sc), cast(int)((STRIP_Y + 19.0f) * sc)); // MASTER
   float kx, ky;
   gui.knobCenter(0, 0, kx, ky);
   const int px = cast(int)(kx * sc + 0.5f);

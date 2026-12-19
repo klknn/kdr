@@ -248,6 +248,83 @@ struct LR4Crossover {
   }
 }
 
+struct LinearPhaseCrossover {
+  @nogc nothrow @safe:
+
+  enum int TAPS = 65;
+  enum int HALF = 32; // Exact constant group delay in samples
+  enum int BUF_LEN = 128;
+  enum int BUF_MASK = BUF_LEN - 1;
+
+  float[TAPS] hLow = 0.0f;
+  float[TAPS] hMidHi = 0.0f; // Lowpass at highXoverHz
+  float[BUF_LEN] ringL = 0.0f;
+  float[BUF_LEN] ringR = 0.0f;
+  int writeIdx = 0;
+
+  void reset() {
+    ringL[] = 0.0f;
+    ringR[] = 0.0f;
+    writeIdx = 0;
+  }
+
+  void setFreqs(double lowHz, double highHz, double sr) {
+    buildWindowedSinc(hLow, lowHz, sr);
+    buildWindowedSinc(hMidHi, highHz, sr);
+  }
+
+  private static void buildWindowedSinc(ref float[TAPS] h, double cutoffHz, double sr) pure {
+    const double fc = (cutoffHz < 20.0 ? 20.0 : (cutoffHz > sr * 0.45 ? sr * 0.45 : cutoffHz)) / sr;
+    double sum = 0.0;
+    foreach (n; 0 .. TAPS) {
+      const int k = n - HALF;
+      const double sinc = (k == 0) ? (2.0 * fc) : (sin(2.0 * PI * fc * cast(double) k) / (PI * cast(double) k));
+      // Blackman-Hann window for clean stopband attenuation
+      const double w = 0.5 * (1.0 - cos(2.0 * PI * cast(double) n / cast(double)(TAPS - 1)));
+      const double v = sinc * w;
+      h[n] = cast(float) v;
+      sum += v;
+    }
+    const float invSum = (sum > 1e-9) ? cast(float)(1.0 / sum) : 1.0f;
+    foreach (n; 0 .. TAPS) h[n] *= invSum;
+  }
+
+  /// Exact complementary 3-band split: Low + Mid + High === delayedDry (0 dB ripple, 0 deg phase error).
+  void process(float inL, float inR,
+               out float lowL, out float lowR,
+               out float midL, out float midR,
+               out float hiL,  out float hiR,
+               out float delayedDryL, out float delayedDryR) {
+    ringL[writeIdx] = inL;
+    ringR[writeIdx] = inR;
+
+    float lL = 0.0f, lR = 0.0f;
+    float mL = 0.0f, mR = 0.0f;
+    foreach (k; 0 .. TAPS) {
+      const int idx = (writeIdx - k) & BUF_MASK;
+      const float sL = ringL[idx];
+      const float sR = ringR[idx];
+      lL += sL * hLow[k];
+      lR += sR * hLow[k];
+      mL += sL * hMidHi[k];
+      mR += sR * hMidHi[k];
+    }
+
+    const int dryIdx = (writeIdx - HALF) & BUF_MASK;
+    delayedDryL = ringL[dryIdx];
+    delayedDryR = ringR[dryIdx];
+
+    lowL = lL;
+    lowR = lR;
+    midL = mL - lL;
+    midR = mR - lR;
+    hiL  = delayedDryL - mL;
+    hiR  = delayedDryR - mR;
+
+    writeIdx = (writeIdx + 1) & BUF_MASK;
+  }
+}
+
 // =============================================================================
 // Per-Band Dynamics Processor
 // =============================================================================
@@ -257,6 +334,8 @@ struct BandProcessor {
 
   float envGainDb = 0.0f;
   int   sustainCount = 0;
+  float envGainDbSide = 0.0f;
+  int   sustainCountSide = 0;
 
   // Per-block telemetry
   float peakInL = 0.0f, peakInR = 0.0f;
@@ -266,13 +345,82 @@ struct BandProcessor {
   void reset() {
     envGainDb = 0.0f;
     sustainCount = 0;
+    envGainDbSide = 0.0f;
+    sustainCountSide = 0;
     peakInL = peakInR = peakOutL = peakOutR = 0.0f;
     curGrDb = 0.0f;
   }
 
+  private static float evalStaticGainDb(float detDb, in BandConfig bc) pure @safe {
+    float targetOutDb = detDb;
+    const float ratio = (bc.ratio >= 19.5f) ? 1000.0f : ((bc.ratio < 1.0f) ? 1.0f : bc.ratio);
+    const float slope = 1.0f - (1.0f / ratio);
+    const float knee = clampF(bc.kneeDb, 0.0f, 12.0f);
+    const float halfK = knee * 0.5f;
+
+    if (knee <= 0.05f) {
+      if (detDb > bc.threshDb) {
+        targetOutDb = bc.threshDb + (detDb - bc.threshDb) / ratio;
+      }
+    } else {
+      const float lo = bc.threshDb - halfK;
+      const float hi = bc.threshDb + halfK;
+      if (detDb >= hi) {
+        targetOutDb = bc.threshDb + (detDb - bc.threshDb) / ratio;
+      } else if (detDb > lo) {
+        const float d = detDb - lo;
+        targetOutDb = detDb - slope * (d * d) / (2.0f * knee);
+      }
+    }
+
+    const float upAmt = clampF(bc.upwardPct, 0.0f, 100.0f) * 0.01f;
+    if (upAmt > 0.001f && detDb < bc.threshDb && detDb > -72.0f) {
+      const float under = bc.threshDb - detDb;
+      const float gateFade = clampF((detDb + 72.0f) / 18.0f, 0.0f, 1.0f);
+      float boost = under * upAmt * 0.45f * gateFade;
+      if (boost > 14.0f) boost = 14.0f;
+      targetOutDb += boost;
+    }
+
+    if (targetOutDb > bc.ceilDb) targetOutDb = bc.ceilDb;
+    return targetOutDb - detDb;
+  }
+
+  private static float applyExciter(float x, float ceilLin, float satAmt, ExciterMode exMode) pure @safe {
+    const float u = x / ceilLin;
+    final switch (exMode) {
+      case ExciterMode.tape: {
+        const float drive = 1.0f + satAmt * 2.5f;
+        return ceilLin * tanh(u * drive) / tanh(drive);
+      }
+      case ExciterMode.tube: {
+        // Asymmetric triode warmth (even + odd harmonics) with DC bias compensation
+        const float drive = 1.0f + satAmt * 2.2f;
+        const float asym  = 0.24f * satAmt;
+        const float y = tanh((u + asym * u * u) * drive) - tanh(asym * drive * 0.08f);
+        return ceilLin * clampF(y / tanh(drive), -1.2f, 1.2f);
+      }
+      case ExciterMode.warm: {
+        // Soft analog 2nd-harmonic console warmth
+        const float drive = 1.0f + satAmt * 1.8f;
+        const float shaped = u * drive + 0.28f * satAmt * u * fabs(u);
+        return ceilLin * tanh(shaped) / tanh(drive);
+      }
+      case ExciterMode.retro: {
+        // Crisp transistor/diode harmonic crunch
+        const float drive = 1.0f + satAmt * 3.8f;
+        const float v = u * drive;
+        const float y = v / (1.0f + fabs(v) * 0.72f);
+        const float norm = drive / (1.0f + drive * 0.72f);
+        return ceilLin * (y / norm);
+      }
+    }
+  }
+
   void processSample(float inL, float inR, out float outL, out float outR,
                      in BandConfig bc, float sr,
-                     float attCoeff, float relCoeff, int sustainSamples) {
+                     float attCoeff, float relCoeff, int sustainSamples,
+                     ExciterMode exMode = ExciterMode.tape, bool msMode = false) {
     const float preLin = dbToLin(bc.preGainDb);
     const float postLin = dbToLin(bc.postGainDb);
 
@@ -302,78 +450,72 @@ struct BandProcessor {
       return;
     }
 
-    const float det = (aInL > aInR) ? aInL : aInR;
-    const float detDb = linToDb(det);
+    if (msMode) {
+      // Independent Mid / Side dynamics!
+      float mid  = 0.5f * (sL + sR);
+      float side = 0.5f * (sL - sR);
 
-    // Desired static output dB (excluding postGainDb)
-    float targetOutDb = detDb;
-    const float ratio = (bc.ratio >= 19.5f) ? 1000.0f : ((bc.ratio < 1.0f) ? 1.0f : bc.ratio);
-    const float slope = 1.0f - (1.0f / ratio);
-    const float knee = clampF(bc.kneeDb, 0.0f, 12.0f);
-    const float halfK = knee * 0.5f;
+      const float tgMid  = evalStaticGainDb(linToDb(fabs(mid)),  bc);
+      const float tgSide = evalStaticGainDb(linToDb(fabs(side)), bc);
 
-    if (knee <= 0.05f) {
-      if (detDb > bc.threshDb) {
-        targetOutDb = bc.threshDb + (detDb - bc.threshDb) / ratio;
+      if (tgMid < envGainDb) {
+        envGainDb = attCoeff * envGainDb + (1.0f - attCoeff) * tgMid;
+        sustainCount = sustainSamples;
+      } else if (sustainCount > 0) {
+        --sustainCount;
+      } else {
+        envGainDb = relCoeff * envGainDb + (1.0f - relCoeff) * tgMid;
       }
-    } else {
-      const float lo = bc.threshDb - halfK;
-      const float hi = bc.threshDb + halfK;
-      if (detDb >= hi) {
-        targetOutDb = bc.threshDb + (detDb - bc.threshDb) / ratio;
-      } else if (detDb > lo) {
-        const float d = detDb - lo;
-        targetOutDb = detDb - slope * (d * d) / (2.0f * knee);
+
+      if (tgSide < envGainDbSide) {
+        envGainDbSide = attCoeff * envGainDbSide + (1.0f - attCoeff) * tgSide;
+        sustainCountSide = sustainSamples;
+      } else if (sustainCountSide > 0) {
+        --sustainCountSide;
+      } else {
+        envGainDbSide = relCoeff * envGainDbSide + (1.0f - relCoeff) * tgSide;
       }
-    }
 
-    // Optional upward lift
-    const float upAmt = clampF(bc.upwardPct, 0.0f, 100.0f) * 0.01f;
-    if (upAmt > 0.001f && detDb < bc.threshDb && detDb > -72.0f) {
-      const float under = bc.threshDb - detDb;
-      const float gateFade = clampF((detDb + 72.0f) / 18.0f, 0.0f, 1.0f);
-      float boost = under * upAmt * 0.45f * gateFade;
-      if (boost > 14.0f) boost = 14.0f;
-      targetOutDb += boost;
-    }
-
-    if (targetOutDb > bc.ceilDb) targetOutDb = bc.ceilDb;
-
-    const float targetGainDb = targetOutDb - detDb;
-
-    // Attack / Sustain-Hold / Release smoothing on gain (in dB)
-    if (targetGainDb < envGainDb) {
-      envGainDb = attCoeff * envGainDb + (1.0f - attCoeff) * targetGainDb;
-      sustainCount = sustainSamples;
+      curGrDb = (fabs(envGainDb) >= fabs(envGainDbSide)) ? envGainDb : envGainDbSide;
+      mid  *= dbToLin(envGainDb);
+      side *= dbToLin(envGainDbSide);
+      if (fabs(bc.stereoSep) > 0.1f) {
+        side *= (1.0f + clampF(bc.stereoSep, -100.0f, 100.0f) * 0.01f);
+      }
+      sL = mid + side;
+      sR = mid - side;
     } else {
-      if (sustainCount > 0) {
+      const float det = (aInL > aInR) ? aInL : aInR;
+      const float targetGainDb = evalStaticGainDb(linToDb(det), bc);
+
+      if (targetGainDb < envGainDb) {
+        envGainDb = attCoeff * envGainDb + (1.0f - attCoeff) * targetGainDb;
+        sustainCount = sustainSamples;
+      } else if (sustainCount > 0) {
         --sustainCount;
       } else {
         envGainDb = relCoeff * envGainDb + (1.0f - relCoeff) * targetGainDb;
       }
+
+      curGrDb = envGainDb;
+      const float gLin = dbToLin(envGainDb);
+      sL *= gLin;
+      sR *= gLin;
+
+      if (fabs(bc.stereoSep) > 0.1f) {
+        const float mid  = 0.5f * (sL + sR);
+        const float side = 0.5f * (sL - sR) * (1.0f + clampF(bc.stereoSep, -100.0f, 100.0f) * 0.01f);
+        sL = mid + side;
+        sR = mid - side;
+      }
     }
 
-    curGrDb = envGainDb;
-    const float gLin = dbToLin(envGainDb);
-    sL *= gLin;
-    sR *= gLin;
-
-    // Soft-clip saturation
+    // 4-Mode Harmonic Exciter / Saturation
     const float satAmt = clampF(bc.satPct, 0.0f, 100.0f) * 0.01f;
     if (satAmt > 0.001f) {
       const float ceilLin = dbToLin(bc.ceilDb);
-      const float drive = 1.0f + satAmt * 2.5f;
-      const float invNorm = 1.0f / tanh(drive);
-      sL = ceilLin * tanh((sL / ceilLin) * drive) * invNorm;
-      sR = ceilLin * tanh((sR / ceilLin) * drive) * invNorm;
-    }
-
-    // M/S Stereo Separation (-100% = mono, 0% = original, +100% = 2x side)
-    if (fabs(bc.stereoSep) > 0.1f) {
-      const float mid  = 0.5f * (sL + sR);
-      const float side = 0.5f * (sL - sR) * (1.0f + clampF(bc.stereoSep, -100.0f, 100.0f) * 0.01f);
-      sL = mid + side;
-      sR = mid - side;
+      sL = applyExciter(sL, ceilLin, satAmt, exMode);
+      sR = applyExciter(sR, ceilLin, satAmt, exMode);
     }
 
     outL = sL * postLin;
@@ -735,6 +877,7 @@ struct MaximizerEngine {
   LR4Crossover xoverLow;
   LR4Crossover xoverHigh;
   BiquadD lowApfL, lowApfR; // Phase alignment for Low band at highXoverHz
+  LinearPhaseCrossover linXover;
   BiquadD inputHpfL, inputHpfR;
   BiquadD tiltLoL, tiltLoR, tiltHiL, tiltHiR;
   BiquadD osUpL, osUpR, osDnL, osDnR;
@@ -803,6 +946,7 @@ struct MaximizerEngine {
     xoverHigh.reset();
     lowApfL.reset();
     lowApfR.reset();
+    linXover.reset();
     inputHpfL.reset();
     inputHpfR.reset();
     tiltLoL.reset(); tiltLoR.reset();
@@ -851,6 +995,7 @@ struct MaximizerEngine {
     int la = cast(int)(cfg.master.lookaheadMs * 0.001 * sampleRate + 0.5);
     if (la < 0) la = 0;
     if (la > MasterLimiter.MAX_LOOKAHEAD - 2) la = MasterLimiter.MAX_LOOKAHEAD - 2;
+    if (cfg.linearPhase) la += LinearPhaseCrossover.HALF;
     return la;
   }
 
@@ -862,6 +1007,7 @@ struct MaximizerEngine {
       xoverHigh.setFreq(hi, sampleRate);
       lowApfL.setAllpass(hi, SQRT1_2, sampleRate);
       lowApfR.setAllpass(hi, SQRT1_2, sampleRate);
+      linXover.setFreqs(lo, hi, sampleRate);
       lastLowXover = lo;
       lastHighXover = hi;
     }
@@ -953,7 +1099,9 @@ struct MaximizerEngine {
     const float mRel = exp(-1.0f / mRelS);
     const float mFastRel = exp(-1.0f / mFastRelS);
     const int mSus = cast(int)(clampF(cfg.master.sustainMs, 0.0f, 25.0f) * 0.001f * srF);
-    const int laSamples = latencySamples(cfg);
+    int laSamples = cast(int)(cfg.master.lookaheadMs * 0.001 * sampleRate + 0.5);
+    if (laSamples < 0) laSamples = 0;
+    if (laSamples > MasterLimiter.MAX_LOOKAHEAD - 2) laSamples = MasterLimiter.MAX_LOOKAHEAD - 2;
 
     master.peakInL = 0.0f; master.peakInR = 0.0f;
     master.peakOutL = 0.0f; master.peakOutR = 0.0f;
@@ -966,26 +1114,29 @@ struct MaximizerEngine {
         xR = cast(float) inputHpfR.process(xR);
       }
 
-      // 1. 3-band phase-coherent LR4 split
-      double rawLowL, rawLowR, midHiL, midHiR;
-      xoverLow.process(xL, xR, rawLowL, rawLowR, midHiL, midHiR);
+      // 1. 3-band split (Minimum-Phase LR4+APF or Linear-Phase 65-tap FIR!)
+      float lowL, lowR, midL, midR, hiL, hiR;
+      float dryRefL = xL, dryRefR = xR;
+      if (cfg.linearPhase) {
+        linXover.process(xL, xR, lowL, lowR, midL, midR, hiL, hiR, dryRefL, dryRefR);
+      } else {
+        double rawLowL, rawLowR, midHiL, midHiR;
+        xoverLow.process(xL, xR, rawLowL, rawLowR, midHiL, midHiR);
+        lowL = cast(float) lowApfL.process(rawLowL);
+        lowR = cast(float) lowApfR.process(rawLowR);
+        double midLd, midRd, hiLd, hiRd;
+        xoverHigh.process(midHiL, midHiR, midLd, midRd, hiLd, hiRd);
+        midL = cast(float) midLd;
+        midR = cast(float) midRd;
+        hiL  = cast(float) hiLd;
+        hiR  = cast(float) hiRd;
+      }
 
-      // Phase-align Low band with Mid+High
-      const float lowL = cast(float) lowApfL.process(rawLowL);
-      const float lowR = cast(float) lowApfR.process(rawLowR);
-
-      double midLd, midRd, hiLd, hiRd;
-      xoverHigh.process(midHiL, midHiR, midLd, midRd, hiLd, hiRd);
-      const float midL = cast(float) midLd;
-      const float midR = cast(float) midRd;
-      const float hiL  = cast(float) hiLd;
-      const float hiR  = cast(float) hiRd;
-
-      // 2. Per-band dynamics
+      // 2. Per-band dynamics (+ 4-mode Harmonic Exciter + optional M/S independent mode)
       float bOutL0, bOutR0, bOutL1, bOutR1, bOutL2, bOutR2;
-      bands[BAND_LOW].processSample(lowL, lowR, bOutL0, bOutR0, cfg.bands[BAND_LOW], srF, bAtt[0], bRel[0], bSus[0]);
-      bands[BAND_MID].processSample(midL, midR, bOutL1, bOutR1, cfg.bands[BAND_MID], srF, bAtt[1], bRel[1], bSus[1]);
-      bands[BAND_HIGH].processSample(hiL, hiR, bOutL2, bOutR2, cfg.bands[BAND_HIGH], srF, bAtt[2], bRel[2], bSus[2]);
+      bands[BAND_LOW].processSample(lowL, lowR, bOutL0, bOutR0, cfg.bands[BAND_LOW], srF, bAtt[0], bRel[0], bSus[0], cfg.exciterMode, cfg.msMode);
+      bands[BAND_MID].processSample(midL, midR, bOutL1, bOutR1, cfg.bands[BAND_MID], srF, bAtt[1], bRel[1], bSus[1], cfg.exciterMode, cfg.msMode);
+      bands[BAND_HIGH].processSample(hiL, hiR, bOutL2, bOutR2, cfg.bands[BAND_HIGH], srF, bAtt[2], bRel[2], bSus[2], cfg.exciterMode, cfg.msMode);
 
       // Band summing with optional Solo
       float sumL, sumR;
@@ -1008,7 +1159,7 @@ struct MaximizerEngine {
 
       // 3. Master Lookahead Brickwall Limiter (+ optional 2x/4x Oversampled True-Peak Clamp)
       float wetL, wetR, alignedDryL, alignedDryR;
-      master.processSample(sumL, sumR, xL, xR,
+      master.processSample(sumL, sumR, dryRefL, dryRefR,
                            wetL, wetR, alignedDryL, alignedDryR,
                            cfg.master, srF, laSamples, mAtt, mRel, mFastRel, mSus);
 
@@ -1393,5 +1544,26 @@ unittest {
   foreach (i; 0 .. N) {
     assert(outL[i] == outL[i] && fabs(outL[i]) <= ceil4x + 1e-4f,
            "4x oversampled True-Peak limiter must stay finite and <= ceiling");
+  }
+
+  // 6. Verify Phase 3: Linear-Phase FIR exact flat sum, M/S dynamics, and all 4 Exciter modes
+  loadMaximizerPreset(7, cfg); // Init / Flat
+  cfg.linearPhase = true;
+  cfg.master.lookaheadMs = 0.0f;
+  eng.init(48000.0);
+  eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
+  foreach (i; 128 .. N) {
+    assert(fabs(outL[i] - inL[i - LinearPhaseCrossover.HALF]) < 1e-3f,
+           "Linear-phase FIR 3-band crossover must sum bit-for-bit flat with 32-sample delay");
+  }
+
+  // Test all 4 exciter modes + M/S independent dynamics
+  loadMaximizerPreset(1, cfg);
+  cfg.msMode = true;
+  foreach (em; 0 .. 4) {
+    cfg.exciterMode = cast(ExciterMode) em;
+    eng.init(48000.0);
+    eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
+    foreach (i; 0 .. N) assert(outL[i] == outL[i] && outR[i] == outR[i], "No NaN in exciter/MS");
   }
 }

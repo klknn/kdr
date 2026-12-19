@@ -109,6 +109,21 @@ static immutable string[] oversampleModeNames = [
   "4x",
 ];
 
+/// Multiband harmonic exciter / saturation character.
+enum ExciterMode : int {
+  tape  = 0, // Symmetric odd-harmonic magnetic tape warmth
+  tube  = 1, // Asymmetric triode even+odd harmonic glow
+  warm  = 2, // Soft 2nd-harmonic analog console warmth
+  retro = 3, // Crisp diode/transistor harmonic crunch
+}
+
+static immutable string[] exciterModeNames = [
+  "TAPE",
+  "TUBE",
+  "WARM",
+  "RETRO",
+];
+
 /// Flat parameter indices (58 total).
 /// Per-band layout (13 params per band for Low=0, Mid=1, High=2):
 ///   base + 0:  preGainDb   (-12..+18 dB)
@@ -207,9 +222,14 @@ enum MaxParam : int {
   oversample   = 62, // 1x / 2x / 4x
   masterTiltDb = 63, // -6..+6 dB mastering tilt EQ
   gainMatch    = 64, // bool: auto-compensate master drive for equal-loudness A/B
+
+  // Phase 3 Multiband Exciter, M/S Dynamics & Linear-Phase Crossover (65..67)
+  exciterMode  = 65, // TAPE / TUBE / WARM / RETRO
+  msMode       = 66, // bool: independent Mid/Side band dynamics
+  linearPhase  = 67, // bool: symmetric 65-tap FIR linear-phase 3-band crossover
 }
 
-enum int TOTAL_MAX_PARAMS = 65;
+enum int TOTAL_MAX_PARAMS = 68;
 
 @nogc nothrow pure @safe
 int bandParamBase(int band) {
@@ -324,6 +344,14 @@ Parameter[] buildMaximizerParameters() nothrow @nogc {
     MaxParam.masterTiltDb, "Tilt EQ", "dB", -6.0f, 6.0f, 0.0f);
   params[MaxParam.gainMatch] = mallocNew!BoolParameter(
     MaxParam.gainMatch, "Gain Match", false).nonAutomatable();
+
+  // Phase 3 Multiband Exciter, M/S Dynamics & Linear-Phase Crossover
+  params[MaxParam.exciterMode] = mallocNew!EnumParameter(
+    MaxParam.exciterMode, "Exciter Mode", exciterModeNames, ExciterMode.tape);
+  params[MaxParam.msMode] = mallocNew!BoolParameter(
+    MaxParam.msMode, "M/S Dynamics", false);
+  params[MaxParam.linearPhase] = mallocNew!BoolParameter(
+    MaxParam.linearPhase, "Linear Phase", false);
 
   return params.releaseData();
 }

@@ -137,6 +137,9 @@ public:
     cachedCfg.oversample   = cast(OversampleMode) readInt(ps[MaxParam.oversample]);
     cachedCfg.masterTiltDb = readFloat(ps[MaxParam.masterTiltDb]);
     cachedCfg.gainMatch    = readBool(ps[MaxParam.gainMatch]);
+    cachedCfg.exciterMode  = cast(ExciterMode) readInt(ps[MaxParam.exciterMode]);
+    cachedCfg.msMode       = readBool(ps[MaxParam.msMode]);
+    cachedCfg.linearPhase  = readBool(ps[MaxParam.linearPhase]);
 
     foreach (b; 0 .. 3) {
       const int base = bandParamBase(b);
