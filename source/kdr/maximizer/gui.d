@@ -76,8 +76,13 @@ private enum float STRIP_H   = 38.0f;
 
 private enum float DECK_X    = 14.0f;
 private enum float DECK_Y    = 332.0f;
-private enum float DECK_W    = 932.0f;
+private enum float DECK_W    = 582.0f;
 private enum float DECK_H    = 194.0f;
+
+private enum float LUFS_X    = 604.0f;
+private enum float LUFS_Y    = 332.0f;
+private enum float LUFS_W    = 342.0f;
+private enum float LUFS_H    = 194.0f;
 
 // Retro Green Early-2000s / Late-90s 3D CG Mastering Rack Palette
 private enum RGBA colChassisBg     = RGBA( 34,  44,  38, 255); // Gunmetal olive-steel base
@@ -321,12 +326,12 @@ nothrow @nogc:
   }
 
   private void knobCenter(int row, int col, out float cx, out float cy) const pure @safe {
-    const float colW = DECK_W / 6.0f;
-    cx = DECK_X + colW * (cast(float) col + 0.5f);
-    cy = DECK_Y + ((row == 0) ? 52.0f : 148.0f);
+    const float colW = (DECK_W - 12.0f) / 6.0f;
+    cx = DECK_X + 6.0f + colW * (cast(float) col + 0.5f);
+    cy = DECK_Y + ((row == 0) ? 51.0f : 148.0f);
   }
 
-  private enum float KNOB_R = 23.0f;
+  private enum float KNOB_R = 18.0f;
 
   // ===========================================================================
   // Interaction
@@ -376,8 +381,8 @@ nothrow @nogc:
       }
     }
 
-    // 4b. LUFS view RESET button
-    if (_viewMode == MaxViewMode.lufs && inRect(lx, ly, MON_X + 188.0f, MON_Y + 24.0f, 52.0f, 20.0f)) {
+    // 4b. Always-visible bottom-right LUFS panel RESET button
+    if (inRect(lx, ly, LUFS_X + 150.0f, LUFS_Y + 12.0f, 44.0f, 18.0f)) {
       if (_client !is null) _client.engine.lufs.resetIntegrated();
       return Click.handled;
     }
@@ -418,17 +423,17 @@ nothrow @nogc:
       return _drag.begin(_params, hasHost(), MaxParam.highXoverHz, ly, isDoubleClick);
     }
 
-    // 7. Middle Strip: 4-mode HUD View Selector (MON / 3D / BAND / LUFS)
-    foreach (vm; 0 .. 4) {
-      const float vx = 748.0f + cast(float) vm * 48.0f;
-      if (inRect(lx, ly, vx, STRIP_Y + 5.0f, 46.0f, 28.0f)) {
+    // 7. Middle Strip: 3-mode HUD View Selector (MON / 3D / BAND) — LUFS is always visible below-right!
+    foreach (vm; 0 .. 3) {
+      const float vx = 748.0f + cast(float) vm * 65.0f;
+      if (inRect(lx, ly, vx, STRIP_Y + 5.0f, 62.0f, 28.0f)) {
         _viewMode = cast(MaxViewMode) vm;
         pWriteInt(_params[MaxParam.viewMode], vm, hasHost());
         return Click.handled;
       }
     }
 
-    // 8. Bottom Deck: Rotary Knobs (2 rows x 6 cols)
+    // 8. Bottom Deck: Compact Dense Rotary Knobs (2 rows x 6 cols)
     foreach (row; 0 .. 2) {
       foreach (col; 0 .. 6) {
         KnobSlot s;
@@ -436,12 +441,12 @@ nothrow @nogc:
         float cx, cy;
         knobCenter(row, col, cx, cy);
         if (s.paramIdx >= 0) {
-          if (hitDial(lx, ly, cx, cy, KNOB_R + 10.0f)) {
+          if (hitDial(lx, ly, cx, cy, KNOB_R + 9.0f)) {
             return _drag.begin(_params, hasHost(), s.paramIdx, ly, isDoubleClick);
           }
         } else if (_activeBand == BAND_MASTER && row == 1 && col == 5) {
           // Character mode cycle button in slot (1, 5)
-          if (inRect(lx, ly, cx - 56.0f, cy - 22.0f, 112.0f, 44.0f)) {
+          if (inRect(lx, ly, cx - 42.0f, cy - 20.0f, 84.0f, 40.0f)) {
             const int cur = pReadInt(_params[MaxParam.masterChar]);
             pWriteInt(_params[MaxParam.masterChar], (cur + 1) % 3, hasHost());
             return Click.handled;
@@ -756,10 +761,10 @@ nothrow @nogc:
     drawThickLine(c, p0x, p0y, p1x, p1y, 1.0f, colPhosHot);
 
     // 6. 3D Sculpted Metallic Nameplate above knob + recessed green LCD capsule below
-    const float plW = 86.0f;
-    const float plH = 14.5f;
+    const float plW = 78.0f;
+    const float plH = 13.5f;
     const float plX = cx - plW * 0.5f;
-    const float plY = cy - r - 23.5f;
+    const float plY = cy - r - 22.5f;
     // Recessed dark mounting border + cast shadow
     ui.pathRoundedRect(c, plX + 1.0f, plY + 1.4f, plW, plH, 3.0f);
     c.fillStyle = RGBA(3, 7, 5, 190);
@@ -781,20 +786,20 @@ nothrow @nogc:
     // Specular top bevel + dark bottom edge + tiny chrome rivets on left/right
     ui.drawHLine(c, plX + 2.0f, plX + plW - 2.0f, plY + 0.6f, RGBA(186, 224, 198, 165), _scale);
     ui.drawHLine(c, plX + 2.0f, plX + plW - 2.0f, plY + plH - 0.8f, RGBA(6, 12, 8, 230), _scale);
-    ui.fillCircle(c, plX + 4.5f, plY + plH * 0.5f, 1.3f, RGBA(186, 220, 196, 210), _scale);
-    ui.fillCircle(c, plX + plW - 4.5f, plY + plH * 0.5f, 1.3f, RGBA(186, 220, 196, 210), _scale);
+    ui.fillCircle(c, plX + 4.0f, plY + plH * 0.5f, 1.1f, RGBA(186, 220, 196, 210), _scale);
+    ui.fillCircle(c, plX + plW - 4.0f, plY + plH * 0.5f, 1.1f, RGBA(186, 220, 196, 210), _scale);
 
     ui.drawTxtFit(_font, cropped, dirty, _scale, label, cx + 0.7f, plY + plH * 0.5f + 1.0f,
-                  plW - 14.0f, 9.2f, RGBA(4, 10, 6, 235), HorizontalAlignment.center);
+                  plW - 12.0f, 8.6f, RGBA(4, 10, 6, 235), HorizontalAlignment.center);
     ui.drawTxtFit(_font, cropped, dirty, _scale, label, cx, plY + plH * 0.5f + 0.3f,
-                  plW - 14.0f, 9.2f, colPhosHot, HorizontalAlignment.center);
+                  plW - 12.0f, 8.6f, colPhosHot, HorizontalAlignment.center);
 
-    const float pillW = 68.0f;
-    const float pillH = 15.5f;
-    const float pillY = cy + r + 4.5f;
+    const float pillW = 64.0f;
+    const float pillH = 14.5f;
+    const float pillY = cy + r + 5.0f;
     drawBevelBox(c, cx - pillW * 0.5f, pillY, pillW, pillH, colLcdBg, 3.0f, true);
     ui.drawTxtFit(_font, cropped, dirty, _scale, valueText, cx, pillY + pillH * 0.5f + 0.5f,
-                  pillW - 6.0f, 10.0f, colLcdText, HorizontalAlignment.center);
+                  pillW - 6.0f, 9.2f, colLcdText, HorizontalAlignment.center);
   }
 
   void drawRawOverlay(ImageRef!RGBA rawMap, box2i[] dirtyRects, ref Canvas c) {
@@ -1796,15 +1801,15 @@ nothrow @nogc:
     ui.drawTxt(_font, cropped, dirty, _scale, fmtHz(pReadFloat(_params[MaxParam.highXoverHz]), hiBuf),
                712.0f, STRIP_Y + 19.0f, 9.5f, colLcdText, HorizontalAlignment.center);
 
-    // 4-mode HUD View Selector (MON / 3D / BAND / LUFS) — 3D glossy CG buttons!
-    static immutable string[4] viewLbls = ["MON", "3D", "BAND", "LUFS"];
-    foreach (vm; 0 .. 4) {
-      const float vx = 748.0f + cast(float) vm * 48.0f;
+    // 3-mode HUD View Selector (MON / 3D / BAND) — LUFS is always visible on the bottom-right!
+    static immutable string[3] viewLbls = ["MON", "3D", "BAND"];
+    foreach (vm; 0 .. 3) {
+      const float vx = 748.0f + cast(float) vm * 65.0f;
       const bool on = (cast(int) _viewMode == vm);
-      drawCgButton(c, vx, STRIP_Y + 5.0f, 46.0f, 28.0f, 5.0f,
+      drawCgButton(c, vx, STRIP_Y + 5.0f, 62.0f, 28.0f, 5.0f,
                    on ? RGBA(26, 98, 52, 255) : RGBA(48, 64, 54, 255), on, colPhosMaster);
       ui.drawTxt(_font, cropped, dirty, _scale, viewLbls[vm],
-                 vx + 23.0f, STRIP_Y + 19.5f + (on ? 0.6f : 0.0f), 8.8f,
+                 vx + 31.0f, STRIP_Y + 19.5f + (on ? 0.6f : 0.0f), 9.0f,
                  on ? colPhosHot : colTextBright, HorizontalAlignment.center);
     }
   }
@@ -1851,20 +1856,157 @@ nothrow @nogc:
             vTxt = fmtPct(val, vBuf);
           }
 
-          drawCgKnob(c, cropped, dirty, cx, cy, KNOB_R - 2.0f, norm, s.bipolar, accent, s.label, vTxt);
+          drawCgKnob(c, cropped, dirty, cx, cy, KNOB_R, norm, s.bipolar, accent, s.label, vTxt);
         } else if (_activeBand == BAND_MASTER && row == 1 && col == 5) {
-          // Chunky 3D glossy CG Character Mode button in slot (1, 5)
+          // Compact 3D glossy CG Character Mode button in slot (1, 5)
           const int ch = pReadInt(_params[MaxParam.masterChar]);
-          drawCgButton(c, cx - 56.0f, cy - 22.0f, 112.0f, 44.0f, 8.0f,
+          drawCgButton(c, cx - 42.0f, cy - 20.0f, 84.0f, 40.0f, 7.0f,
                        RGBA(32, 92, 54, 255), false, colPhosMaster);
-          ui.drawTxt(_font, cropped, dirty, _scale, "CHARACTER", cx, cy - 10.0f, 8.5f, colTextBright, HorizontalAlignment.center);
+          ui.drawTxt(_font, cropped, dirty, _scale, "CHAR", cx, cy - 9.0f, 8.0f, colTextBright, HorizontalAlignment.center);
           ui.drawTxt(_font, cropped, dirty, _scale, limiterCharNames[clampI(ch, 0, 2)],
-                     cx + 0.8f, cy + 8.8f, 13.0f, RGBA(4, 10, 6, 220), HorizontalAlignment.center);
+                     cx + 0.8f, cy + 7.8f, 11.5f, RGBA(4, 10, 6, 220), HorizontalAlignment.center);
           ui.drawTxt(_font, cropped, dirty, _scale, limiterCharNames[clampI(ch, 0, 2)],
-                     cx, cy + 8.0f, 13.0f, colPhosHot, HorizontalAlignment.center);
+                     cx, cy + 7.0f, 11.5f, colPhosHot, HorizontalAlignment.center);
         }
       }
     }
+
+    // Right: Always-visible dedicated ITU-R BS.1770 LUFS Loudness Monitor!
+    drawAlwaysLufsPanel(c, cropped, dirty);
+  }
+
+  /// Dedicated always-visible bottom-right LUFS Loudness Monitor (Integrated / S / M / LRA / TP / History).
+  private void drawAlwaysLufsPanel(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
+    // Chunky 3D molded metallic CRT housing matching upper stage
+    drawBevelBox(c, LUFS_X, LUFS_Y, LUFS_W, LUFS_H, colCrtBg, 6.0f, true);
+
+    // Subtle CRT scanlines
+    for (float y = LUFS_Y + 3.0f; y < LUFS_Y + LUFS_H - 3.0f; y += 3.0f) {
+      ui.drawHLine(c, LUFS_X + 3.0f, LUFS_X + LUFS_W - 3.0f, y, RGBA(22, 68, 36, 28), _scale);
+    }
+
+    float lufsI = -70.0f, lufsS = -70.0f, lufsM = -70.0f, lufsMax = -70.0f, lra = 0.0f, tpDb = -96.0f;
+    if (_client !is null) {
+      lufsI   = atomicLoad(_client.engine.lufs.lufsI);
+      lufsS   = atomicLoad(_client.engine.lufs.lufsS);
+      lufsM   = atomicLoad(_client.engine.lufs.lufsM);
+      lufsMax = atomicLoad(_client.engine.lufs.lufsMax);
+      lra     = atomicLoad(_client.engine.lufs.lraLu);
+      tpDb    = atomicLoad(_client.engine.lufs.truePeakDb);
+    }
+
+    // ---- Top-Left: Giant Integrated LUFS + S / M / TP / LRA / MAX M ----
+    const float lx = LUFS_X + 8.0f;
+    const float ly = LUFS_Y + 8.0f;
+    const float leftW = 192.0f;
+    const float topH  = 114.0f;
+    drawBevelBox(c, lx, ly, leftW, topH, RGBA(7, 18, 11, 245), 4.0f, true);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "INTEGRATED LUFS", lx + 8.0f, ly + 12.0f, 8.2f, colTextMuted, HorizontalAlignment.left);
+
+    // 3D CG RESET button
+    drawCgButton(c, LUFS_X + 150.0f, LUFS_Y + 12.0f, 44.0f, 18.0f, 4.0f, RGBA(48, 66, 54, 255), false, colPhosMaster);
+    ui.drawTxt(_font, cropped, dirty, _scale, "RST", LUFS_X + 172.0f, LUFS_Y + 21.5f, 8.2f, colPhosHot, HorizontalAlignment.center);
+
+    char[24] bI, bS, bM, bMax, bLra, bTp;
+    const int nI = (lufsI <= -69.5f) ? snprintf(bI.ptr, bI.length, "--.-")
+                                     : snprintf(bI.ptr, bI.length, "%.1f", cast(double) lufsI);
+    const RGBA iCol = (lufsI > -9.0f) ? colClipRed
+                    : ((lufsI > -14.0f) ? colGrAmber : colPhosHot);
+    ui.drawTxt(_font, cropped, dirty, _scale, (nI > 0) ? bI[0 .. nI] : "--.-",
+               lx + 10.0f, ly + 42.0f, 25.0f, iCol, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, "LUFS", lx + 96.0f, ly + 47.0f, 9.2f, colTextMuted, HorizontalAlignment.left);
+
+    ui.drawHLine(c, lx + 6.0f, lx + leftW - 6.0f, ly + 62.0f, colCrtGridMajor, _scale);
+
+    const int nS   = (lufsS   <= -69.5f) ? snprintf(bS.ptr,   bS.length,   "--.-") : snprintf(bS.ptr,   bS.length,   "%.1f", cast(double) lufsS);
+    const int nM   = (lufsM   <= -69.5f) ? snprintf(bM.ptr,   bM.length,   "--.-") : snprintf(bM.ptr,   bM.length,   "%.1f", cast(double) lufsM);
+    const int nTp  = (tpDb    <= -90.0f) ? snprintf(bTp.ptr,  bTp.length,  "--.-") : snprintf(bTp.ptr,  bTp.length,  "%.1f", cast(double) tpDb);
+    const int nLra = snprintf(bLra.ptr, bLra.length, "%.1f LU", cast(double) lra);
+    const int nMax = (lufsMax <= -69.5f) ? snprintf(bMax.ptr, bMax.length, "--.-") : snprintf(bMax.ptr, bMax.length, "%.1f", cast(double) lufsMax);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "SHORT", lx + 8.0f,   ly + 73.0f, 7.5f, colTextDim, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, (nS > 0) ? bS[0 .. nS] : "--.-", lx + 8.0f, ly + 85.0f, 10.5f, colLcdText, HorizontalAlignment.left);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "MOM",   lx + 68.0f,  ly + 73.0f, 7.5f, colTextDim, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, (nM > 0) ? bM[0 .. nM] : "--.-", lx + 68.0f, ly + 85.0f, 10.5f, colPhosHigh, HorizontalAlignment.left);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "TP dB", lx + 128.0f, ly + 73.0f, 7.5f, colTextDim, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, (nTp > 0) ? bTp[0 .. nTp] : "--.-", lx + 128.0f, ly + 85.0f, 10.5f,
+               (tpDb > -0.3f) ? colClipRed : colLcdText, HorizontalAlignment.left);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "LRA:", lx + 8.0f, ly + 104.0f, 8.0f, colTextDim, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, (nLra > 0) ? bLra[0 .. nLra] : "0.0 LU", lx + 34.0f, ly + 104.0f, 8.8f, colGrAmber, HorizontalAlignment.left);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "MAX:", lx + 102.0f, ly + 104.0f, 8.0f, colTextDim, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, (nMax > 0) ? bMax[0 .. nMax] : "--.-", lx + 132.0f, ly + 104.0f, 8.8f, colLcdText, HorizontalAlignment.left);
+
+    // ---- Top-Right: 3 Segmented LED Bars (I / S / M) ----
+    const float rx = lx + leftW + 8.0f;
+    const float rw = LUFS_W - leftW - 24.0f;
+    drawBevelBox(c, rx, ly, rw, topH, RGBA(7, 18, 11, 245), 4.0f, true);
+
+    const float bTop = ly + 10.0f;
+    const float bH   = topH - 24.0f;
+    const float normI = clampF((lufsI + 48.0f) / 48.0f, 0.0f, 1.0f);
+    const float normS = clampF((lufsS + 48.0f) / 48.0f, 0.0f, 1.0f);
+    const float normM = clampF((lufsM + 48.0f) / 48.0f, 0.0f, 1.0f);
+
+    drawSegmentedBar(c, rx + 10.0f, bTop, 20.0f, bH, normI, 0.0f, false, false);
+    drawSegmentedBar(c, rx + 36.0f, bTop, 20.0f, bH, normS, 0.0f, false, false);
+    drawSegmentedBar(c, rx + 62.0f, bTop, 20.0f, bH, normM, 0.0f, false, false);
+
+    // -14 LUFS target marker
+    const float yTarget = bTop + (1.0f - ((-14.0f + 48.0f) / 48.0f)) * bH;
+    ui.drawHLine(c, rx + 6.0f, rx + 86.0f, yTarget, RGBA(255, 202, 62, 195), _scale);
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "I", rx + 20.0f, bTop + bH + 7.5f, 8.5f, iCol, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "S", rx + 46.0f, bTop + bH + 7.5f, 8.5f, colLcdText, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "M", rx + 72.0f, bTop + bH + 7.5f, 8.5f, colPhosHigh, HorizontalAlignment.center);
+
+    static immutable string[4] lScale = ["0", "-14", "-28", "-48"];
+    foreach (i; 0 .. 4) {
+      const float sy = bTop + (cast(float) i / 3.0f) * bH;
+      ui.drawTxt(_font, cropped, dirty, _scale, lScale[i], rx + 90.0f, sy + 2.0f, 7.8f,
+                 (i == 1) ? colGrAmber : colTextDim, HorizontalAlignment.left);
+    }
+
+    // ---- Bottom Full-Width Strip: Scrolling Loudness History Graph ----
+    const float hx = lx;
+    const float hy = ly + topH + 6.0f;
+    const float hw = LUFS_W - 16.0f;
+    const float hh = LUFS_H - topH - 22.0f;
+    drawBevelBox(c, hx, hy, hw, hh, RGBA(5, 14, 9, 255), 3.0f, true);
+
+    const float y14 = hy + (1.0f - ((-14.0f + 48.0f) / 48.0f)) * hh;
+    ui.fillBox(c, hx + 1.0f, hy + 1.0f, hw - 2.0f, y14 - hy, RGBA(180, 26, 24, 72), _scale);
+    ui.drawHLine(c, hx + 1.0f, hx + hw - 1.0f, y14, RGBA(255, 86, 72, 185), _scale);
+    ui.drawHLine(c, hx + 1.0f, hx + hw - 1.0f, hy + hh * 0.5f, colCrtGrid, _scale);
+
+    if (_client !is null) {
+      enum int H = MaximizerEngine.lufs.HIST_SLOTS;
+      const int hwIdx = atomicLoad(_client.engine.lufs.histWriteIdx);
+      const float dx = (hw - 4.0f) / cast(float)(H - 1);
+      float prevMx = hx + 2.0f, prevMy = hy + hh;
+      float prevSx = hx + 2.0f, prevSy = hy + hh;
+      foreach (i; 0 .. H) {
+        const int idx = (hwIdx + 1 + i) & (H - 1);
+        const float mV = clampF((_client.engine.lufs.histM[idx] + 48.0f) / 48.0f, 0.0f, 1.0f);
+        const float sV = clampF((_client.engine.lufs.histS[idx] + 48.0f) / 48.0f, 0.0f, 1.0f);
+        const float x  = hx + 2.0f + cast(float) i * dx;
+        const float ym = hy + (1.0f - mV) * hh;
+        const float ys = hy + (1.0f - sV) * hh;
+        if (i > 0) {
+          drawThickLine(c, prevMx, prevMy, x, ym, 1.2f, RGBA(140, 255, 168, 175));
+          drawThickLine(c, prevSx, prevSy, x, ys, 1.9f, colGrAmber);
+        }
+        prevMx = x; prevMy = ym;
+        prevSx = x; prevSy = ys;
+      }
+    }
+
+    ui.drawTxt(_font, cropped, dirty, _scale, "LOUDNESS HISTORY (-14 LUFS)",
+               hx + 6.0f, hy + hh - 7.5f, 7.5f, colTextMuted, HorizontalAlignment.left);
   }
 
   // ===========================================================================
@@ -1990,29 +2132,22 @@ unittest {
       }
     }
 
-    // 1. Master Monitor view (Loud & Punchy)
+    // 1. Master Monitor view (with always-visible LUFS panel on bottom-right!)
     dumpPpm("max_master_monitor.ppm");
 
     // 2. Switch to 3D Waterfall Spectrogram Terrain view
     const float sc0 = gui.currentScale();
-    gui.testClick(cast(int)(821.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // 3D
+    gui.testClick(cast(int)(844.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // 3D
     pumpAudio(80, 3.0);
     gui.testDraw();
     dumpPpm("max_spec3d.ppm");
 
     // 3. Switch to BANDS spectrum view + LOW band selected
-    gui.testClick(cast(int)(869.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // BAND
+    gui.testClick(cast(int)(909.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // BAND
     gui.testClick(cast(int)(50.0f * sc0),  cast(int)((STRIP_Y + 19.0f) * sc0)); // LOW
-    pumpAudio(60, 5.0);
+    pumpAudio(80, 5.0);
     gui.testDraw();
     dumpPpm("max_low_bands.ppm");
-
-    // 4. Switch to LUFS Loudness Monitor view + MASTER selected
-    gui.testClick(cast(int)(917.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // LUFS
-    gui.testClick(cast(int)((STRIP_X + 6.0f + 3.0f * 140.0f + 40.0f) * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // MASTER
-    pumpAudio(160, 7.0);
-    gui.testDraw();
-    dumpPpm("max_lufs.ppm");
   }
 
   // Verify full Dplug _windowListener knob drag on Master Drive (row 0, col 0)
