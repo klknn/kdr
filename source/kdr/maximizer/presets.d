@@ -50,6 +50,11 @@ struct MaximizerConfig {
   bool  bypass      = false;
   int   soloBand    = -1;
 
+  bool       monoCheck   = false;
+  bool       deltaListen = false;
+  HpfMode    hpfMode     = HpfMode.off;
+  DitherMode ditherMode  = DitherMode.off;
+
   BandConfig[3] bands;
   MasterConfig  master;
 }

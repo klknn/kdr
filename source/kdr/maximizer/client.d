@@ -130,6 +130,10 @@ public:
     cachedCfg.mixPct      = readFloat(ps[MaxParam.mixPct]);
     cachedCfg.bypass      = readBool(ps[MaxParam.bypass]);
     cachedCfg.soloBand    = readInt(ps[MaxParam.soloBand]);
+    cachedCfg.monoCheck   = readBool(ps[MaxParam.monoCheck]);
+    cachedCfg.deltaListen = readBool(ps[MaxParam.deltaListen]);
+    cachedCfg.hpfMode     = cast(HpfMode) readInt(ps[MaxParam.hpfMode]);
+    cachedCfg.ditherMode  = cast(DitherMode) readInt(ps[MaxParam.ditherMode]);
 
     foreach (b; 0 .. 3) {
       const int base = bandParamBase(b);

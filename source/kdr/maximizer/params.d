@@ -67,7 +67,33 @@ static immutable string[] maxViewModeNames = [
   "MON",
   "3D",
   "BANDS",
-  "LUFS",
+  "FIELD",
+];
+
+/// Mastering input HPF / DC-blocker mode.
+enum HpfMode : int {
+  off  = 0,
+  hz20 = 1,
+  hz30 = 2,
+}
+
+static immutable string[] hpfModeNames = [
+  "HPF OFF",
+  "HPF 20",
+  "HPF 30",
+];
+
+/// Final-stage TPDF dithering + 1st-order noise shaping.
+enum DitherMode : int {
+  off   = 0,
+  bit24 = 1,
+  bit16 = 2,
+}
+
+static immutable string[] ditherModeNames = [
+  "DITH OFF",
+  "24-BIT",
+  "16-BIT",
 ];
 
 /// Flat parameter indices (58 total).
@@ -155,11 +181,17 @@ enum MaxParam : int {
 
   // UI & Preset state (55..57)
   activeBand  = 55, // 0=LOW, 1=MID, 2=HIGH, 3=MASTER
-  viewMode    = 56, // 0=MONITOR, 1=BANDS
+  viewMode    = 56, // 0=MON, 1=3D, 2=BANDS, 3=FIELD
   presetIndex = 57, // 0..NUM_MAX_PRESETS-1
+
+  // Phase 1 Mastering Utilities (58..61)
+  monoCheck   = 58, // bool: sum final output to mono
+  deltaListen = 59, // bool: monitor wet - alignedDry difference
+  hpfMode     = 60, // OFF / 20Hz / 30Hz
+  ditherMode  = 61, // OFF / 24-bit / 16-bit
 }
 
-enum int TOTAL_MAX_PARAMS = 58;
+enum int TOTAL_MAX_PARAMS = 62;
 
 @nogc nothrow pure @safe
 int bandParamBase(int band) {
@@ -256,6 +288,16 @@ Parameter[] buildMaximizerParameters() nothrow @nogc {
     MaxParam.viewMode, "View Mode", maxViewModeNames, MaxViewMode.monitor).nonAutomatable();
   params[MaxParam.presetIndex] = mallocNew!IntegerParameter(
     MaxParam.presetIndex, "Preset", "", 0, NUM_MAX_PRESETS - 1, 0).nonAutomatable();
+
+  // Phase 1 Mastering Utilities
+  params[MaxParam.monoCheck] = mallocNew!BoolParameter(
+    MaxParam.monoCheck, "Mono Check", false).nonAutomatable();
+  params[MaxParam.deltaListen] = mallocNew!BoolParameter(
+    MaxParam.deltaListen, "Delta Listen", false).nonAutomatable();
+  params[MaxParam.hpfMode] = mallocNew!EnumParameter(
+    MaxParam.hpfMode, "Input HPF", hpfModeNames, HpfMode.off);
+  params[MaxParam.ditherMode] = mallocNew!EnumParameter(
+    MaxParam.ditherMode, "Dither", ditherModeNames, DitherMode.off);
 
   return params.releaseData();
 }

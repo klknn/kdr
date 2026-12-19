@@ -697,12 +697,23 @@ struct MaximizerEngine {
 
   double sampleRate = 48000.0;
 
-  // Crossover filters
+  // Crossover & Input HPF filters
   LR4Crossover xoverLow;
   LR4Crossover xoverHigh;
   BiquadD lowApfL, lowApfR; // Phase alignment for Low band at highXoverHz
+  BiquadD inputHpfL, inputHpfR;
   float lastLowXover = -1.0f;
   float lastHighXover = -1.0f;
+  HpfMode lastHpfMode = HpfMode.off;
+
+  // TPDF Dither + 1st-order noise-shaping state
+  uint ditherRng = 0x13579BDFu;
+  float ditherErrL = 0.0f;
+  float ditherErrR = 0.0f;
+
+  // Stereo Phase Correlation Meter (-1..+1)
+  float corrLR = 0.0f, corrL2 = 1e-9f, corrR2 = 1e-9f;
+  shared(float) meterCorr = 1.0f;
 
   // Dynamics & Loudness
   BandProcessor[3] bands;
@@ -743,10 +754,18 @@ struct MaximizerEngine {
     sampleRate = (sr > 8000.0) ? sr : 48000.0;
     lastLowXover = -1.0f;
     lastHighXover = -1.0f;
+    lastHpfMode = HpfMode.off;
     xoverLow.reset();
     xoverHigh.reset();
     lowApfL.reset();
     lowApfR.reset();
+    inputHpfL.reset();
+    inputHpfR.reset();
+    ditherRng = 0x13579BDFu;
+    ditherErrL = 0.0f;
+    ditherErrR = 0.0f;
+    corrLR = 0.0f; corrL2 = 1e-9f; corrR2 = 1e-9f;
+    atomicStore(meterCorr, 1.0f);
     foreach (ref b; bands) b.reset();
     master.reset();
     lufs.init(sampleRate);
@@ -815,6 +834,19 @@ struct MaximizerEngine {
 
     updateCrossovers(cfg.lowXoverHz, cfg.highXoverHz);
 
+    if (cfg.hpfMode != lastHpfMode) {
+      lastHpfMode = cfg.hpfMode;
+      inputHpfL.reset();
+      inputHpfR.reset();
+      if (cfg.hpfMode == HpfMode.hz20) {
+        inputHpfL.setHighpass(20.0, SQRT1_2, sampleRate);
+        inputHpfR.setHighpass(20.0, SQRT1_2, sampleRate);
+      } else if (cfg.hpfMode == HpfMode.hz30) {
+        inputHpfL.setHighpass(30.0, SQRT1_2, sampleRate);
+        inputHpfR.setHighpass(30.0, SQRT1_2, sampleRate);
+      }
+    }
+
     const float srF = cast(float) sampleRate;
     const float mix = clampF(cfg.mixPct, 0.0f, 100.0f) * 0.01f;
 
@@ -845,8 +877,12 @@ struct MaximizerEngine {
     master.peakOutL = 0.0f; master.peakOutR = 0.0f;
 
     foreach (i; 0 .. frames) {
-      const float xL = inL[i];
-      const float xR = inR[i];
+      float xL = inL[i];
+      float xR = inR[i];
+      if (cfg.hpfMode != HpfMode.off) {
+        xL = cast(float) inputHpfL.process(xL);
+        xR = cast(float) inputHpfR.process(xR);
+      }
 
       // 1. 3-band phase-coherent LR4 split
       double rawLowL, rawLowR, midHiL, midHiR;
@@ -888,11 +924,42 @@ struct MaximizerEngine {
                            wetL, wetR, alignedDryL, alignedDryR,
                            cfg.master, srF, laSamples, mAtt, mRel, mFastRel, mSus);
 
-      // 4. Dry/Wet Mix
-      const float yL = alignedDryL * (1.0f - mix) + wetL * mix;
-      const float yR = alignedDryR * (1.0f - mix) + wetR * mix;
-      outL[i] = yL;
-      outR[i] = yR;
+      // 4. Dry/Wet Mix + optional TPDF Dither/Noise-Shaping + Audition utilities (DELTA / MONO)
+      float yL = alignedDryL * (1.0f - mix) + wetL * mix;
+      float yR = alignedDryR * (1.0f - mix) + wetR * mix;
+
+      // Update Stereo Phase Correlation & LUFS on actual mastered signal (before audition MONO/DELTA)
+      corrLR = 0.997f * corrLR + 0.003f * (yL * yR);
+      corrL2 = 0.997f * corrL2 + 0.003f * (yL * yL);
+      corrR2 = 0.997f * corrR2 + 0.003f * (yR * yR);
+
+      if (cfg.ditherMode != DitherMode.off) {
+        const float qScale = (cfg.ditherMode == DitherMode.bit16) ? 32768.0f : 8388608.0f;
+        const float invQ = 1.0f / qScale;
+        // 1st-order high-pass noise shaping (0.5 error feedback) + TPDF dither
+        const float tL = nextTpdf();
+        const float tR = nextTpdf();
+        const float shapedL = yL * qScale - 0.5f * ditherErrL;
+        const float shapedR = yR * qScale - 0.5f * ditherErrR;
+        const float qL = roundFast(shapedL + tL);
+        const float qR = roundFast(shapedR + tR);
+        ditherErrL = qL - shapedL;
+        ditherErrR = qR - shapedR;
+        yL = clampF(qL * invQ, -1.0f, 1.0f);
+        yR = clampF(qR * invQ, -1.0f, 1.0f);
+      }
+
+      if (cfg.deltaListen) {
+        outL[i] = yL - alignedDryL;
+        outR[i] = yR - alignedDryR;
+      } else if (cfg.monoCheck) {
+        const float m = 0.5f * (yL + yR);
+        outL[i] = m;
+        outR[i] = m;
+      } else {
+        outL[i] = yL;
+        outR[i] = yR;
+      }
 
       // 5. Update RMS, LUFS & scrolling history telemetry
       rmsSqAccum = 0.9993f * rmsSqAccum + 0.0007f * (0.5f * (yL * yL + yR * yR));
@@ -961,6 +1028,24 @@ struct MaximizerEngine {
     atomicStore(meterOutR[BAND_MASTER], linToDb(master.peakOutR));
     atomicStore(meterGrDb[BAND_MASTER], master.curGrDb);
     atomicStore(meterMasterRmsDb, linToDb(sqrt(rmsSqAccum)));
+    const float denom = sqrt(corrL2 * corrR2);
+    const float corr = (denom > 1e-7f) ? clampF(corrLR / denom, -1.0f, 1.0f) : 1.0f;
+    atomicStore(meterCorr, corr);
+  }
+
+  /// Fast @nogc xorshift32 TPDF noise in [-1.0 .. +1.0] (1 LSB peak-to-peak).
+  private float nextTpdf() {
+    uint x = ditherRng;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    const float u1 = cast(float)(x & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    const float u2 = cast(float)(x & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+    ditherRng = x;
+    return u1 - u2;
+  }
+
+  private static float roundFast(float v) pure @safe {
+    return (v >= 0.0f) ? cast(float) cast(long)(v + 0.5f) : -cast(float) cast(long)(-v + 0.5f);
   }
 
   /// Lightweight @nogc 256-point radix-2 FFT mapped to 64 log-spaced spectrum bins.
@@ -1136,4 +1221,47 @@ unittest {
     }
     assert(pk > 0.01f && pk <= 1.05f, "Preset output must be audible and bounded");
   }
+}
+
+unittest {
+  // 4. Verify Phase 1 utilities: HPF, MONO, DELTA, Correlation, and 16-bit TPDF Dither
+  MaximizerEngine eng;
+  eng.init(48000.0);
+  MaximizerConfig cfg;
+  loadMaximizerPreset(7, cfg); // Init / Flat
+  cfg.master.lookaheadMs = 0.0f;
+
+  enum int N = 2048;
+  float[N] inL, inR, outL, outR;
+
+  // 4a. Correlation = -1.0 on phase-inverted stereo, +1.0 on mono
+  foreach (i; 0 .. N) {
+    const float s = 0.3f * sin(2.0f * cast(float) PI * 440.0f * i / 48000.0f);
+    inL[i] = s;
+    inR[i] = -s;
+  }
+  eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
+  assert(atomicLoad(eng.meterCorr) < -0.9f, "Phase-inverted stereo must correlate near -1");
+
+  // 4b. MONO check forces L == R
+  cfg.monoCheck = true;
+  eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
+  foreach (i; 0 .. N) assert(fabs(outL[i] - outR[i]) < 1e-6f, "MONO check must sum L == R");
+  cfg.monoCheck = false;
+
+  // 4c. DELTA listen outputs non-zero difference when limiting, and 16-bit Dither stays bounded
+  loadMaximizerPreset(2, cfg); // Club Brickwall
+  cfg.deltaListen = true;
+  cfg.ditherMode = DitherMode.bit16;
+  foreach (i; 0 .. N) {
+    const float s = 0.8f * sin(2.0f * cast(float) PI * 440.0f * i / 48000.0f);
+    inL[i] = s; inR[i] = s;
+  }
+  eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
+  float deltaPk = 0.0f;
+  foreach (i; N / 2 .. N) {
+    assert(outL[i] == outL[i], "No NaN with dither + delta");
+    if (fabs(outL[i]) > deltaPk) deltaPk = fabs(outL[i]);
+  }
+  assert(deltaPk > 0.05f, "DELTA listen must isolate gain reduction difference");
 }

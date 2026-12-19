@@ -342,26 +342,46 @@ nothrow @nogc:
     _hoverY = ly;
 
     // 1. Header: Preset prev/next
-    if (inRect(lx, ly, 290.0f, 10.0f, 24.0f, 24.0f)) {
+    if (inRect(lx, ly, 288.0f, 10.0f, 22.0f, 24.0f)) {
       if (_client !is null) _client.applyFactoryPreset(_client.currentPresetIdx - 1);
       return Click.handled;
     }
-    if (inRect(lx, ly, 526.0f, 10.0f, 24.0f, 24.0f)) {
+    if (inRect(lx, ly, 470.0f, 10.0f, 22.0f, 24.0f)) {
       if (_client !is null) _client.applyFactoryPreset(_client.currentPresetIdx + 1);
       return Click.handled;
     }
 
     // 2. Header: Character selector (CLEAN / PUNCH / TUBE)
     foreach (i; 0 .. 3) {
-      const float bx = 568.0f + cast(float) i * 54.0f;
-      if (inRect(lx, ly, bx, 10.0f, 52.0f, 24.0f)) {
+      const float bx = 498.0f + cast(float) i * 46.0f;
+      if (inRect(lx, ly, bx, 10.0f, 44.0f, 24.0f)) {
         pWriteInt(_params[MaxParam.masterChar], i, hasHost());
         return Click.handled;
       }
     }
 
+    // 2b. Header: Mastering Utilities (MONO / DLTA / HPF / DITH)
+    if (inRect(lx, ly, 642.0f, 10.0f, 42.0f, 24.0f)) {
+      pWriteBool(_params[MaxParam.monoCheck], !pReadBool(_params[MaxParam.monoCheck]), hasHost());
+      return Click.handled;
+    }
+    if (inRect(lx, ly, 686.0f, 10.0f, 42.0f, 24.0f)) {
+      pWriteBool(_params[MaxParam.deltaListen], !pReadBool(_params[MaxParam.deltaListen]), hasHost());
+      return Click.handled;
+    }
+    if (inRect(lx, ly, 732.0f, 10.0f, 48.0f, 24.0f)) {
+      const int cur = pReadInt(_params[MaxParam.hpfMode]);
+      pWriteInt(_params[MaxParam.hpfMode], (cur + 1) % 3, hasHost());
+      return Click.handled;
+    }
+    if (inRect(lx, ly, 782.0f, 10.0f, 48.0f, 24.0f)) {
+      const int cur = pReadInt(_params[MaxParam.ditherMode]);
+      pWriteInt(_params[MaxParam.ditherMode], (cur + 1) % 3, hasHost());
+      return Click.handled;
+    }
+
     // 3. Header: Bypass power button
-    if (inRect(lx, ly, 862.0f, 10.0f, 82.0f, 24.0f)) {
+    if (inRect(lx, ly, 882.0f, 10.0f, 64.0f, 24.0f)) {
       const bool cur = pReadBool(_params[MaxParam.bypass]);
       pWriteBool(_params[MaxParam.bypass], !cur, hasHost());
       return Click.handled;
@@ -984,44 +1004,72 @@ nothrow @nogc:
     }
 
     // Center: 3D CG prev/next buttons flanking recessed green LCD Preset Window
-    drawCgButton(c, 290.0f, 9.0f, 24.0f, 26.0f, 4.0f, RGBA(52, 70, 58, 255), false, colPhosMaster);
-    ui.drawTxt(_font, cropped, dirty, _scale, "<", 302.0f, 22.0f, 12.0f, colPhosHot, HorizontalAlignment.center);
+    drawCgButton(c, 288.0f, 9.0f, 22.0f, 26.0f, 4.0f, RGBA(52, 70, 58, 255), false, colPhosMaster);
+    ui.drawTxt(_font, cropped, dirty, _scale, "<", 299.0f, 22.0f, 11.5f, colPhosHot, HorizontalAlignment.center);
 
-    drawBevelBox(c, 316.0f, 9.0f, 208.0f, 26.0f, colLcdBg, 3.0f, true);
+    drawBevelBox(c, 312.0f, 9.0f, 156.0f, 26.0f, colLcdBg, 3.0f, true);
     const int pIdx = (_client !is null) ? clampI(_client.currentPresetIdx, 0, NUM_MAX_PRESETS - 1) : 0;
     ui.drawTxtFit(_font, cropped, dirty, _scale, maximizerPresetNames[pIdx],
-                  420.0f, 22.0f, 196.0f, 11.5f, colLcdText, HorizontalAlignment.center);
+                  390.0f, 22.0f, 148.0f, 10.8f, colLcdText, HorizontalAlignment.center);
 
-    drawCgButton(c, 526.0f, 9.0f, 24.0f, 26.0f, 4.0f, RGBA(52, 70, 58, 255), false, colPhosMaster);
-    ui.drawTxt(_font, cropped, dirty, _scale, ">", 538.0f, 22.0f, 12.0f, colPhosHot, HorizontalAlignment.center);
+    drawCgButton(c, 470.0f, 9.0f, 22.0f, 26.0f, 4.0f, RGBA(52, 70, 58, 255), false, colPhosMaster);
+    ui.drawTxt(_font, cropped, dirty, _scale, ">", 481.0f, 22.0f, 11.5f, colPhosHot, HorizontalAlignment.center);
 
     // Character selector (CLEAN / PUNCH / TUBE) — Beast Wars 3D glossy gel buttons!
     const int ch = pReadInt(_params[MaxParam.masterChar]);
     foreach (i; 0 .. 3) {
-      const float bx = 568.0f + cast(float) i * 54.0f;
+      const float bx = 498.0f + cast(float) i * 46.0f;
       const bool on = (ch == i);
-      drawCgButton(c, bx, 10.0f, 52.0f, 24.0f, 5.0f,
+      drawCgButton(c, bx, 10.0f, 44.0f, 24.0f, 5.0f,
                    on ? RGBA(26, 98, 52, 255) : RGBA(48, 64, 54, 255), on, colPhosMaster);
       ui.drawTxt(_font, cropped, dirty, _scale, limiterCharNames[i],
-                 bx + 26.0f, 22.5f + (on ? 0.8f : 0.0f), 9.5f,
+                 bx + 22.0f, 22.5f + (on ? 0.6f : 0.0f), 8.6f,
                  on ? colPhosHot : colTextBright, HorizontalAlignment.center);
     }
 
-    // Lookahead recessed LCD badge
-    drawBevelBox(c, 742.0f, 10.0f, 110.0f, 24.0f, colLcdBg, 3.0f, true);
+    // Phase 1 Mastering Utilities: MONO / DLTA / HPF / DITH
+    const bool monoOn  = pReadBool(_params[MaxParam.monoCheck]);
+    const bool deltaOn = pReadBool(_params[MaxParam.deltaListen]);
+    const int  hpfM    = clampI(pReadInt(_params[MaxParam.hpfMode]), 0, 2);
+    const int  dithM   = clampI(pReadInt(_params[MaxParam.ditherMode]), 0, 2);
+
+    drawCgButton(c, 642.0f, 10.0f, 42.0f, 24.0f, 5.0f,
+                 monoOn ? RGBA(126, 96, 22, 255) : RGBA(44, 58, 49, 255), monoOn, colGrAmber);
+    ui.drawTxt(_font, cropped, dirty, _scale, "MONO", 663.0f, 22.5f + (monoOn ? 0.6f : 0.0f), 8.2f,
+               monoOn ? RGBA(255, 244, 188, 255) : colTextMuted, HorizontalAlignment.center);
+
+    drawCgButton(c, 686.0f, 10.0f, 42.0f, 24.0f, 5.0f,
+                 deltaOn ? RGBA(126, 46, 22, 255) : RGBA(44, 58, 49, 255), deltaOn, colClipRed);
+    ui.drawTxt(_font, cropped, dirty, _scale, "DLTA", 707.0f, 22.5f + (deltaOn ? 0.6f : 0.0f), 8.2f,
+               deltaOn ? RGBA(255, 206, 188, 255) : colTextMuted, HorizontalAlignment.center);
+
+    static immutable string[3] hpfShort = ["HPF", "20Hz", "30Hz"];
+    drawCgButton(c, 732.0f, 10.0f, 48.0f, 24.0f, 5.0f,
+                 (hpfM > 0) ? RGBA(26, 98, 52, 255) : RGBA(44, 58, 49, 255), hpfM > 0, colPhosLow);
+    ui.drawTxt(_font, cropped, dirty, _scale, hpfShort[hpfM], 756.0f, 22.5f + ((hpfM > 0) ? 0.6f : 0.0f), 8.2f,
+               (hpfM > 0) ? colPhosHot : colTextMuted, HorizontalAlignment.center);
+
+    static immutable string[3] dithShort = ["DITH", "24b", "16b"];
+    drawCgButton(c, 782.0f, 10.0f, 48.0f, 24.0f, 5.0f,
+                 (dithM > 0) ? RGBA(26, 98, 52, 255) : RGBA(44, 58, 49, 255), dithM > 0, colPhosHigh);
+    ui.drawTxt(_font, cropped, dirty, _scale, dithShort[dithM], 806.0f, 22.5f + ((dithM > 0) ? 0.6f : 0.0f), 8.2f,
+               (dithM > 0) ? colPhosHot : colTextMuted, HorizontalAlignment.center);
+
+    // Compact Lookahead LCD readout
+    drawBevelBox(c, 834.0f, 10.0f, 44.0f, 24.0f, colLcdBg, 3.0f, true);
     char[24] laBuf;
     const float laMs = pReadFloat(_params[MaxParam.masterLookahead]);
-    const int laLen = snprintf(laBuf.ptr, laBuf.length, "LA %.1fms", cast(double) laMs);
-    ui.drawTxt(_font, cropped, dirty, _scale, (laLen > 0) ? laBuf[0 .. laLen] : "LA 0ms",
-               797.0f, 22.0f, 10.0f, colLcdText, HorizontalAlignment.center);
+    const int laLen = snprintf(laBuf.ptr, laBuf.length, "%.1fms", cast(double) laMs);
+    ui.drawTxtFit(_font, cropped, dirty, _scale, (laLen > 0) ? laBuf[0 .. laLen] : "0ms",
+                  856.0f, 22.0f, 40.0f, 8.8f, colLcdText, HorizontalAlignment.center);
 
     // Chunky 3D CG Power / Bypass button
-    drawCgButton(c, 862.0f, 10.0f, 82.0f, 24.0f, 6.0f,
+    drawCgButton(c, 882.0f, 10.0f, 64.0f, 24.0f, 6.0f,
                  bypassed ? RGBA(112, 36, 34, 255) : RGBA(28, 92, 48, 255),
                  bypassed, bypassed ? colClipRed : colPhosMaster);
-    drawPowerIcon(c, 876.0f, 22.0f + (bypassed ? 0.6f : 0.0f), 5.0f, bypassed ? colClipRed : colPhosHot);
-    ui.drawTxt(_font, cropped, dirty, _scale, bypassed ? "BYPASS" : "ACTIVE",
-               912.0f, 22.5f + (bypassed ? 0.6f : 0.0f), 9.5f,
+    drawPowerIcon(c, 894.0f, 22.0f + (bypassed ? 0.6f : 0.0f), 4.6f, bypassed ? colClipRed : colPhosHot);
+    ui.drawTxt(_font, cropped, dirty, _scale, bypassed ? "BYP" : "ON",
+               922.0f, 22.5f + (bypassed ? 0.6f : 0.0f), 9.0f,
                bypassed ? RGBA(255, 190, 186, 255) : colPhosHot, HorizontalAlignment.center);
   }
 
@@ -1724,7 +1772,7 @@ nothrow @nogc:
   private void drawMasteringMeters(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     const float bx = MTR_X + 8.0f;
     const float by = MTR_Y + 20.0f;
-    const float bh = 148.0f;
+    const float bh = 136.0f;
 
     ui.drawTxt(_font, cropped, dirty, _scale, "IN",  bx + 15.0f,  MTR_Y + 8.0f, 9.0f, colTextMuted, HorizontalAlignment.center);
     ui.drawTxt(_font, cropped, dirty, _scale, "GR",  bx + 62.0f,  MTR_Y + 8.0f, 9.0f, colGrAmber,   HorizontalAlignment.center);
@@ -1752,9 +1800,26 @@ nothrow @nogc:
       ui.drawTxt(_font, cropped, dirty, _scale, scaleLbls[i], bx + 132.0f, ty + 2.0f, 8.5f, colTextDim, HorizontalAlignment.left);
     }
 
-    // Bottom green LCD numeric readouts (GR / OUT / RMS)
-    const float lcdY = by + bh + 10.0f;
-    drawBevelBox(c, MTR_X + 6.0f, lcdY, MTR_W - 12.0f, 36.0f, colLcdBg, 3.0f, true);
+    // Stereo Phase Correlation Bar (-1 .. 0 .. +1)
+    const float corrY = by + bh + 4.0f;
+    const float corrX = MTR_X + 20.0f;
+    const float corrW = MTR_W - 40.0f;
+    const float corrVal = (_client !is null) ? atomicLoad(_client.engine.meterCorr) : 1.0f;
+    ui.drawTxt(_font, cropped, dirty, _scale, "-1", MTR_X + 12.0f, corrY + 4.5f, 7.2f, colClipRed, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale, "+1", MTR_X + MTR_W - 12.0f, corrY + 4.5f, 7.2f, colPhosMaster, HorizontalAlignment.center);
+    ui.fillBox(c, corrX, corrY + 1.0f, corrW, 7.0f, RGBA(10, 24, 15, 240), _scale);
+    const float midCx = corrX + corrW * 0.5f;
+    const float barSpan = fabs(corrVal) * (corrW * 0.5f);
+    if (corrVal >= 0.0f) {
+      ui.fillBox(c, midCx, corrY + 2.0f, barSpan, 5.0f, colPhosMaster, _scale);
+    } else {
+      ui.fillBox(c, midCx - barSpan, corrY + 2.0f, barSpan, 5.0f, colClipRed, _scale);
+    }
+    ui.drawVLine(c, midCx, corrY, corrY + 9.0f, colTextMuted, _scale);
+
+    // Bottom green LCD numeric readouts (GR / OUT / LUFS)
+    const float lcdY = corrY + 13.0f;
+    drawBevelBox(c, MTR_X + 6.0f, lcdY, MTR_W - 12.0f, 34.0f, colLcdBg, 3.0f, true);
 
     char[24] bGr, bOut, bLufs;
     const float outPk = (_dispOutL[_activeBand] > _dispOutR[_activeBand]) ? _dispOutL[_activeBand] : _dispOutR[_activeBand];
