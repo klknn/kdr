@@ -34,7 +34,9 @@
             "name": "unittest",
             "targetType": "library",
             "sourcePaths": ["source", "tests"],
-            "importPaths": ["source", "tests"]
+            "importPaths": ["source", "tests"],
+            "lflags-windows-ldc": ["/STACK:8388608"],
+            "lflags-windows-dmd": ["/STACK:8388608"]
         }
     ]
 }

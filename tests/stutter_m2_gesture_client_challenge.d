@@ -17,7 +17,7 @@ module tests.stutter_m2_gesture_client_challenge;
 
 import core.memory : GC;
 import core.math : fabs;
-import std.math : isNaN, isInfinity, isFinite, abs, sin, PI;
+import std.math : isNaN, isInfinity, isFinite, abs, sin, cos, PI;
 import std.stdio : writeln, writefln;
 
 import dplug.client : LegalIO, MidiMessage, Parameter, TimeInfo,
