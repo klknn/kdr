@@ -1012,18 +1012,18 @@ nothrow @nogc:
 
       // 2. Outer dark bezel + subtle luminous rim
       ui.pathRoundedRect(c, lx, ly, lw, lh, rad);
-      c.fillStyle = bypassed ? RGBA(52, 22, 22, 245) : RGBA(64, 214, 118, 205);
+      c.fillStyle = bypassed ? RGBA(52, 22, 22, 245) : RGBA(48, 168, 92, 185);
       c.fill();
       ui.pathRoundedRect(c, lx + 1.1f, ly + 1.1f, lw - 2.2f, lh - 2.2f, rad - 1.1f);
-      c.fillStyle = RGBA(10, 26, 16, 250);
+      c.fillStyle = RGBA(9, 22, 14, 250);
       c.fill();
 
-      // 3. Luminous emerald glass gel body (brightness unified with PUNCH / MASTER / 3D buttons)
+      // 3. Emerald glass gel body (balanced slightly darker for crisp text contrast)
       const float ix = lx + 1.8f, iy = ly + 1.8f, iw = lw - 3.6f, ih = lh - 3.6f;
       const float irad = ih * 0.5f;
-      const RGBA botCol = bypassed ? RGBA(76, 26, 24, 255)  : RGBA(32, 138, 72, 255);
-      const RGBA midCol = bypassed ? RGBA(104, 36, 32, 255) : RGBA(44, 170, 90, 255);
-      const RGBA topCol = bypassed ? RGBA(132, 50, 44, 255) : RGBA(72, 206, 118, 255);
+      const RGBA botCol = bypassed ? RGBA(66, 22, 20, 255)  : RGBA(16, 80, 42, 255);
+      const RGBA midCol = bypassed ? RGBA(92, 32, 28, 255)  : RGBA(28, 116, 62, 255);
+      const RGBA topCol = bypassed ? RGBA(116, 44, 38, 255) : RGBA(50, 158, 90, 255);
 
       ui.pathRoundedRect(c, ix, iy, iw, ih, irad);
       c.fillStyle = botCol;
@@ -1039,19 +1039,19 @@ nothrow @nogc:
 
       // Glossy top specular reflection capsule
       ui.pathRoundedRect(c, ix + 10.0f, iy + 1.6f, iw - 20.0f, ih * 0.34f, ih * 0.17f);
-      c.fillStyle = RGBA(230, 255, 238, 76);
+      c.fillStyle = RGBA(224, 255, 234, 58);
       c.fill();
 
-      // Luminous bottom internal bounce (matches pressed CG button glow)
+      // Subtle bottom internal bounce
       ui.pathRoundedRect(c, ix + 14.0f, iy + ih - 4.4f, iw - 28.0f, 3.0f, 1.5f);
-      c.fillStyle = bypassed ? RGBA(255, 112, 102, 72) : RGBA(126, 255, 172, 92);
+      c.fillStyle = bypassed ? RGBA(240, 100, 92, 56) : RGBA(110, 240, 156, 62);
       c.fill();
 
       // 4. Dark recessed circular hex-core bay on left end of pill
       const float hx = lx + 20.0f;
       const float hy = ly + lh * 0.5f;
       ui.fillCircle(c, hx, hy, 15.5f, RGBA(6, 16, 10, 252), _scale);
-      ui.strokeCircle(c, hx, hy, 15.2f, bypassed ? RGBA(214, 96, 88, 175) : RGBA(132, 242, 166, 185), 1.1f, _scale);
+      ui.strokeCircle(c, hx, hy, 15.2f, bypassed ? RGBA(204, 88, 82, 165) : RGBA(104, 208, 138, 165), 1.1f, _scale);
       drawHexCoreIcon(c, hx, hy, 10.6f, accent);
 
       // 5. Crisp high-contrast title + subtitle with dark shadow
