@@ -1010,6 +1010,14 @@ nothrow @nogc:
     const float gh = CURVE_H - 34.0f;
     const RGBA accent = bandAccent(_activeBand);
 
+    // Distinct curve colors so all 4 bands (LOW / MID / HIGH / MASTER) read clearly at once
+    static immutable RGBA[4] curveCols = [
+      colPhosLow,                   // LOW:    emerald-teal
+      colPhosMid,                   // MID:    pure phosphor green
+      colPhosHigh,                  // HIGH:   bright lime-chartreuse
+      RGBA(232, 255, 168, 255),     // MASTER: luminous mint-gold
+    ];
+
     // 4x4 phosphor grid (-48..0 dB in 12 dB steps)
     foreach (i; 0 .. 5) {
       const float t = cast(float) i / 4.0f;
@@ -1029,63 +1037,105 @@ nothrow @nogc:
                        gx + t1 * gw, gy + (1.0f - t1) * gh, 1.0f, RGBA(72, 134, 90, 110));
     }
 
-    // Threshold & Ceiling guide lines
-    float threshDb = -6.0f, ceilDb = -0.3f;
-    BandConfig bc;
-    MasterConfig mc;
-    if (_client !is null) {
-      if (_activeBand < 3) {
-        bc = _client.cachedCfg.bands[_activeBand];
-        threshDb = bc.threshDb;
-        ceilDb = bc.ceilDb;
-      } else {
-        mc = _client.cachedCfg.master;
-        threshDb = mc.threshDb;
-        ceilDb = mc.ceilDb;
-      }
+    // Helper to evaluate a band's transfer output dB
+    float evalBandDb(int b, float inDb) {
+      if (_client is null) return inDb;
+      if (b < 3) return evalBandTransferDb(inDb, _client.cachedCfg.bands[b]);
+      return evalMasterTransferDb(inDb, _client.cachedCfg.master);
     }
 
+    // Threshold & Ceiling guide lines for the active band
+    float threshDb = -6.0f, ceilDb = -0.3f;
+    if (_client !is null) {
+      if (_activeBand < 3) {
+        threshDb = _client.cachedCfg.bands[_activeBand].threshDb;
+        ceilDb   = _client.cachedCfg.bands[_activeBand].ceilDb;
+      } else {
+        threshDb = _client.cachedCfg.master.threshDb;
+        ceilDb   = _client.cachedCfg.master.ceilDb;
+      }
+    }
     const float thNorm = clampF((threshDb + 48.0f) / 48.0f, 0.0f, 1.0f);
     const float clNorm = clampF((ceilDb + 48.0f) / 48.0f, 0.0f, 1.0f);
     ui.drawVLine(c, gx + thNorm * gw, gy, gy + gh, RGBA(accent.r, accent.g, accent.b, 95), _scale);
-    ui.drawHLine(c, gx, gx + gw, gy + (1.0f - clNorm) * gh, RGBA(255, 196, 64, 130), _scale);
+    ui.drawHLine(c, gx, gx + gw, gy + (1.0f - clNorm) * gh, RGBA(255, 196, 64, 135), _scale);
 
-    // Draw piecewise transfer curve (glow + crisp phosphor core)
+    // 1. Draw all INACTIVE bands first as crisp color-coded multiband ghost curves + live dots!
     enum int STEPS = 48;
+    foreach (b; 0 .. NUM_BANDS) {
+      if (b == _activeBand) continue;
+      const RGBA col = curveCols[b];
+      const RGBA ghostCol = RGBA(col.r, col.g, col.b, 115);
+      float prevX = 0.0f, prevY = 0.0f;
+      foreach (i; 0 .. STEPS + 1) {
+        const float t = cast(float) i / cast(float) STEPS;
+        const float inDb = -48.0f + t * 48.0f;
+        const float outDb = evalBandDb(b, inDb);
+        const float py = gy + (1.0f - clampF((outDb + 48.0f) / 48.0f, 0.0f, 1.0f)) * gh;
+        const float px = gx + t * gw;
+        if (i > 0) {
+          drawThickLine(c, prevX, prevY, px, py, 1.25f, ghostCol);
+        }
+        prevX = px;
+        prevY = py;
+      }
+
+      // Secondary live operating dot on inactive band curve
+      const float bIn = (_dispInL[b] > _dispInR[b]) ? _dispInL[b] : _dispInR[b];
+      if (bIn > -48.0f) {
+        const float inT  = clampF((bIn + 48.0f) / 48.0f, 0.0f, 1.0f);
+        const float outT = clampF((evalBandDb(b, bIn) + 48.0f) / 48.0f, 0.0f, 1.0f);
+        const float dx = gx + inT * gw;
+        const float dy = gy + (1.0f - outT) * gh;
+        ui.fillCircle(c, dx, dy, 3.6f, RGBA(col.r, col.g, col.b, 55), _scale);
+        ui.fillCircle(c, dx, dy, 1.8f, RGBA(col.r, col.g, col.b, 210), _scale);
+      }
+    }
+
+    // 2. Draw ACTIVE band curve on top with full phosphor glow + crisp bright core!
+    const RGBA actCol = curveCols[_activeBand];
     float prevX = 0.0f, prevY = 0.0f;
     foreach (i; 0 .. STEPS + 1) {
       const float t = cast(float) i / cast(float) STEPS;
       const float inDb = -48.0f + t * 48.0f;
-      const float outDb = (_activeBand < 3)
-        ? evalBandTransferDb(inDb, bc)
-        : evalMasterTransferDb(inDb, mc);
+      const float outDb = evalBandDb(_activeBand, inDb);
       const float py = gy + (1.0f - clampF((outDb + 48.0f) / 48.0f, 0.0f, 1.0f)) * gh;
       const float px = gx + t * gw;
       if (i > 0) {
-        drawThickLine(c, prevX, prevY, px, py, 4.2f, RGBA(accent.r, accent.g, accent.b, 55));
-        drawThickLine(c, prevX, prevY, px, py, 1.8f, accent);
+        drawThickLine(c, prevX, prevY, px, py, 4.6f, RGBA(actCol.r, actCol.g, actCol.b, 62));
+        drawThickLine(c, prevX, prevY, px, py, 2.0f, actCol);
+        drawThickLine(c, prevX, prevY, px, py, 0.8f, colPhosHot);
       }
       prevX = px;
       prevY = py;
     }
 
-    // Live bouncing phosphor dot
+    // Active band live bouncing phosphor dot + faint crosshair
     const float curIn = (_dispInL[_activeBand] > _dispInR[_activeBand]) ? _dispInL[_activeBand] : _dispInR[_activeBand];
     if (curIn > -48.0f) {
-      const float inT = clampF((curIn + 48.0f) / 48.0f, 0.0f, 1.0f);
-      const float outDb = (_activeBand < 3)
-        ? evalBandTransferDb(curIn, bc)
-        : evalMasterTransferDb(curIn, mc);
-      const float outT = clampF((outDb + 48.0f) / 48.0f, 0.0f, 1.0f);
+      const float inT  = clampF((curIn + 48.0f) / 48.0f, 0.0f, 1.0f);
+      const float outT = clampF((evalBandDb(_activeBand, curIn) + 48.0f) / 48.0f, 0.0f, 1.0f);
       const float dx = gx + inT * gw;
       const float dy = gy + (1.0f - outT) * gh;
-      ui.fillCircle(c, dx, dy, 6.5f, RGBA(accent.r, accent.g, accent.b, 65), _scale);
+      ui.drawVLine(c, dx, dy, gy + gh, RGBA(actCol.r, actCol.g, actCol.b, 55), _scale);
+      ui.drawHLine(c, gx, dx, dy, RGBA(actCol.r, actCol.g, actCol.b, 55), _scale);
+      ui.fillCircle(c, dx, dy, 6.5f, RGBA(actCol.r, actCol.g, actCol.b, 72), _scale);
       ui.fillCircle(c, dx, dy, 3.0f, colPhosHot, _scale);
     }
 
-    // Axis labels & title
-    static immutable string[4] bandTitles = ["LOW CURVE", "MID CURVE", "HIGH CURVE", "MASTER CURVE"];
-    ui.drawTxt(_font, cropped, dirty, _scale, bandTitles[_activeBand], gx, CURVE_Y + 8.0f, 9.5f, accent, HorizontalAlignment.left);
+    // Header: Title + compact L / M / H / MST color legend
+    ui.drawTxt(_font, cropped, dirty, _scale, "CURVES", gx, CURVE_Y + 8.0f, 9.0f, colLcdText, HorizontalAlignment.left);
+    static immutable string[4] legLbls = ["L", "M", "H", "MST"];
+    static immutable float[4]  legXs   = [112.0f, 136.0f, 160.0f, 192.0f];
+    foreach (b; 0 .. 4) {
+      const bool sel = (b == _activeBand);
+      const RGBA lc = curveCols[b];
+      const float lx = CURVE_X + legXs[b];
+      ui.fillCircle(c, lx - 6.0f, CURVE_Y + 8.0f, sel ? 2.6f : 1.8f, sel ? lc : RGBA(lc.r, lc.g, lc.b, 120), _scale);
+      ui.drawTxt(_font, cropped, dirty, _scale, legLbls[b], lx, CURVE_Y + 8.0f, 8.2f,
+                 sel ? colPhosHot : RGBA(lc.r, lc.g, lc.b, 150), HorizontalAlignment.left);
+    }
+
     ui.drawTxt(_font, cropped, dirty, _scale, "0",   gx - 12.0f, gy + 3.0f,         8.5f, colTextDim, HorizontalAlignment.center);
     ui.drawTxt(_font, cropped, dirty, _scale, "-24", gx - 12.0f, gy + gh * 0.5f,    8.5f, colTextDim, HorizontalAlignment.center);
     ui.drawTxt(_font, cropped, dirty, _scale, "-48", gx - 12.0f, gy + gh - 2.0f,    8.5f, colTextDim, HorizontalAlignment.center);
