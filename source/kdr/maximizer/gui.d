@@ -871,70 +871,116 @@ nothrow @nogc:
     ui.drawHLine(c, 0, BASE_WIDTH, HDR_H - 1.5f, colBevelDark, _scale);
     ui.drawHLine(c, 0, BASE_WIDTH, HDR_H, RGBA(122, 156, 132, 145), _scale);
 
-    // Left: Beast Wars / PS1 3D Chrome-Beveled Emblem Plaque!
+    // Left: Heavy-Duty Sculpted Armored Chrome Beast Wars / PS1 Emblem Plate!
     const bool bypassed = pReadBool(_params[MaxParam.bypass]);
     {
-      // Angled sci-fi metallic emblem polygon (trapezoid chamfered badge)
-      const float ex = 18.0f, ey = 4.0f, ew = 262.0f, eh = 36.0f;
-      // Drop shadow
-      c.beginPath();
-      c.moveTo(ex + 9.0f, ey + 2.5f); c.lineTo(ex + ew - 1.0f, ey + 2.5f);
-      c.lineTo(ex + ew - 10.0f, ey + eh + 2.0f); c.lineTo(ex + 1.0f, ey + eh + 2.0f);
-      c.closePath();
-      c.fillStyle = RGBA(2, 6, 4, 215);
-      c.fill();
+      const float ex = 14.0f, ey = 2.0f, ew = 269.0f, eh = 40.0f;
+      const float cut = 9.0f;
 
-      // Chrome outer frame bevel
-      c.beginPath();
-      c.moveTo(ex + 8.0f, ey); c.lineTo(ex + ew, ey);
-      c.lineTo(ex + ew - 9.0f, ey + eh); c.lineTo(ex, ey + eh);
-      c.closePath();
-      c.fillStyle = RGBA(132, 174, 144, 235);
-      c.fill();
-
-      // Recessed dark metallic emerald emblem core
-      c.beginPath();
-      c.moveTo(ex + 9.5f, ey + 2.0f); c.lineTo(ex + ew - 2.5f, ey + 2.0f);
-      c.lineTo(ex + ew - 10.5f, ey + eh - 2.0f); c.lineTo(ex + 2.0f, ey + eh - 2.0f);
-      c.closePath();
-      c.fillStyle = RGBA(9, 26, 15, 255);
-      c.fill();
-
-      // Glossy top specular glass sheen across upper half of emblem
-      c.beginPath();
-      c.moveTo(ex + 10.0f, ey + 2.5f); c.lineTo(ex + ew - 3.5f, ey + 2.5f);
-      c.lineTo(ex + ew - 7.5f, ey + 15.0f); c.lineTo(ex + 6.5f, ey + 15.0f);
-      c.closePath();
-      c.fillStyle = RGBA(142, 248, 174, 34);
-      c.fill();
-
-      // PS1 / Beast Wars slanted cyber-chevron speed stripes on right wing!
-      foreach (k; 0 .. 3) {
-        const float sx = ex + ew - 42.0f + cast(float) k * 9.0f;
+      // Helper for octagonal armored shield polygon
+      void armorPath(float ox, float oy, float inset) {
+        const float x0 = ex + ox + inset;
+        const float y0 = ey + oy + inset;
+        const float x1 = ex + ox + ew - inset;
+        const float y1 = ey + oy + eh - inset;
+        const float c0 = (cut - inset * 0.5f > 2.0f) ? (cut - inset * 0.5f) : 2.0f;
         c.beginPath();
-        c.moveTo(sx + 5.0f, ey + 5.0f); c.lineTo(sx + 10.0f, ey + 5.0f);
-        c.lineTo(sx + 4.0f, ey + eh - 5.0f); c.lineTo(sx - 1.0f, ey + eh - 5.0f);
+        c.moveTo(x0 + c0, y0);
+        c.lineTo(x1 - 3.0f, y0);
+        c.lineTo(x1, y0 + 5.0f);
+        c.lineTo(x1 - c0, y1);
+        c.lineTo(x0 + 3.0f, y1);
+        c.lineTo(x0, y1 - 5.0f);
         c.closePath();
-        c.fillStyle = (k == 0) ? RGBA(60, 248, 116, 210)
-                    : ((k == 1) ? RGBA(154, 255, 184, 175) : RGBA(255, 202, 62, 195));
+      }
+
+      // 1. Deep heavy 3D cast drop shadow
+      armorPath(2.8f, 3.2f, 0.0f);
+      c.fillStyle = RGBA(2, 5, 3, 235);
+      c.fill();
+
+      // 2. Heavy outer dark gunmetal armor base
+      armorPath(0.0f, 0.0f, 0.0f);
+      c.fillStyle = RGBA(12, 18, 14, 255);
+      c.fill();
+
+      // 3. Thick bright brushed-chrome top-left chamfered armor rim
+      armorPath(-0.4f, -0.4f, 1.0f);
+      c.fillStyle = RGBA(184, 224, 196, 245);
+      c.fill();
+
+      // 4. Mid-tone machined steel armor plate
+      armorPath(0.6f, 0.6f, 2.2f);
+      c.fillStyle = RGBA(58, 78, 65, 255);
+      c.fill();
+
+      // 5. Recessed deep dark emerald-steel armored core well
+      armorPath(0.0f, 0.0f, 4.2f);
+      c.fillStyle = RGBA(8, 22, 13, 255);
+      c.fill();
+
+      // Horizontal metallic sheen bands inside the core well
+      c.fillStyle = RGBA(142, 248, 174, 38);
+      c.fillRect(ex + 12.0f, ey + 5.0f, ew - 24.0f, 11.0f);
+      c.fillStyle = RGBA(36, 112, 62, 32);
+      c.fillRect(ex + 10.0f, ey + 16.0f, ew - 22.0f, 9.0f);
+
+      // 4 Heavy 3D chrome corner rivets bolted onto the armor frame!
+      drawRackScrew(c, ex + 10.5f,      ey + 7.5f,       2.6f);
+      drawRackScrew(c, ex + ew - 8.5f,  ey + 7.5f,       2.6f);
+      drawRackScrew(c, ex + 7.5f,       ey + eh - 7.5f,  2.6f);
+      drawRackScrew(c, ex + ew - 12.0f, ey + eh - 7.5f,  2.6f);
+
+      // 6. Heavy bolted chrome turret housing for the 3D glass power orb!
+      const float orbX = ex + 26.0f;
+      const float orbY = ey + eh * 0.5f;
+      ui.fillCircle(c, orbX + 1.4f, orbY + 1.6f, 11.2f, RGBA(3, 8, 5, 230), _scale);
+      ui.fillCircle(c, orbX - 0.6f, orbY - 0.6f, 10.6f, RGBA(154, 192, 166, 235), _scale);
+      ui.fillCircle(c, orbX + 0.5f, orbY + 0.5f, 10.2f, RGBA(24, 36, 28, 255), _scale);
+      ui.fillCircle(c, orbX,        orbY,         8.6f, RGBA(44, 62, 50, 255), _scale);
+      drawCgLedOrb(c, orbX, orbY, 5.8f, bypassed ? colClipRed : colPhosMaster, true);
+
+      // 7. Chunky 3D beveled cyber-vent energy bars on right wing!
+      foreach (k; 0 .. 3) {
+        const float sx = ex + ew - 46.0f + cast(float) k * 10.0f;
+        // Dark inset slot
+        c.beginPath();
+        c.moveTo(sx + 6.0f, ey + 6.5f); c.lineTo(sx + 13.0f, ey + 6.5f);
+        c.lineTo(sx + 6.0f, ey + eh - 6.5f); c.lineTo(sx - 1.0f, ey + eh - 6.5f);
+        c.closePath();
+        c.fillStyle = RGBA(4, 10, 6, 240);
+        c.fill();
+        // Glowing 3D energy bar inside slot
+        c.beginPath();
+        c.moveTo(sx + 6.8f, ey + 7.5f); c.lineTo(sx + 11.8f, ey + 7.5f);
+        c.lineTo(sx + 5.4f, ey + eh - 7.5f); c.lineTo(sx + 0.4f, ey + eh - 7.5f);
+        c.closePath();
+        c.fillStyle = (k == 0) ? RGBA(52, 244, 112, 235)
+                    : ((k == 1) ? RGBA(154, 255, 184, 210) : RGBA(255, 198, 54, 230));
         c.fill();
       }
 
-      // Glowing emerald laser underline inside emblem
-      ui.drawHLine(c, ex + 40.0f, ex + ew - 48.0f, ey + 24.5f, RGBA(60, 248, 116, 180), _scale);
+      // Thick glowing emerald plasma rail separating title & subtitle
+      ui.fillBox(c, ex + 43.0f, ey + 26.0f, ew - 92.0f, 2.2f, RGBA(52, 244, 112, 210), _scale);
+      ui.drawHLine(c, ex + 43.0f, ex + ew - 49.0f, ey + 26.0f, colPhosHot, _scale);
 
-      // 3D Glass-Sphere Power Orb Jewel
-      drawCgLedOrb(c, ex + 20.0f, ey + 18.0f, 5.2f, bypassed ? colClipRed : colPhosMaster, true);
+      // 8. Heavy Bold 5-Pass 3D Chrome-Extruded Block Title ("KDR MAXIMIZER")!
+      const float tx = ex + 44.0f;
+      const float ty = ey + 15.5f;
+      const float fs = 17.5f;
+      // Deep drop shadow
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 2.8f, ty + 2.6f, fs, RGBA(2, 6, 3, 250), HorizontalAlignment.left);
+      // Chunky 3D steel extrusion
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 1.8f, ty + 1.7f, fs, RGBA(18, 92, 44, 255), HorizontalAlignment.left);
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 1.0f, ty + 0.9f, fs, RGBA(44, 176, 86, 255), HorizontalAlignment.left);
+      // Bright chrome top-left specular bevel
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx - 0.8f, ty - 0.8f, fs, RGBA(236, 255, 242, 250), HorizontalAlignment.left);
+      // Muscular bold double-struck phosphor face
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx,        ty,        fs, colPhosMaster, HorizontalAlignment.left);
+      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 0.6f, ty,        fs, RGBA(164, 255, 192, 210), HorizontalAlignment.left);
 
-      // Multi-pass 3D Chrome-Extruded PS1 / Beast Wars Title Text!
-      const float tx = ex + 36.0f;
-      const float ty = ey + 14.0f;
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 2.2f, ty + 2.2f, 16.0f, RGBA(2, 8, 4, 245), HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx + 1.1f, ty + 1.1f, 16.0f, RGBA(24, 148, 66, 255), HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx - 0.6f, ty - 0.6f, 16.0f, RGBA(220, 255, 232, 240), HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER", tx,        ty,        16.0f, colPhosMaster, HorizontalAlignment.left);
-
-      ui.drawTxt(_font, cropped, dirty, _scale, "MK-III MULTIBAND LIMITER", tx + 1.0f, ey + 30.5f, 8.2f, colLcdText, HorizontalAlignment.left);
+      // Embossed industrial sub-designation
+      ui.drawTxt(_font, cropped, dirty, _scale, "/// MK-III MULTIBAND LIMITER", tx + 1.0f, ey + 33.0f, 8.2f, colLcdText, HorizontalAlignment.left);
     }
 
     // Center: 3D CG prev/next buttons flanking recessed green LCD Preset Window
