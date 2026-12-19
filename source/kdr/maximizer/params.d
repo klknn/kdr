@@ -96,6 +96,19 @@ static immutable string[] ditherModeNames = [
   "16-BIT",
 ];
 
+/// Master stage oversampling factor for True-Peak limiting & anti-aliased saturation.
+enum OversampleMode : int {
+  x1 = 0,
+  x2 = 1,
+  x4 = 2,
+}
+
+static immutable string[] oversampleModeNames = [
+  "1x",
+  "2x",
+  "4x",
+];
+
 /// Flat parameter indices (58 total).
 /// Per-band layout (13 params per band for Low=0, Mid=1, High=2):
 ///   base + 0:  preGainDb   (-12..+18 dB)
@@ -189,9 +202,14 @@ enum MaxParam : int {
   deltaListen = 59, // bool: monitor wet - alignedDry difference
   hpfMode     = 60, // OFF / 20Hz / 30Hz
   ditherMode  = 61, // OFF / 24-bit / 16-bit
+
+  // Phase 2B Mastering Oversampling & Tilt EQ (62..64)
+  oversample   = 62, // 1x / 2x / 4x
+  masterTiltDb = 63, // -6..+6 dB mastering tilt EQ
+  gainMatch    = 64, // bool: auto-compensate master drive for equal-loudness A/B
 }
 
-enum int TOTAL_MAX_PARAMS = 62;
+enum int TOTAL_MAX_PARAMS = 65;
 
 @nogc nothrow pure @safe
 int bandParamBase(int band) {
@@ -298,6 +316,14 @@ Parameter[] buildMaximizerParameters() nothrow @nogc {
     MaxParam.hpfMode, "Input HPF", hpfModeNames, HpfMode.off);
   params[MaxParam.ditherMode] = mallocNew!EnumParameter(
     MaxParam.ditherMode, "Dither", ditherModeNames, DitherMode.off);
+
+  // Phase 2B Mastering Oversampling & Tilt EQ
+  params[MaxParam.oversample] = mallocNew!EnumParameter(
+    MaxParam.oversample, "Oversample", oversampleModeNames, OversampleMode.x1);
+  params[MaxParam.masterTiltDb] = mallocNew!LinearFloatParameter(
+    MaxParam.masterTiltDb, "Tilt EQ", "dB", -6.0f, 6.0f, 0.0f);
+  params[MaxParam.gainMatch] = mallocNew!BoolParameter(
+    MaxParam.gainMatch, "Gain Match", false).nonAutomatable();
 
   return params.releaseData();
 }

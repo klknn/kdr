@@ -134,6 +134,9 @@ public:
     cachedCfg.deltaListen = readBool(ps[MaxParam.deltaListen]);
     cachedCfg.hpfMode     = cast(HpfMode) readInt(ps[MaxParam.hpfMode]);
     cachedCfg.ditherMode  = cast(DitherMode) readInt(ps[MaxParam.ditherMode]);
+    cachedCfg.oversample   = cast(OversampleMode) readInt(ps[MaxParam.oversample]);
+    cachedCfg.masterTiltDb = readFloat(ps[MaxParam.masterTiltDb]);
+    cachedCfg.gainMatch    = readBool(ps[MaxParam.gainMatch]);
 
     foreach (b; 0 .. 3) {
       const int base = bandParamBase(b);

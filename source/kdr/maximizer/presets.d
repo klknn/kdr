@@ -55,6 +55,10 @@ struct MaximizerConfig {
   HpfMode    hpfMode     = HpfMode.off;
   DitherMode ditherMode  = DitherMode.off;
 
+  OversampleMode oversample   = OversampleMode.x1;
+  float          masterTiltDb = 0.0f;
+  bool           gainMatch    = false;
+
   BandConfig[3] bands;
   MasterConfig  master;
 }

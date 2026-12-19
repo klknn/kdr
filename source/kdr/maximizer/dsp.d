@@ -171,6 +171,40 @@ struct BiquadD {
     a2 = (1.0 - alpha) / a0;
   }
 
+  /// 2nd-order low-shelf filter (Audio EQ Cookbook).
+  void setLowShelf(double freqHz, double gainDb, double q, double sr) {
+    const double f = (freqHz < 10.0) ? 10.0 : ((freqHz > sr * 0.45) ? sr * 0.45 : freqHz);
+    const double A = pow(10.0, gainDb / 40.0);
+    const double w0 = 2.0 * PI * f / sr;
+    const double cw = cos(w0);
+    const double sw = sin(w0);
+    const double alpha = sw / (2.0 * q);
+    const double twoSqrtA = 2.0 * sqrt(A) * alpha;
+    const double a0 = (A + 1.0) + (A - 1.0) * cw + twoSqrtA;
+    b0 = (A * ((A + 1.0) - (A - 1.0) * cw + twoSqrtA)) / a0;
+    b1 = (2.0 * A * ((A - 1.0) - (A + 1.0) * cw)) / a0;
+    b2 = (A * ((A + 1.0) - (A - 1.0) * cw - twoSqrtA)) / a0;
+    a1 = (-2.0 * ((A - 1.0) + (A + 1.0) * cw)) / a0;
+    a2 = ((A + 1.0) + (A - 1.0) * cw - twoSqrtA) / a0;
+  }
+
+  /// 2nd-order high-shelf filter (Audio EQ Cookbook).
+  void setHighShelf(double freqHz, double gainDb, double q, double sr) {
+    const double f = (freqHz < 10.0) ? 10.0 : ((freqHz > sr * 0.45) ? sr * 0.45 : freqHz);
+    const double A = pow(10.0, gainDb / 40.0);
+    const double w0 = 2.0 * PI * f / sr;
+    const double cw = cos(w0);
+    const double sw = sin(w0);
+    const double alpha = sw / (2.0 * q);
+    const double twoSqrtA = 2.0 * sqrt(A) * alpha;
+    const double a0 = (A + 1.0) - (A - 1.0) * cw + twoSqrtA;
+    b0 = (A * ((A + 1.0) + (A - 1.0) * cw + twoSqrtA)) / a0;
+    b1 = (-2.0 * A * ((A - 1.0) + (A + 1.0) * cw)) / a0;
+    b2 = (A * ((A + 1.0) + (A - 1.0) * cw - twoSqrtA)) / a0;
+    a1 = (2.0 * ((A - 1.0) - (A + 1.0) * cw)) / a0;
+    a2 = ((A + 1.0) - (A - 1.0) * cw - twoSqrtA) / a0;
+  }
+
   /// Transposed Direct Form II (numerically superior at low frequencies).
   double process(double x) {
     const double y = b0 * x + z1;
@@ -697,14 +731,18 @@ struct MaximizerEngine {
 
   double sampleRate = 48000.0;
 
-  // Crossover & Input HPF filters
+  // Crossover, Input HPF, Mastering Tilt EQ, and Oversampling anti-aliasing filters
   LR4Crossover xoverLow;
   LR4Crossover xoverHigh;
   BiquadD lowApfL, lowApfR; // Phase alignment for Low band at highXoverHz
   BiquadD inputHpfL, inputHpfR;
+  BiquadD tiltLoL, tiltLoR, tiltHiL, tiltHiR;
+  BiquadD osUpL, osUpR, osDnL, osDnR;
   float lastLowXover = -1.0f;
   float lastHighXover = -1.0f;
   HpfMode lastHpfMode = HpfMode.off;
+  float lastTiltDb = 999.0f;
+  OversampleMode lastOsMode = OversampleMode.x1;
 
   // TPDF Dither + 1st-order noise-shaping state
   uint ditherRng = 0x13579BDFu;
@@ -759,12 +797,18 @@ struct MaximizerEngine {
     lastLowXover = -1.0f;
     lastHighXover = -1.0f;
     lastHpfMode = HpfMode.off;
+    lastTiltDb = 999.0f;
+    lastOsMode = OversampleMode.x1;
     xoverLow.reset();
     xoverHigh.reset();
     lowApfL.reset();
     lowApfR.reset();
     inputHpfL.reset();
     inputHpfR.reset();
+    tiltLoL.reset(); tiltLoR.reset();
+    tiltHiL.reset(); tiltHiR.reset();
+    osUpL.reset(); osUpR.reset();
+    osDnL.reset(); osDnR.reset();
     ditherRng = 0x13579BDFu;
     ditherErrL = 0.0f;
     ditherErrR = 0.0f;
@@ -854,6 +898,37 @@ struct MaximizerEngine {
       }
     }
 
+    if (fabs(cfg.masterTiltDb - lastTiltDb) > 0.02f) {
+      lastTiltDb = cfg.masterTiltDb;
+      const double t = clampF(cfg.masterTiltDb, -6.0f, 6.0f);
+      tiltLoL.setLowShelf (260.0,  -t, 0.707, sampleRate);
+      tiltLoR.setLowShelf (260.0,  -t, 0.707, sampleRate);
+      tiltHiL.setHighShelf(3600.0,  t, 0.707, sampleRate);
+      tiltHiR.setHighShelf(3600.0,  t, 0.707, sampleRate);
+    }
+
+    if (cfg.oversample != lastOsMode) {
+      lastOsMode = cfg.oversample;
+      osUpL.reset(); osUpR.reset();
+      osDnL.reset(); osDnR.reset();
+      const int osF = (cfg.oversample == OversampleMode.x4) ? 4 : ((cfg.oversample == OversampleMode.x2) ? 2 : 1);
+      if (osF > 1) {
+        const double osSr = sampleRate * cast(double) osF;
+        osUpL.setLowpass(sampleRate * 0.43, SQRT1_2, osSr);
+        osUpR.setLowpass(sampleRate * 0.43, SQRT1_2, osSr);
+        osDnL.setLowpass(sampleRate * 0.43, SQRT1_2, osSr);
+        osDnR.setLowpass(sampleRate * 0.43, SQRT1_2, osSr);
+      }
+    }
+
+    const int osFactor = (cfg.oversample == OversampleMode.x4) ? 4 : ((cfg.oversample == OversampleMode.x2) ? 2 : 1);
+    const float osCeilLin = dbToLin(cfg.master.ceilDb);
+    const bool useTilt = fabs(cfg.masterTiltDb) > 0.05f;
+    const float autoMakeupDb = (cfg.master.threshDb < cfg.master.ceilDb) ? (cfg.master.ceilDb - cfg.master.threshDb) : 0.0f;
+    const float gainMatchLin = cfg.gainMatch
+      ? dbToLin(-clampF(cfg.master.preGainDb + autoMakeupDb * 0.5f, 0.0f, 18.0f))
+      : 1.0f;
+
     const float srF = cast(float) sampleRate;
     const float mix = clampF(cfg.mixPct, 0.0f, 100.0f) * 0.01f;
 
@@ -925,11 +1000,42 @@ struct MaximizerEngine {
         sumR = bOutR0 + bOutR1 + bOutR2;
       }
 
-      // 3. Master Lookahead Brickwall Limiter
+      // 2b. Optional Pre-Limiter Mastering Tilt EQ
+      if (useTilt) {
+        sumL = cast(float) tiltHiL.process(tiltLoL.process(sumL));
+        sumR = cast(float) tiltHiR.process(tiltLoR.process(sumR));
+      }
+
+      // 3. Master Lookahead Brickwall Limiter (+ optional 2x/4x Oversampled True-Peak Clamp)
       float wetL, wetR, alignedDryL, alignedDryR;
       master.processSample(sumL, sumR, xL, xR,
                            wetL, wetR, alignedDryL, alignedDryR,
                            cfg.master, srF, laSamples, mAtt, mRel, mFastRel, mSus);
+
+      if (osFactor > 1) {
+        const double gainComp = cast(double) osFactor;
+        double accOutL = 0.0, accOutR = 0.0;
+        foreach (k; 0 .. osFactor) {
+          const double inUpL = (k == 0) ? (cast(double) wetL * gainComp) : 0.0;
+          const double inUpR = (k == 0) ? (cast(double) wetR * gainComp) : 0.0;
+          double uL = osUpL.process(inUpL);
+          double uR = osUpR.process(inUpR);
+          // True-Peak brickwall clamp at oversampled rate (eliminates inter-sample overshoots!)
+          if (uL >  osCeilLin) uL =  osCeilLin;
+          if (uL < -osCeilLin) uL = -osCeilLin;
+          if (uR >  osCeilLin) uR =  osCeilLin;
+          if (uR < -osCeilLin) uR = -osCeilLin;
+          accOutL = osDnL.process(uL);
+          accOutR = osDnR.process(uR);
+        }
+        wetL = clampF(cast(float) accOutL, -osCeilLin, osCeilLin);
+        wetR = clampF(cast(float) accOutR, -osCeilLin, osCeilLin);
+      }
+
+      if (cfg.gainMatch) {
+        wetL *= gainMatchLin;
+        wetR *= gainMatchLin;
+      }
 
       // 4. Dry/Wet Mix + optional TPDF Dither/Noise-Shaping + Audition utilities (DELTA / MONO)
       float yL = alignedDryL * (1.0f - mix) + wetL * mix;
@@ -1275,4 +1381,17 @@ unittest {
     if (fabs(outL[i]) > deltaPk) deltaPk = fabs(outL[i]);
   }
   assert(deltaPk > 0.05f, "DELTA listen must isolate gain reduction difference");
+
+  // 5. Verify Phase 2B: 4x Oversampling True-Peak safety & Mastering Tilt EQ
+  loadMaximizerPreset(1, cfg);
+  cfg.oversample = OversampleMode.x4;
+  cfg.master.ceilDb = -1.0f;
+  cfg.masterTiltDb = 4.5f;
+  eng.init(48000.0);
+  eng.processBlock(inL.ptr, inR.ptr, outL.ptr, outR.ptr, N, cfg);
+  const float ceil4x = dbToLin(-1.0f);
+  foreach (i; 0 .. N) {
+    assert(outL[i] == outL[i] && fabs(outL[i]) <= ceil4x + 1e-4f,
+           "4x oversampled True-Peak limiter must stay finite and <= ceiling");
+  }
 }

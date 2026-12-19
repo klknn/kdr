@@ -296,7 +296,8 @@ nothrow @nogc:
           case 2: s = KnobSlot(MaxParam.masterSustain,   "SUSTAIN",   false, false, true,  false, false); break;
           case 3: s = KnobSlot(MaxParam.masterSat,       "SATURATE",  false, false, false, true,  false); break;
           case 4: s = KnobSlot(MaxParam.masterStereoSep, "STEREO",    true,  false, false, true,  false); break;
-          default: break; // col 5 = Character selector box
+          case 5: s = KnobSlot(MaxParam.masterTiltDb,    "TILT EQ",   true,  true,  false, false, false); break;
+          default: break;
         }
       }
     } else {
@@ -377,6 +378,11 @@ nothrow @nogc:
     if (inRect(lx, ly, 782.0f, 10.0f, 48.0f, 24.0f)) {
       const int cur = pReadInt(_params[MaxParam.ditherMode]);
       pWriteInt(_params[MaxParam.ditherMode], (cur + 1) % 3, hasHost());
+      return Click.handled;
+    }
+    if (inRect(lx, ly, 834.0f, 10.0f, 44.0f, 24.0f)) {
+      const int cur = pReadInt(_params[MaxParam.oversample]);
+      pWriteInt(_params[MaxParam.oversample], (cur + 1) % 3, hasHost());
       return Click.handled;
     }
 
@@ -1101,13 +1107,13 @@ nothrow @nogc:
     ui.drawTxt(_font, cropped, dirty, _scale, dithShort[dithM], 806.0f, 22.5f + ((dithM > 0) ? 0.6f : 0.0f), 8.2f,
                (dithM > 0) ? colPhosHot : colTextMuted, HorizontalAlignment.center);
 
-    // Compact Lookahead LCD readout
-    drawBevelBox(c, 834.0f, 10.0f, 44.0f, 24.0f, colLcdBg, 3.0f, true);
-    char[24] laBuf;
-    const float laMs = pReadFloat(_params[MaxParam.masterLookahead]);
-    const int laLen = snprintf(laBuf.ptr, laBuf.length, "%.1fms", cast(double) laMs);
-    ui.drawTxtFit(_font, cropped, dirty, _scale, (laLen > 0) ? laBuf[0 .. laLen] : "0ms",
-                  856.0f, 22.0f, 40.0f, 8.8f, colLcdText, HorizontalAlignment.center);
+    // Phase 2B Oversampling toggle button (1x / 2x / 4x)
+    const int osM = clampI(pReadInt(_params[MaxParam.oversample]), 0, 2);
+    static immutable string[3] osShort = ["1xOS", "2xOS", "4xOS"];
+    drawCgButton(c, 834.0f, 10.0f, 44.0f, 24.0f, 5.0f,
+                 (osM > 0) ? RGBA(26, 98, 52, 255) : RGBA(44, 58, 49, 255), osM > 0, colPhosMaster);
+    ui.drawTxt(_font, cropped, dirty, _scale, osShort[osM], 856.0f, 22.5f + ((osM > 0) ? 0.6f : 0.0f), 8.2f,
+               (osM > 0) ? colPhosHot : colTextMuted, HorizontalAlignment.center);
 
     // Chunky 3D CG Power / Bypass button
     drawCgButton(c, 882.0f, 10.0f, 64.0f, 24.0f, 6.0f,
