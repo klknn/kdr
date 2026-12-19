@@ -263,10 +263,39 @@ public:
       return Click.handled;
     }
 
+    // 3D Spectrogram theme button (PHOS / THERM / CYBER)
+    if (inRect(lx, ly, L_X + L_W - 110.0f, R1_Y + 3.0f, 50.0f, 16.0f)) {
+      const int nxt = (pReadInt(_params[ScopeParam.theme3d]) + 1) % 3;
+      pWriteInt(_params[ScopeParam.theme3d], nxt, hasHost());
+      setDirtyWhole();
+      return Click.handled;
+    }
+
     // 3D Spectrogram angle button (top-right of 3D panel)
     if (inRect(lx, ly, L_X + L_W - 56.0f, R1_Y + 3.0f, 48.0f, 16.0f)) {
       const int nxt = (pReadInt(_params[ScopeParam.tilt3d]) + 1) % 3;
       pWriteInt(_params[ScopeParam.tilt3d], nxt, hasHost());
+      setDirtyWhole();
+      return Click.handled;
+    }
+
+    // Loudness History time-window zoom button (18s / 36s / 108s)
+    if (inRect(lx, ly, L_X + R3_W - 278.0f, R3_Y + 3.0f, 46.0f, 16.0f)) {
+      const int nxt = (pReadInt(_params[ScopeParam.histSpan]) + 1) % 3;
+      pWriteInt(_params[ScopeParam.histSpan], nxt, hasHost());
+      setDirtyWhole();
+      return Click.handled;
+    }
+
+    // Clickable TP CEIL strip in Levels & Loudness (-0.1 / -0.3 / -1.0 / -2.0 dBTP)
+    if (inRect(lx, ly, R_X + 276.0f, R2_Y + 184.0f, 134.0f, 18.0f)) {
+      static immutable float[4] ceils = [-0.1f, -0.3f, -1.0f, -2.0f];
+      const float cur = pReadFloat(_params[ScopeParam.truePeakCeil]);
+      int idx = 0;
+      foreach (i; 0 .. 4) {
+        if (fabs(cur - ceils[i]) < 0.12f) { idx = (cast(int) i + 1) % 4; break; }
+      }
+      pWriteFloat(_params[ScopeParam.truePeakCeil], ceils[idx], hasHost());
       setDirtyWhole();
       return Click.handled;
     }
@@ -588,7 +617,15 @@ public:
   private void draw3dSpectrogram(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     drawPanelFrame(c, cropped, dirty, L_X, R1_Y, L_W, R1_H, "SPECTROGRAM  //  3D WATERFALL");
 
-    const int tilt = clampI(pReadInt(_params[ScopeParam.tilt3d]), 0, 2);
+    const int theme = clampI(pReadInt(_params[ScopeParam.theme3d]), 0, 2);
+    const int tilt  = clampI(pReadInt(_params[ScopeParam.tilt3d]),  0, 2);
+
+    drawCgButton(c, L_X + L_W - 110.0f, R1_Y + 3.0f, 50.0f, 15.0f, 3.0f,
+                 (theme != 0) ? RGBA(24, 68, 52, 255) : RGBA(30, 50, 38, 255), theme != 0,
+                 (theme == 1) ? colAmber : ((theme == 2) ? colPhosCyan : colPhosGreen));
+    ui.drawTxt(_font, cropped, dirty, _scale, theme3dNames[theme], L_X + L_W - 85.0f, R1_Y + 10.6f, 7.4f,
+               (theme == 1) ? colAmber : ((theme == 2) ? colPhosCyan : colLcdText), HorizontalAlignment.center);
+
     drawCgButton(c, L_X + L_W - 56.0f, R1_Y + 3.0f, 48.0f, 15.0f, 3.0f, RGBA(30, 50, 38, 255), false, colPhosGreen);
     ui.drawTxt(_font, cropped, dirty, _scale, tilt3dNames[tilt], L_X + L_W - 32.0f, R1_Y + 10.6f, 7.6f,
                colLcdText, HorizontalAlignment.center);
@@ -666,9 +703,27 @@ public:
           const float slope = clampF(0.5f + ((h00 + h10) - (h01 + h11)) * 2.4f, 0.0f, 1.0f);
           const float lit = clampF((0.20f + hAvg * 0.72f + slope * 0.32f) * depthFade, 0.0f, 1.0f);
 
-          RGBA qCol = (hAvg > 0.74f)
-            ? lerpCol(RGBA(136, 232, 92, 245), RGBA(238, 255, 200, 255), (hAvg - 0.74f) / 0.26f)
-            : lerpCol(RGBA(14, 46, 20, 238), RGBA(126, 228, 96, 245), lit);
+          RGBA qCol;
+          RGBA ridgeCol;
+          if (theme == 1) {
+            // THERM: deep emerald -> warm amber -> bright gold-red peaks
+            qCol = (hAvg > 0.68f)
+              ? lerpCol(RGBA(238, 178, 42, 245), RGBA(255, 108, 66, 255), (hAvg - 0.68f) / 0.32f)
+              : lerpCol(RGBA(18, 38, 22, 238), RGBA(214, 178, 52, 245), lit);
+            ridgeCol = (t == T - 2) ? RGBA(255, 226, 154, 255) : RGBA(255, 198, 86, cast(ubyte)(44 + 72 * z1));
+          } else if (theme == 2) {
+            // CYBER: deep ocean teal -> neon cyan -> ice white peaks
+            qCol = (hAvg > 0.72f)
+              ? lerpCol(RGBA(58, 224, 208, 245), RGBA(218, 255, 252, 255), (hAvg - 0.72f) / 0.28f)
+              : lerpCol(RGBA(10, 34, 42, 238), RGBA(52, 212, 192, 245), lit);
+            ridgeCol = (t == T - 2) ? RGBA(216, 255, 252, 255) : RGBA(110, 248, 236, cast(ubyte)(44 + 72 * z1));
+          } else {
+            // PHOS: classic retro phosphor green
+            qCol = (hAvg > 0.74f)
+              ? lerpCol(RGBA(136, 232, 92, 245), RGBA(238, 255, 200, 255), (hAvg - 0.74f) / 0.26f)
+              : lerpCol(RGBA(14, 46, 20, 238), RGBA(126, 228, 96, 245), lit);
+            ridgeCol = (t == T - 2) ? colPhosHot : RGBA(168, 255, 186, cast(ubyte)(44 + 72 * z1));
+          }
 
           c.beginPath();
           c.moveTo(x00, y00); c.lineTo(x10, y10);
@@ -678,8 +733,7 @@ public:
           c.fill();
 
           if ((t & 1) == 0 || t == T - 2) {
-            drawThickLine(c, x01, y01, x11, y11, (t == T - 2) ? 1.3f : 0.7f,
-                          (t == T - 2) ? colPhosHot : RGBA(168, 255, 186, cast(ubyte)(44 + 72 * z1)));
+            drawThickLine(c, x01, y01, x11, y11, (t == T - 2) ? 1.3f : 0.7f, ridgeCol);
           }
         }
       }
@@ -1130,6 +1184,34 @@ public:
     const float maxTpDb = (_client !is null) ? atomicLoad(_client.engine.maxTruePeakDb)  : -120.0f;
     const float maxPkL  = (_client !is null) ? atomicLoad(_client.engine.maxPeakLDb)     : -120.0f;
     const float maxPkR  = (_client !is null) ? atomicLoad(_client.engine.maxPeakRDb)     : -120.0f;
+    const int   tpClips = (_client !is null) ? atomicLoad(_client.engine.truePeakClips)  : 0;
+    const float psrDb   = (_client !is null) ? atomicLoad(_client.engine.psrDb)          : 0.0f;
+    const float plrDb   = (_client !is null) ? atomicLoad(_client.engine.plrDb)          : 0.0f;
+
+    // Top-right Broadcast / Streaming Compliance Status Pill
+    {
+      char[32] cbuf;
+      int cn;
+      RGBA badgeCol, txtCol;
+      if (tpClips > 0 || maxTpDb > tpCeil) {
+        cn = snprintf(cbuf.ptr, cbuf.length, "TP CLIP (%d)", tpClips);
+        badgeCol = RGBA(136, 26, 24, 240);
+        txtCol = RGBA(255, 220, 218, 255);
+      } else if (lufsInt > tgtLufs + 0.5f) {
+        cn = snprintf(cbuf.ptr, cbuf.length, "OVER TARGET");
+        badgeCol = RGBA(126, 86, 18, 240);
+        txtCol = RGBA(255, 242, 194, 255);
+      } else {
+        cn = snprintf(cbuf.ptr, cbuf.length, "COMPLIANT");
+        badgeCol = RGBA(18, 86, 44, 235);
+        txtCol = colPhosHot;
+      }
+      ui.pathRoundedRect(c, R_X + R_W - 96.0f, R2_Y + 3.0f, 88.0f, 15.0f, 3.0f);
+      c.fillStyle = badgeCol;
+      c.fill();
+      ui.drawTxt(_font, cropped, dirty, _scale, cast(string) cbuf[0 .. cn],
+                 R_X + R_W - 52.0f, R2_Y + 10.6f, 7.4f, txtCol, HorizontalAlignment.center);
+    }
 
     // --- Left Column: L / R Peak & RMS Meters ---
     const float mY = R2_Y + 32.0f;
@@ -1178,7 +1260,13 @@ public:
     const RGBA intCol  = (lufsInt <= -69.0f) ? colTextDim : (intOver ? colClipRed : colPhosGreen);
     n = (lufsInt > -69.0f) ? snprintf(buf.ptr, buf.length, "%+.1f", lufsInt) : snprintf(buf.ptr, buf.length, "---.-");
     ui.drawTxt(_font, cropped, dirty, _scale, cast(string) buf[0 .. n], cx, R2_Y + 64.0f, 32.0f, intCol, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, "LUFS", cx + 132.0f, R2_Y + 72.0f, 11.0f, colTextMuted, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale, "LUFS", cx + 124.0f, R2_Y + 72.0f, 10.5f, colTextMuted, HorizontalAlignment.left);
+
+    // Live Dynamics Ratios (PSR & PLR) beside Integrated LUFS
+    n = snprintf(buf.ptr, buf.length, "PSR  %4.1f dB", psrDb);
+    ui.drawTxt(_font, cropped, dirty, _scale, cast(string) buf[0 .. n], cx + 178.0f, R2_Y + 54.0f, 8.2f, colPhosCyan, HorizontalAlignment.left);
+    n = snprintf(buf.ptr, buf.length, "PLR  %4.1f dB", plrDb);
+    ui.drawTxt(_font, cropped, dirty, _scale, cast(string) buf[0 .. n], cx + 178.0f, R2_Y + 70.0f, 8.2f, colLcdText, HorizontalAlignment.left);
 
     ui.drawHLine(c, cx, cx + cw, R2_Y + 90.0f, colCrtGridMaj, _scale);
 
@@ -1240,6 +1328,11 @@ public:
   private void drawLoudnessHistory(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     drawPanelFrame(c, cropped, dirty, L_X, R3_Y, R3_W, R3_H, "LOUDNESS HISTORY  //  MOMENTARY  /  SHORT-TERM  /  INTEGRATED");
 
+    const int spanIdx = clampI(pReadInt(_params[ScopeParam.histSpan]), 0, 2);
+    drawCgButton(c, L_X + R3_W - 278.0f, R3_Y + 3.0f, 46.0f, 15.0f, 3.0f, RGBA(30, 50, 38, 255), false, colPhosGreen);
+    ui.drawTxt(_font, cropped, dirty, _scale, histSpanNames[spanIdx], L_X + R3_W - 255.0f, R3_Y + 10.6f, 7.4f,
+               colLcdText, HorizontalAlignment.center);
+
     // Legend on right side of panel title bar
     ui.drawTxt(_font, cropped, dirty, _scale, "M: GREEN",   L_X + R3_W - 220.0f, R3_Y + 10.5f, 7.8f, colPhosGreen, HorizontalAlignment.left);
     ui.drawTxt(_font, cropped, dirty, _scale, "S: CYAN",    L_X + R3_W - 154.0f, R3_Y + 10.5f, 7.8f, colPhosCyan,  HorizontalAlignment.left);
@@ -1266,7 +1359,7 @@ public:
       ui.drawHLine(c, gx, gx + gw, ty, colCrtGrid, _scale);
       ui.drawTxt(_font, cropped, dirty, _scale, lLbls[i], gx + gw + 16.0f, ty + 0.5f, 7.4f, colTextDim, HorizontalAlignment.center);
     }
-    // Vertical time ticks (every 6 seconds)
+    // Vertical time ticks
     foreach (k; 1 .. 6) {
       const float tx = gx + (cast(float) k / 6.0f) * gw;
       ui.drawVLine(c, tx, gy, gy + gh, colCrtGrid, _scale);
@@ -1278,14 +1371,16 @@ public:
     if (_client is null) return;
 
     enum int H = ScopeEngine.HIST_LEN;
+    const int visPts = (spanIdx == 0) ? 90 : ((spanIdx == 1) ? 180 : H);
     const int head = atomicLoad(_client.engine.histHead);
+    const int startOffset = (head + H - visPts) % H;
 
     // 1. Translucent green fill under Momentary curve
     c.beginPath();
     c.moveTo(gx, gy + gh);
-    foreach (k; 0 .. H) {
-      const int idx = (head + k) % H;
-      const float x = gx + (cast(float) k / cast(float)(H - 1)) * gw;
+    foreach (k; 0 .. visPts) {
+      const int idx = (startOffset + k) % H;
+      const float x = gx + (cast(float) k / cast(float)(visPts - 1)) * gw;
       const float n = clampF((_client.engine.histMom[idx] + 48.0f) / 48.0f, 0.0f, 1.0f);
       c.lineTo(x, gy + (1.0f - n) * gh);
     }
@@ -1298,9 +1393,9 @@ public:
     float mpx = gx, mpy = gy + gh;
     float spx = gx, spy = gy + gh;
     float ipx = gx, ipy = gy + gh;
-    foreach (k; 0 .. H) {
-      const int idx = (head + k) % H;
-      const float x = gx + (cast(float) k / cast(float)(H - 1)) * gw;
+    foreach (k; 0 .. visPts) {
+      const int idx = (startOffset + k) % H;
+      const float x = gx + (cast(float) k / cast(float)(visPts - 1)) * gw;
       const float my = gy + (1.0f - clampF((_client.engine.histMom[idx] + 48.0f) / 48.0f, 0.0f, 1.0f)) * gh;
       const float sy = gy + (1.0f - clampF((_client.engine.histSht[idx] + 48.0f) / 48.0f, 0.0f, 1.0f)) * gh;
       const float iy = gy + (1.0f - clampF((_client.engine.histInt[idx] + 48.0f) / 48.0f, 0.0f, 1.0f)) * gh;
@@ -1412,6 +1507,16 @@ unittest {
     gui.testDraw();
     dumpPpm("scope_ms_corr.ppm");
     gui.handleMouseExit();
+
+    // Mode 3 preview: THERM 3D + L/R Spectrum + Lissajous XY + 18s History
+    gui.testClick(cast(int)((L_X + L_W - 85.0f) * sc0), cast(int)((R1_Y + 10.0f) * sc0)); // THERM
+    gui.testClick(cast(int)((R_X + R_W - 84.0f) * sc0), cast(int)((R1_Y + 10.0f) * sc0)); // L/R
+    gui.testClick(cast(int)((L_X + L_W - 34.0f) * sc0), cast(int)((R2_Y + 10.0f) * sc0)); // POLAR
+    gui.testClick(cast(int)((L_X + L_W - 34.0f) * sc0), cast(int)((R2_Y + 10.0f) * sc0)); // LISS
+    gui.testClick(cast(int)((L_X + R3_W - 255.0f) * sc0), cast(int)((R3_Y + 10.0f) * sc0)); // 108s
+    gui.testClick(cast(int)((L_X + R3_W - 255.0f) * sc0), cast(int)((R3_Y + 10.0f) * sc0)); // 18s
+    gui.testDraw();
+    dumpPpm("scope_therm_liss.ppm");
   }
 
   // Test interactive buttons: quick target -9 LUFS & Freeze toggle

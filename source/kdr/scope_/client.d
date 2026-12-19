@@ -64,8 +64,10 @@ public:
 
     auto pSpeed  = cast(IntegerParameter) param(ScopeParam.fftSpeed);
     auto pFreeze = cast(BoolParameter)    param(ScopeParam.freeze);
-    if (pSpeed !is null)  engine.fftSpeed = pSpeed.valueAtomic();
-    if (pFreeze !is null) engine.frozen   = pFreeze.valueAtomic();
+    auto pCeil   = cast(FloatParameter)   param(ScopeParam.truePeakCeil);
+    if (pSpeed !is null)  engine.fftSpeed       = pSpeed.valueAtomic();
+    if (pFreeze !is null) engine.frozen         = pFreeze.valueAtomic();
+    if (pCeil !is null)   engine.truePeakCeilDb = pCeil.valueAtomic();
 
     const(float)* inL = inputs[0];
     const(float)* inR = (inputs.length > 1) ? inputs[1] : inputs[0];

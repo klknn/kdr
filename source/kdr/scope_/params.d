@@ -23,6 +23,8 @@ enum ScopeParam : int {
   specMode,         // Spectrum mode: 0=L+R, 1=M/S, 2=L/R
   specSlope,        // Spectrum tilt slope: 0=0dB, 1=+3dB, 2=+4.5dB/oct
   fieldMode,        // Sound field mode: 0=POLAR, 1=LISS, 2=CORR (8-band)
+  theme3d,          // 3D spectrogram palette: 0=PHOS, 1=THERM, 2=CYBER
+  histSpan,         // Loudness history span: 0=18s, 1=36s, 2=108s
   count
 }
 
@@ -31,6 +33,8 @@ static immutable string[3] tilt3dNames    = ["ISO", "HIGH", "LOW"];
 static immutable string[3] specModeNames  = ["L+R", "M/S", "L/R"];
 static immutable string[3] specSlopeNames = ["FLAT", "+3dB", "+4.5"];
 static immutable string[3] fieldModeNames = ["POLAR", "LISS", "CORR"];
+static immutable string[3] theme3dNames   = ["PHOS", "THERM", "CYBER"];
+static immutable string[3] histSpanNames  = ["18s", "36s", "108s"];
 
 struct ScopePreset {
   string name;
@@ -59,5 +63,7 @@ Parameter[] buildScopeParameters() {
   ps ~= mallocNew!IntegerParameter    (ScopeParam.specMode,     "Spec Mode",   "",       0,     2,      0);
   ps ~= mallocNew!IntegerParameter    (ScopeParam.specSlope,    "Spec Slope",  "",       0,     2,      1);
   ps ~= mallocNew!IntegerParameter    (ScopeParam.fieldMode,    "Field Mode",  "",       0,     2,      0);
+  ps ~= mallocNew!IntegerParameter    (ScopeParam.theme3d,      "3D Theme",    "",       0,     2,      0);
+  ps ~= mallocNew!IntegerParameter    (ScopeParam.histSpan,     "Hist Span",   "",       0,     2,      1);
   return ps.releaseData();
 }

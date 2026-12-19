@@ -108,11 +108,12 @@ struct ScopeEngine {
   enum int SPEC3D_T    = 32;
   enum int SPEC3D_B    = 32;
   enum int VEC_LEN     = 256;
-  enum int HIST_LEN    = 180;
+  enum int HIST_LEN    = 540; // ~108 s at 0.2 s/frame
 
   float sr = 48000.0f;
   bool frozen = false;
   int fftSpeed = 1; // 0=FAST, 1=MED, 2=SLOW
+  float truePeakCeilDb = -1.0f;
 
   // --- Atomic instant meters for GUI ---
   shared float peakL        = 0.0f;
@@ -124,6 +125,9 @@ struct ScopeEngine {
   shared float maxTruePeakDb = -120.0f;
   shared float maxPeakLDb   = -120.0f;
   shared float maxPeakRDb   = -120.0f;
+  shared int   truePeakClips = 0;
+  shared float psrDb        = 0.0f; // Peak-to-Short-Term Loudness Ratio
+  shared float plrDb        = 0.0f; // Peak-to-Integrated Loudness Ratio
   shared float correlation  = 1.0f;
   shared float balance      = 0.0f; // -1 (L) .. +1 (R)
   shared float stereoWidth  = 0.0f; // 0..200% (0=mono, 100=equal M/S, 200=pure side)
@@ -243,6 +247,9 @@ struct ScopeEngine {
     atomicStore(maxTruePeakDb, -120.0f);
     atomicStore(maxPeakLDb, -120.0f);
     atomicStore(maxPeakRDb, -120.0f);
+    atomicStore(truePeakClips, 0);
+    atomicStore(psrDb, 0.0f);
+    atomicStore(plrDb, 0.0f);
     atomicStore(correlation, 1.0f);
     atomicStore(balance, 0.0f);
     atomicStore(stereoWidth, 0.0f);
@@ -297,6 +304,7 @@ struct ScopeEngine {
     atomicStore(maxTruePeakDb, -120.0f);
     atomicStore(maxPeakLDb, -120.0f);
     atomicStore(maxPeakRDb, -120.0f);
+    atomicStore(truePeakClips, 0);
     specPeakDb[] = -90.0f;
   }
 
@@ -382,6 +390,22 @@ struct ScopeEngine {
     if (pkLDb > atomicLoad(maxPeakLDb)) atomicStore(maxPeakLDb, pkLDb);
     if (pkRDb > atomicLoad(maxPeakRDb)) atomicStore(maxPeakRDb, pkRDb);
     if (tpDb  > atomicLoad(maxTruePeakDb)) atomicStore(maxTruePeakDb, tpDb);
+    if (tpDb  > truePeakCeilDb) {
+      atomicStore(truePeakClips, atomicLoad(truePeakClips) + 1);
+    }
+
+    // Dynamics metrics: PSR (Peak-to-Short-Term) and PLR (Peak-to-Integrated)
+    const float sht = atomicLoad(lufsShortTerm);
+    const float intL = atomicLoad(lufsIntegrated);
+    if (sht > -65.0f && tpDb > -65.0f) {
+      const float instPsr = clampF(tpDb - sht, 0.0f, 36.0f);
+      const float prevPsr = atomicLoad(psrDb);
+      atomicStore(psrDb, (prevPsr <= 0.01f) ? instPsr : (prevPsr * 0.85f + instPsr * 0.15f));
+    }
+    const float maxTp = atomicLoad(maxTruePeakDb);
+    if (intL > -65.0f && maxTp > -65.0f) {
+      atomicStore(plrDb, clampF(maxTp - intL, 0.0f, 36.0f));
+    }
 
     const float denom = sqrt(corrLL * corrRR) + 1e-9f;
     atomicStore(correlation, clampF(corrLR / denom, -1.0f, 1.0f));
