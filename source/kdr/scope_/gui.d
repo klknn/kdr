@@ -526,31 +526,31 @@ public:
       c.fill();
 
       ui.pathRoundedRect(c, lx, ly, lw, lh, rad);
-      c.fillStyle = frozen ? RGBA(184, 136, 44, 195) : RGBA(48, 168, 92, 185);
-      c.fill();
-      ui.pathRoundedRect(c, lx + 1.1f, ly + 1.1f, lw - 2.2f, lh - 2.2f, rad - 1.1f);
-      c.fillStyle = RGBA(9, 22, 14, 250);
+      c.fillStyle = frozen ? RGBA(126, 92, 28, 235) : RGBA(8, 18, 12, 245);
       c.fill();
 
       const float ix = lx + 1.8f, iy = ly + 1.8f, iw = lw - 3.6f, ih = lh - 3.6f;
       const float irad = ih * 0.5f;
       ui.pathRoundedRect(c, ix, iy, iw, ih, irad);
-      c.fillStyle = frozen ? RGBA(84, 62, 18, 255) : RGBA(16, 80, 42, 255);
+      c.fillStyle = frozen ? RGBA(64, 46, 12, 255) : RGBA( 8,  36, 20, 255);
       c.fill();
-      ui.pathRoundedRect(c, ix + 0.5f, iy + 0.4f, iw - 1.0f, ih * 0.74f, irad * 0.74f);
-      c.fillStyle = frozen ? RGBA(116, 88, 24, 255) : RGBA(28, 116, 62, 255);
+      ui.pathRoundedRect(c, ix + 0.5f, iy + 0.4f, iw - 1.0f, ih * 0.72f, irad * 0.72f);
+      c.fillStyle = frozen ? RGBA(96, 70, 18, 255) : RGBA(18,  76, 42, 255);
       c.fill();
-      ui.pathRoundedRect(c, ix + 2.0f, iy + 0.7f, iw - 4.0f, ih * 0.46f, irad * 0.46f);
-      c.fillStyle = frozen ? RGBA(154, 118, 34, 255) : RGBA(50, 158, 90, 255);
+      ui.pathRoundedRect(c, ix + 2.0f, iy + 0.8f, iw - 4.0f, ih * 0.46f, irad * 0.46f);
+      c.fillStyle = frozen ? RGBA(134, 98, 28, 255) : RGBA(38, 124, 70, 255);
       c.fill();
-      ui.pathRoundedRect(c, ix + 10.0f, iy + 1.6f, iw - 20.0f, ih * 0.34f, ih * 0.17f);
-      c.fillStyle = RGBA(224, 255, 234, 56);
+      ui.pathRoundedRect(c, ix + 8.0f, iy + 1.8f, iw - 16.0f, ih * 0.34f, ih * 0.17f);
+      c.fillStyle = RGBA(220, 255, 232, 52);
+      c.fill();
+      ui.pathRoundedRect(c, ix + 14.0f, iy + ih - 4.5f, iw - 28.0f, 2.8f, 1.4f);
+      c.fillStyle = RGBA(120, 255, 168, 42);
       c.fill();
 
       // Dark circular hex bay
       const float hx = lx + 20.0f, hy = ly + lh * 0.5f;
-      ui.fillCircle(c, hx, hy, 15.5f, RGBA(6, 16, 10, 252), _scale);
-      ui.strokeCircle(c, hx, hy, 15.2f, RGBA(104, 208, 138, 165), 1.1f, _scale);
+      ui.fillCircle(c, hx, hy, 15.5f, RGBA(6, 16, 10, 250), _scale);
+      ui.strokeCircle(c, hx, hy, 15.2f, RGBA(96, 184, 128, 145), 1.0f, _scale);
       pathHex(c, hx, hy, 10.2f);
       c.fillStyle = RGBA(6, 18, 11, 245);
       c.fill();
@@ -559,13 +559,11 @@ public:
       ui.fillCircle(c, hx, hy, 2.3f, RGBA(230, 255, 238, 255), _scale);
 
       ui.drawTxt(_font, cropped, dirty, _scale, "KDR SCOPE",
-                 lx + 46.0f, ly + 13.8f, 14.8f, RGBA(4, 18, 9, 235), HorizontalAlignment.left);
+                 lx + 46.0f, ly + 13.5f, 14.8f, RGBA(4, 14, 8, 220), HorizontalAlignment.left);
       ui.drawTxt(_font, cropped, dirty, _scale, "KDR SCOPE",
-                 lx + 45.0f, ly + 12.8f, 14.8f, RGBA(246, 255, 249, 255), HorizontalAlignment.left);
+                 lx + 45.2f, ly + 12.7f, 14.8f, RGBA(240, 255, 246, 255), HorizontalAlignment.left);
       ui.drawTxt(_font, cropped, dirty, _scale, "ALL-IN-ONE METERING SUITE",
-                 lx + 46.2f, ly + 26.2f, 7.8f, RGBA(4, 18, 9, 200), HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "ALL-IN-ONE METERING SUITE",
-                 lx + 45.6f, ly + 25.6f, 7.8f, RGBA(220, 255, 232, 245), HorizontalAlignment.left);
+                 lx + 45.8f, ly + 25.6f, 7.8f, RGBA(176, 248, 200, 230), HorizontalAlignment.left);
     }
 
     // Center: Preset selector
@@ -603,9 +601,9 @@ public:
     // HD / STD visualization resolution toggle
     const bool hdOn = pReadBool(_params[ScopeParam.hiRes]);
     drawCgButton(c, 714.0f, 9.0f, 34.0f, 24.0f, 4.0f,
-                 hdOn ? RGBA(22, 96, 86, 255) : RGBA(42, 56, 48, 255), hdOn, colPhosCyan);
+                 hdOn ? RGBA(22, 92, 48, 255) : RGBA(42, 56, 48, 255), hdOn, colPhosGreen);
     ui.drawTxt(_font, cropped, dirty, _scale, hdOn ? "HD" : "STD", 731.0f, 21.2f, 8.2f,
-               hdOn ? RGBA(222, 255, 250, 255) : colTextMuted, HorizontalAlignment.center);
+               hdOn ? colPhosHot : colTextMuted, HorizontalAlignment.center);
 
     // FFT SPEED
     const int spd = clampI(pReadInt(_params[ScopeParam.fftSpeed]), 0, 2);

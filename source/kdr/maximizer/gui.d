@@ -1018,60 +1018,55 @@ nothrow @nogc:
       c.fillStyle = RGBA(2, 6, 4, 190);
       c.fill();
 
-      // 2. Outer dark bezel + subtle luminous rim
+      // 2. Outer dark bezel (original #04 deep emerald glass pill)
       ui.pathRoundedRect(c, lx, ly, lw, lh, rad);
-      c.fillStyle = bypassed ? RGBA(52, 22, 22, 245) : RGBA(48, 168, 92, 185);
-      c.fill();
-      ui.pathRoundedRect(c, lx + 1.1f, ly + 1.1f, lw - 2.2f, lh - 2.2f, rad - 1.1f);
-      c.fillStyle = RGBA(9, 22, 14, 250);
+      c.fillStyle = bypassed ? RGBA(44, 16, 16, 245) : RGBA(8, 18, 12, 245);
       c.fill();
 
-      // 3. Emerald glass gel body (balanced slightly darker for crisp text contrast)
+      // 3. Deep glossy emerald glass body (exact original #04 palette)
       const float ix = lx + 1.8f, iy = ly + 1.8f, iw = lw - 3.6f, ih = lh - 3.6f;
       const float irad = ih * 0.5f;
-      const RGBA botCol = bypassed ? RGBA(66, 22, 20, 255)  : RGBA(16, 80, 42, 255);
-      const RGBA midCol = bypassed ? RGBA(92, 32, 28, 255)  : RGBA(28, 116, 62, 255);
-      const RGBA topCol = bypassed ? RGBA(116, 44, 38, 255) : RGBA(50, 158, 90, 255);
+      const RGBA botCol = bypassed ? RGBA(42, 12, 12, 255) : RGBA( 8,  36, 20, 255);
+      const RGBA midCol = bypassed ? RGBA(72, 22, 20, 255) : RGBA(18,  76, 42, 255);
+      const RGBA topCol = bypassed ? RGBA(98, 34, 30, 255) : RGBA(38, 124, 70, 255);
 
       ui.pathRoundedRect(c, ix, iy, iw, ih, irad);
       c.fillStyle = botCol;
       c.fill();
 
-      ui.pathRoundedRect(c, ix + 0.5f, iy + 0.4f, iw - 1.0f, ih * 0.74f, irad * 0.74f);
+      ui.pathRoundedRect(c, ix + 0.5f, iy + 0.4f, iw - 1.0f, ih * 0.72f, irad * 0.72f);
       c.fillStyle = midCol;
       c.fill();
 
-      ui.pathRoundedRect(c, ix + 2.0f, iy + 0.7f, iw - 4.0f, ih * 0.46f, irad * 0.46f);
+      ui.pathRoundedRect(c, ix + 2.0f, iy + 0.8f, iw - 4.0f, ih * 0.46f, irad * 0.46f);
       c.fillStyle = topCol;
       c.fill();
 
       // Glossy top specular reflection capsule
-      ui.pathRoundedRect(c, ix + 10.0f, iy + 1.6f, iw - 20.0f, ih * 0.34f, ih * 0.17f);
-      c.fillStyle = RGBA(224, 255, 234, 58);
+      ui.pathRoundedRect(c, ix + 8.0f, iy + 1.8f, iw - 16.0f, ih * 0.34f, ih * 0.17f);
+      c.fillStyle = RGBA(220, 255, 232, 52);
       c.fill();
 
       // Subtle bottom internal bounce
-      ui.pathRoundedRect(c, ix + 14.0f, iy + ih - 4.4f, iw - 28.0f, 3.0f, 1.5f);
-      c.fillStyle = bypassed ? RGBA(240, 100, 92, 56) : RGBA(110, 240, 156, 62);
+      ui.pathRoundedRect(c, ix + 14.0f, iy + ih - 4.5f, iw - 28.0f, 2.8f, 1.4f);
+      c.fillStyle = bypassed ? RGBA(220, 90, 84, 42) : RGBA(120, 255, 168, 42);
       c.fill();
 
       // 4. Dark recessed circular hex-core bay on left end of pill
       const float hx = lx + 20.0f;
       const float hy = ly + lh * 0.5f;
-      ui.fillCircle(c, hx, hy, 15.5f, RGBA(6, 16, 10, 252), _scale);
-      ui.strokeCircle(c, hx, hy, 15.2f, bypassed ? RGBA(204, 88, 82, 165) : RGBA(104, 208, 138, 165), 1.1f, _scale);
+      ui.fillCircle(c, hx, hy, 15.5f, RGBA(6, 16, 10, 250), _scale);
+      ui.strokeCircle(c, hx, hy, 15.2f, bypassed ? RGBA(184, 82, 76, 145) : RGBA(96, 184, 128, 145), 1.0f, _scale);
       drawHexCoreIcon(c, hx, hy, 10.6f, accent);
 
       // 5. Crisp high-contrast title + subtitle with dark shadow
       ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER",
-                 lx + 46.2f, ly + 13.8f, 14.8f, RGBA(4, 18, 9, 235), HorizontalAlignment.left);
+                 lx + 46.0f, ly + 13.5f, 14.8f, RGBA(4, 14, 8, 220), HorizontalAlignment.left);
       ui.drawTxt(_font, cropped, dirty, _scale, "KDR MAXIMIZER",
-                 lx + 45.2f, ly + 12.8f, 14.8f, RGBA(246, 255, 249, 255), HorizontalAlignment.left);
+                 lx + 45.2f, ly + 12.7f, 14.8f, RGBA(240, 255, 246, 255), HorizontalAlignment.left);
 
       ui.drawTxt(_font, cropped, dirty, _scale, "3-BAND + TRUE-PEAK MASTER",
-                 lx + 46.6f, ly + 26.4f, 8.0f, RGBA(4, 18, 9, 210), HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "3-BAND + TRUE-PEAK MASTER",
-                 lx + 46.0f, ly + 25.8f, 8.0f, RGBA(220, 255, 232, 245), HorizontalAlignment.left);
+                 lx + 46.0f, ly + 25.8f, 8.0f, RGBA(176, 248, 200, 230), HorizontalAlignment.left);
     }
 
     // Center: 3D CG prev/next buttons flanking recessed green LCD Preset Window
@@ -1514,10 +1509,10 @@ nothrow @nogc:
   /// Helper: small HD/STD resolution toggle pill in top-right of HUD monitor.
   private void drawHudHdToggle(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     drawCgButton(c, MON_X + MON_W - 44.0f, MON_Y + 2.0f, 38.0f, 15.0f, 3.0f,
-                 _hiRes ? RGBA(22, 96, 86, 255) : RGBA(42, 56, 48, 255), _hiRes, colPhosLow);
+                 _hiRes ? RGBA(22, 92, 48, 255) : RGBA(42, 56, 48, 255), _hiRes, colPhosMaster);
     ui.drawTxt(_font, cropped, dirty, _scale, _hiRes ? "HD" : "STD",
                MON_X + MON_W - 25.0f, MON_Y + 9.6f, 7.6f,
-               _hiRes ? RGBA(222, 255, 250, 255) : colTextMuted, HorizontalAlignment.center);
+               _hiRes ? colPhosHot : colTextMuted, HorizontalAlignment.center);
   }
 
   /// 3D Perspective Waterfall Spectrogram Terrain (shared via kdr.viz, STD 32x32 / HD 64x64).
