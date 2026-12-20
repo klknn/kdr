@@ -15,6 +15,7 @@ module kdr.scope_.dsp;
 
 import core.atomic : atomicStore, atomicLoad;
 import std.math : cos, sin, exp, log, log10, pow, sqrt, fabs, PI;
+import kdr.viz : VizAnalyzer;
 
 private enum float PI_F = cast(float) PI;
 
@@ -103,34 +104,31 @@ struct TruePeak4x {
 
 /// Complete real-time analysis & metering engine.
 struct ScopeEngine {
-  enum int FFT_N       = 1024;
-  enum int SPEC_BINS   = 128;
-  enum int SPEC3D_T    = 32;
-  enum int SPEC3D_B    = 32;
-  enum int VEC_LEN     = 256;
-  enum int HIST_LEN    = 540; // ~108 s at 0.2 s/frame
+  enum int HIST_LEN = 540; // ~108 s at 0.2 s/frame
 
   float sr = 48000.0f;
   bool frozen = false;
-  int fftSpeed = 1; // 0=FAST, 1=MED, 2=SLOW
   float truePeakCeilDb = -1.0f;
 
+  // Shared 2048-pt FFT / 64x64 3D / 1024-pt Vectorscope / 8-Band Correlation engine
+  VizAnalyzer viz;
+
   // --- Atomic instant meters for GUI ---
-  shared float peakL        = 0.0f;
-  shared float peakR        = 0.0f;
-  shared float rmsL         = 0.0f;
-  shared float rmsR         = 0.0f;
-  shared float truePeakL    = 0.0f;
-  shared float truePeakR    = 0.0f;
+  shared float peakL         = 0.0f;
+  shared float peakR         = 0.0f;
+  shared float rmsL          = 0.0f;
+  shared float rmsR          = 0.0f;
+  shared float truePeakL     = 0.0f;
+  shared float truePeakR     = 0.0f;
   shared float maxTruePeakDb = -120.0f;
-  shared float maxPeakLDb   = -120.0f;
-  shared float maxPeakRDb   = -120.0f;
+  shared float maxPeakLDb    = -120.0f;
+  shared float maxPeakRDb    = -120.0f;
   shared int   truePeakClips = 0;
-  shared float psrDb        = 0.0f; // Peak-to-Short-Term Loudness Ratio
-  shared float plrDb        = 0.0f; // Peak-to-Integrated Loudness Ratio
-  shared float correlation  = 1.0f;
-  shared float balance      = 0.0f; // -1 (L) .. +1 (R)
-  shared float stereoWidth  = 0.0f; // 0..200% (0=mono, 100=equal M/S, 200=pure side)
+  shared float psrDb         = 0.0f; // Peak-to-Short-Term Loudness Ratio
+  shared float plrDb         = 0.0f; // Peak-to-Integrated Loudness Ratio
+  shared float correlation   = 1.0f;
+  shared float balance       = 0.0f; // -1 (L) .. +1 (R)
+  shared float stereoWidth   = 0.0f; // 0..200% (0=mono, 100=equal M/S, 200=pure side)
 
   // --- Loudness (ITU-R BS.1770-4) ---
   shared float lufsMomentary  = -70.0f;
@@ -138,28 +136,7 @@ struct ScopeEngine {
   shared float lufsIntegrated = -70.0f;
   shared float lufsLra        = 0.0f;
 
-  // --- Spectrum Analyzer (128 log bins, dB -90..0) ---
-  float[SPEC_BINS] specDb     = -90.0f;
-  float[SPEC_BINS] specPeakDb = -90.0f;
-  float[SPEC_BINS] specMidDb  = -90.0f;
-  float[SPEC_BINS] specSideDb = -90.0f;
-  float[SPEC_BINS] specLDb    = -90.0f;
-  float[SPEC_BINS] specRDb    = -90.0f;
-
-  // --- 8-Band Multiband Phase Correlation (-1..+1) ---
-  enum int CORR_BANDS = 8;
-  float[CORR_BANDS] bandCorr = 1.0f;
-
-  // --- 3D Spectrogram Waterfall (32 time slices x 32 log bands, dB -72..0) ---
-  float[SPEC3D_B][SPEC3D_T] spec3dHist;
-  shared int spec3dHead = 0;
-
-  // --- Sound Field Polar Vectorscope Ring ---
-  float[VEC_LEN] vecL = 0.0f;
-  float[VEC_LEN] vecR = 0.0f;
-  shared int vecHead = 0;
-
-  // --- Loudness History Ring (180 frames, ~0.2 s/step = 36 s window) ---
+  // --- Loudness History Ring (540 frames, ~0.2 s/step = 108 s window) ---
   float[HIST_LEN] histMom = -70.0f;
   float[HIST_LEN] histSht = -70.0f;
   float[HIST_LEN] histInt = -70.0f;
@@ -191,20 +168,6 @@ struct ScopeEngine {
     float rmsAccL = 0.0f, rmsAccR = 0.0f;
     float rmsAccM = 0.0f, rmsAccS = 0.0f;
     float corrAlpha = 0.999f;
-
-    // Dual-channel FFT capture buffer & workspace
-    float[FFT_N] fftRingL = 0.0f;
-    float[FFT_N] fftRingR = 0.0f;
-    int fftWritePos = 0;
-    int fftHopCounter = 0;
-    float[FFT_N] fftReL = 0.0f;
-    float[FFT_N] fftImL = 0.0f;
-    float[FFT_N] fftReR = 0.0f;
-    float[FFT_N] fftImR = 0.0f;
-    float[FFT_N] hannWin = 0.0f;
-    bool hannInit = false;
-
-    int vecDecim = 0;
   }
 
   @nogc nothrow:
@@ -227,13 +190,7 @@ struct ScopeEngine {
     if (blockLenSamples < 64) blockLenSamples = 64;
     corrAlpha = exp(-1.0f / (sr * 0.12f));
 
-    if (!hannInit) {
-      foreach (i; 0 .. FFT_N) {
-        hannWin[i] = 0.5f - 0.5f * cos(2.0f * PI_F * cast(float) i / cast(float)(FFT_N - 1));
-      }
-      hannInit = true;
-    }
-
+    viz.init(sr);
     resetMeters();
   }
 
@@ -273,31 +230,12 @@ struct ScopeEngine {
     rmsAccL = 0.0f; rmsAccR = 0.0f;
     rmsAccM = 0.0f; rmsAccS = 0.0f;
 
-    specDb[] = -90.0f;
-    specPeakDb[] = -90.0f;
-    specMidDb[] = -90.0f;
-    specSideDb[] = -90.0f;
-    specLDb[] = -90.0f;
-    specRDb[] = -90.0f;
-    bandCorr[] = 1.0f;
-    foreach (t; 0 .. SPEC3D_T)
-      foreach (b; 0 .. SPEC3D_B)
-        spec3dHist[t][b] = -72.0f;
-    atomicStore(spec3dHead, 0);
-
-    vecL[] = 0.0f;
-    vecR[] = 0.0f;
-    atomicStore(vecHead, 0);
+    viz.reset();
 
     histMom[] = -70.0f;
     histSht[] = -70.0f;
     histInt[] = -70.0f;
     atomicStore(histHead, 0);
-
-    fftRingL[] = 0.0f;
-    fftRingR[] = 0.0f;
-    fftWritePos = 0;
-    fftHopCounter = 0;
   }
 
   void resetPeakHoldOnly() {
@@ -305,7 +243,7 @@ struct ScopeEngine {
     atomicStore(maxPeakLDb, -120.0f);
     atomicStore(maxPeakRDb, -120.0f);
     atomicStore(truePeakClips, 0);
-    specPeakDb[] = -90.0f;
+    viz.resetPeakHold();
   }
 
   void processBlock(const(float)* inL, const(float)* inR, float* outL, float* outR, int frames) {
@@ -357,23 +295,8 @@ struct ScopeEngine {
         finishLoudnessBlock();
       }
 
-      // Vectorscope decimation (store every 2nd sample for dense 256-pt cloud)
-      if ((vecDecim++ & 1) == 0) {
-        const int vh = atomicLoad(vecHead);
-        vecL[vh] = l;
-        vecR[vh] = r;
-        atomicStore(vecHead, (vh + 1) & (VEC_LEN - 1));
-      }
-
-      // Dual-channel FFT ring capture
-      fftRingL[fftWritePos] = l;
-      fftRingR[fftWritePos] = r;
-      fftWritePos = (fftWritePos + 1) & (FFT_N - 1);
-      fftHopCounter++;
-      if (fftHopCounter >= 512) {
-        fftHopCounter = 0;
-        computeFftFrame();
-      }
+      // Feed shared high-definition visualization analyzer (2048-pt FFT + 64x64 3D + 1024-pt vectorscope)
+      viz.pushSample(l, r);
     }
 
     // Publish block meters atomically
@@ -506,142 +429,6 @@ struct ScopeEngine {
       histInt[hh] = atomicLoad(lufsIntegrated);
       atomicStore(histHead, (hh + 1) % HIST_LEN);
     }
-  }
-
-  private static void runRadix2Fft(ref float[FFT_N] re, ref float[FFT_N] im) pure @safe {
-    int j = 0;
-    foreach (i; 1 .. FFT_N) {
-      int bit = FFT_N >> 1;
-      for (; (j & bit) != 0; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) {
-        const float tr = re[i]; re[i] = re[j]; re[j] = tr;
-        const float ti = im[i]; im[i] = im[j]; im[j] = ti;
-      }
-    }
-    for (int len = 2; len <= FFT_N; len <<= 1) {
-      const float ang = -2.0f * PI_F / cast(float) len;
-      const float wLenR = cos(ang);
-      const float wLenI = sin(ang);
-      const int half = len >> 1;
-      for (int i = 0; i < FFT_N; i += len) {
-        float wR = 1.0f, wI = 0.0f;
-        foreach (k; 0 .. half) {
-          const int u = i + k;
-          const int v = u + half;
-          const float vr = re[v] * wR - im[v] * wI;
-          const float vi = re[v] * wI + im[v] * wR;
-          re[v] = re[u] - vr;
-          im[v] = im[u] - vi;
-          re[u] += vr;
-          im[u] += vi;
-          const float nextR = wR * wLenR - wI * wLenI;
-          wI = wR * wLenI + wI * wLenR;
-          wR = nextR;
-        }
-      }
-    }
-  }
-
-  private void computeFftFrame() {
-    foreach (i; 0 .. FFT_N) {
-      const int idx = (fftWritePos + i) & (FFT_N - 1);
-      const float w = hannWin[i];
-      fftReL[i] = fftRingL[idx] * w;
-      fftImL[i] = 0.0f;
-      fftReR[i] = fftRingR[idx] * w;
-      fftImR[i] = 0.0f;
-    }
-
-    runRadix2Fft(fftReL, fftImL);
-    runRadix2Fft(fftReR, fftImR);
-
-    const float smooth = (fftSpeed == 0) ? 0.35f : ((fftSpeed == 1) ? 0.65f : 0.84f);
-    const float peakFall = (fftSpeed == 0) ? 0.55f : ((fftSpeed == 1) ? 0.22f : 0.10f);
-    const float invNorm = 2.0f / cast(float) FFT_N;
-    const float nyq = sr * 0.5f;
-    const float fMin = 20.0f;
-    const float fMax = (nyq < 20000.0f) ? nyq : 20000.0f;
-    const float logRatio = log(fMax / fMin);
-
-    // 1. Update 128-bin log Spectrum Analyzer (L+R, Mid, Side, L, R) + Peak Hold
-    foreach (b; 0 .. SPEC_BINS) {
-      const float u0 = cast(float) b / cast(float) SPEC_BINS;
-      const float u1 = cast(float)(b + 1) / cast(float) SPEC_BINS;
-      const float f0 = fMin * exp(u0 * logRatio);
-      const float f1 = fMin * exp(u1 * logRatio);
-      int k0 = cast(int)(f0 * cast(float) FFT_N / sr);
-      int k1 = cast(int)(f1 * cast(float) FFT_N / sr);
-      if (k0 < 1) k0 = 1;
-      if (k1 <= k0) k1 = k0 + 1;
-      if (k1 > FFT_N / 2) k1 = FFT_N / 2;
-
-      float maxM2 = 0.0f, maxS2 = 0.0f, maxL2 = 0.0f, maxR2 = 0.0f;
-      foreach (k; k0 .. k1) {
-        const float lR = fftReL[k], lI = fftImL[k];
-        const float rR = fftReR[k], rI = fftImR[k];
-        const float mR = 0.5f * (lR + rR), mI = 0.5f * (lI + rI);
-        const float sR = 0.5f * (rR - lR), sI = 0.5f * (rI - lI);
-        const float m2 = mR * mR + mI * mI;
-        const float s2 = sR * sR + sI * sI;
-        const float l2 = lR * lR + lI * lI;
-        const float r2 = rR * rR + rI * rI;
-        if (m2 > maxM2) maxM2 = m2;
-        if (s2 > maxS2) maxS2 = s2;
-        if (l2 > maxL2) maxL2 = l2;
-        if (r2 > maxR2) maxR2 = r2;
-      }
-
-      const float dbM = clampF(linToDb(sqrt(maxM2) * invNorm) + 6.0f, -90.0f, 0.0f);
-      const float dbS = clampF(linToDb(sqrt(maxS2) * invNorm) + 6.0f, -90.0f, 0.0f);
-      const float dbL = clampF(linToDb(sqrt(maxL2) * invNorm) + 6.0f, -90.0f, 0.0f);
-      const float dbR = clampF(linToDb(sqrt(maxR2) * invNorm) + 6.0f, -90.0f, 0.0f);
-
-      specDb[b]     = specDb[b]     * smooth + dbM * (1.0f - smooth);
-      specMidDb[b]  = specDb[b];
-      specSideDb[b] = specSideDb[b] * smooth + dbS * (1.0f - smooth);
-      specLDb[b]    = specLDb[b]    * smooth + dbL * (1.0f - smooth);
-      specRDb[b]    = specRDb[b]    * smooth + dbR * (1.0f - smooth);
-
-      if (specDb[b] > specPeakDb[b]) specPeakDb[b] = specDb[b];
-      else specPeakDb[b] = clampF(specPeakDb[b] - peakFall, -90.0f, 0.0f);
-    }
-
-    // 2. 8-Band Multiband Phase Correlation via cross-spectrum Re(L * conj(R)) / sqrt(|L|^2 * |R|^2)
-    static immutable float[9] corrEdges = [20.0f, 90.0f, 180.0f, 360.0f, 720.0f, 1440.0f, 2880.0f, 5760.0f, 18000.0f];
-    foreach (cb; 0 .. CORR_BANDS) {
-      int k0 = cast(int)(corrEdges[cb]     * cast(float) FFT_N / sr);
-      int k1 = cast(int)(corrEdges[cb + 1] * cast(float) FFT_N / sr);
-      if (k0 < 1) k0 = 1;
-      if (k1 <= k0) k1 = k0 + 1;
-      if (k1 > FFT_N / 2) k1 = FFT_N / 2;
-
-      float sumLR = 0.0f, sumLL = 0.0f, sumRR = 0.0f;
-      foreach (k; k0 .. k1) {
-        const float lR = fftReL[k], lI = fftImL[k];
-        const float rR = fftReR[k], rI = fftImR[k];
-        sumLR += lR * rR + lI * rI;
-        sumLL += lR * lR + lI * lI;
-        sumRR += rR * rR + rI * rI;
-      }
-      const float cVal = (sumLL > 1e-9f && sumRR > 1e-9f)
-        ? clampF(sumLR / sqrt(sumLL * sumRR), -1.0f, 1.0f)
-        : 0.0f;
-      bandCorr[cb] = bandCorr[cb] * 0.72f + cVal * 0.28f;
-    }
-
-    // 3. Push new 32-band slice into 3D Spectrogram Waterfall
-    const int head = atomicLoad(spec3dHead);
-    foreach (b; 0 .. SPEC3D_B) {
-      const int s0 = (b * SPEC_BINS) / SPEC3D_B;
-      const int s1 = ((b + 1) * SPEC_BINS) / SPEC3D_B;
-      float m = -90.0f;
-      foreach (s; s0 .. s1) {
-        if (specDb[s] > m) m = specDb[s];
-      }
-      spec3dHist[head][b] = clampF(m, -72.0f, 0.0f);
-    }
-    atomicStore(spec3dHead, (head + 1) % SPEC3D_T);
   }
 }
 

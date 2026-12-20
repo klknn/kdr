@@ -29,6 +29,7 @@ import std.math : cos, sin, exp, fabs, log10, pow, sqrt, tanh, PI, SQRT1_2;
 
 import kdr.maximizer.params;
 import kdr.maximizer.presets;
+import kdr.viz : VizAnalyzer;
 
 @nogc nothrow:
 
@@ -926,7 +927,10 @@ struct MaximizerEngine {
   shared(float) meterMasterRmsDb = -96.0f;
   float rmsSqAccum = 0.0f;
 
-  // FFT Spectrum ring for BANDS & 3D Waterfall views
+  // Shared 2048-pt FFT / 64x64 3D Waterfall / 1024-pt Vectorscope analyzer
+  VizAnalyzer viz;
+
+  // FFT Spectrum ring for BANDS & 3D Waterfall views (legacy 64-bin kept synced from viz)
   float[FFT_SIZE] fftRing = 0.0f;
   int fftWriteIdx = 0;
   int fftHopCounter = 0;
@@ -988,6 +992,7 @@ struct MaximizerEngine {
     foreach (i; 0 .. SPEC_BINS) atomicStore(specBinsDb[i], -96.0f);
     foreach (t; 0 .. SPEC_3D_HIST) spec3dHist[t][] = -72.0f;
     atomicStore(spec3dWriteIdx, 0);
+    viz.init(cast(float) sampleRate);
   }
 
   int latencySamples(in MaximizerConfig cfg) const pure @safe {
@@ -1272,6 +1277,9 @@ struct MaximizerEngine {
         }
         atomicStore(histWriteIdx, wIdx);
       }
+
+      // Feed shared high-definition visualization analyzer (2048-pt FFT + 64x64 3D + 1024-pt vectorscope)
+      viz.pushSample(yL, yR);
 
       // Feed spectrum ring
       fftRing[fftWriteIdx] = 0.5f * (yL + yR);

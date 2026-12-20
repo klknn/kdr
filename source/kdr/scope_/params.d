@@ -25,6 +25,7 @@ enum ScopeParam : int {
   fieldMode,        // Sound field mode: 0=POLAR, 1=LISS, 2=CORR (8-band)
   theme3d,          // 3D spectrogram palette: 0=PHOS, 1=THERM, 2=CYBER
   histSpan,         // Loudness history span: 0=18s, 1=36s, 2=108s
+  hiRes,            // High-Definition visualization mode (64x64 3D, 256-bin FFT, 1024-pt CRT cloud)
   count
 }
 
@@ -65,5 +66,6 @@ Parameter[] buildScopeParameters() {
   ps ~= mallocNew!IntegerParameter    (ScopeParam.fieldMode,    "Field Mode",  "",       0,     2,      0);
   ps ~= mallocNew!IntegerParameter    (ScopeParam.theme3d,      "3D Theme",    "",       0,     2,      0);
   ps ~= mallocNew!IntegerParameter    (ScopeParam.histSpan,     "Hist Span",   "",       0,     2,      1);
+  ps ~= mallocNew!BoolParameter       (ScopeParam.hiRes,        "HD Viz",      true);
   return ps.releaseData();
 }

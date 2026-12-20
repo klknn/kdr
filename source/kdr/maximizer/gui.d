@@ -34,6 +34,7 @@ version (unittest) import dplug.window.window : MouseButton, WindowPixelFormat;
 import ui = kdr.ui;
 import kdr.ui : clampF, clampI, snapF, snapToScale, physBorder, inRect, hitDial,
   drawThickLine, drawArc, drawPowerIcon, fmtPct, fmtDb1, fmtHz;
+import kdr.viz : drawViz3dSpectrogram, drawVizSpectrum, drawVizSoundField;
 import kdr.maximizer.params;
 import kdr.maximizer.presets : maximizerPresetNames, BandConfig, MasterConfig;
 import kdr.maximizer.dsp : MaximizerEngine, evalBandTransferDb, evalMasterTransferDb, dbToLin;
@@ -465,6 +466,13 @@ nothrow @nogc:
         pWriteInt(_params[MaxParam.activeBand], b, hasHost());
         return Click.handled;
       }
+    }
+
+    // 5b. HUD HD/STD visualization resolution toggle (in 3D / BAND / FIELD views)
+    if (_viewMode != MaxViewMode.monitor && inRect(lx, ly, MON_X + MON_W - 44.0f, MON_Y + 2.0f, 38.0f, 15.0f)) {
+      _hiRes = !_hiRes;
+      setDirtyWhole();
+      return Click.handled;
     }
 
     // 5b. Phase 3 Engine Mode Buttons: EXCITER (TAPE/TUBE/WARM/RETRO), M/S, LINEAR-PHASE
@@ -1479,33 +1487,11 @@ nothrow @nogc:
       }
     }
 
-    // Smooth 2000s Ozone-style 64-bin glowing phosphor FFT curve + translucent gradient fill
-    if (_client !is null) {
-      enum int BINS = MaximizerEngine.SPEC_BINS;
-      const float bw = mw / cast(float)(BINS - 1);
-      float prevX = mx, prevY = my + mh;
-      foreach (i; 0 .. BINS) {
-        const float db = atomicLoad(_client.engine.specBinsDb[i]);
-        const float norm = clampF((db + 64.0f) / 64.0f, 0.0f, 1.0f);
-        const float x = mx + cast(float) i * bw;
-        const float y = my + (1.0f - norm) * mh;
-        if (norm > 0.01f) {
-          const float hBar = my + mh - y;
-          const float topSlice = (hBar > 14.0f) ? 14.0f : hBar;
-          c.fillStyle = RGBA(34, 152, 74, 74);
-          c.fillRect(x, y + topSlice, bw + 0.7f, hBar - topSlice);
-          c.fillStyle = RGBA(62, 236, 118, 118);
-          c.fillRect(x, y, bw + 0.7f, topSlice + 0.5f);
-        }
-        if (i > 0) {
-          drawThickLine(c, prevX, prevY, x, y, 4.0f, RGBA(60, 248, 116, 48));
-          drawThickLine(c, prevX, prevY, x, y, 1.8f, colPhosMaster);
-          drawThickLine(c, prevX, prevY, x, y, 0.8f, colPhosHot);
-        }
-        prevX = x;
-        prevY = y;
-      }
-    }
+    // Shared 2048-pt HD/STD log FFT spectrum + hover Hz/Note/dB HUD via kdr.viz
+    drawVizSpectrum(c, _font, cropped, dirty, _scale,
+                    (_client !is null) ? &_client.engine.viz : null,
+                    mx, my, mw - 26.0f, mh - 14.0f,
+                    0, 1, true, _hiRes, _hoverX, _hoverY);
 
     // Sleek 2000s glowing vertical crossover lines + 3D metallic orb drag handles
     void drawXoverHandle(float x, RGBA col, const(char)[] hzTxt) {
@@ -1519,211 +1505,51 @@ nothrow @nogc:
     drawXoverHandle(xLo, colPhosLow,  fmtHz(loHz, loBuf));
     drawXoverHandle(xHi, colPhosHigh, fmtHz(hiHz, hiBuf));
 
-    ui.drawTxt(_font, cropped, dirty, _scale, "MULTIBAND SPECTRUM & CROSSOVER (DRAG HANDLES)",
-               mx + 2.0f, MON_Y + 8.0f, 9.2f, colLcdText, HorizontalAlignment.left);
+    ui.drawTxt(_font, cropped, dirty, _scale,
+               _hiRes ? "MULTIBAND HD SPECTRUM & CROSSOVER (DRAG HANDLES)" : "MULTIBAND SPECTRUM & CROSSOVER (DRAG HANDLES)",
+               mx + 2.0f, MON_Y + 8.0f, 9.0f, colLcdText, HorizontalAlignment.left);
+    drawHudHdToggle(c, cropped, dirty);
   }
 
-  /// 3D Perspective Waterfall Spectrogram Terrain (frequency x time x amplitude).
+  /// Helper: small HD/STD resolution toggle pill in top-right of HUD monitor.
+  private void drawHudHdToggle(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
+    drawCgButton(c, MON_X + MON_W - 44.0f, MON_Y + 2.0f, 38.0f, 15.0f, 3.0f,
+                 _hiRes ? RGBA(22, 96, 86, 255) : RGBA(42, 56, 48, 255), _hiRes, colPhosLow);
+    ui.drawTxt(_font, cropped, dirty, _scale, _hiRes ? "HD" : "STD",
+               MON_X + MON_W - 25.0f, MON_Y + 9.6f, 7.6f,
+               _hiRes ? RGBA(222, 255, 250, 255) : colTextMuted, HorizontalAlignment.center);
+  }
+
+  /// 3D Perspective Waterfall Spectrogram Terrain (shared via kdr.viz, STD 32x32 / HD 64x64).
   private void drawSpec3D(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     const float mx = MON_X + 6.0f;
     const float my = MON_Y + 18.0f;
     const float mw = MON_W - 12.0f;
     const float mh = MON_H - 26.0f;
 
-    // Perspective projection helper: u in [0..1] (freq), z in [0..1] (0=oldest/back, 1=newest/front), h in [0..1]
-    void proj3d(float u, float z, float h, out float sx, out float sy) {
-      const float persp = 0.60f + 0.40f * z;
-      const float cx = mx + mw * 0.50f;
-      // Slight isometric tilt to the right as depth moves back
-      const float xShift = (0.5f - z) * 34.0f;
-      const float halfW = mw * 0.43f * persp;
-      sx = cx + xShift + (u - 0.5f) * 2.0f * halfW;
-      const float baseY = my + mh * (0.34f + 0.55f * z);
-      const float ampH  = mh * (0.28f + 0.16f * z);
-      sy = baseY - h * ampH;
-    }
+    drawViz3dSpectrogram(c, _font, cropped, dirty, _scale,
+                         (_client !is null) ? &_client.engine.viz : null,
+                         mx, my, mw, mh, 0, 0, _hiRes);
 
-    // 1. Draw 3D perspective floor grid & back vertical axis wall
-    foreach (i; 0 .. 5) {
-      const float u = cast(float) i / 4.0f;
-      float x0, y0, x1, y1;
-      proj3d(u, 0.0f, 0.0f, x0, y0);
-      proj3d(u, 1.0f, 0.0f, x1, y1);
-      drawThickLine(c, x0, y0, x1, y1, 0.9f, RGBA(28, 76, 44, 150));
-      // Back wall vertical tick
-      float bx, by;
-      proj3d(u, 0.0f, 1.0f, bx, by);
-      drawThickLine(c, x0, y0, bx, by, 0.8f, RGBA(22, 60, 36, 120));
-    }
-    foreach (j; 0 .. 5) {
-      const float z = cast(float) j / 4.0f;
-      float x0, y0, x1, y1;
-      proj3d(0.0f, z, 0.0f, x0, y0);
-      proj3d(1.0f, z, 0.0f, x1, y1);
-      drawThickLine(c, x0, y0, x1, y1, 0.9f, RGBA(28, 76, 44, 145));
-    }
-
-    // 2. Render 3D shaded terrain mesh back-to-front (painter's algorithm)
-    if (_client !is null) {
-      enum int T = MaximizerEngine.SPEC_3D_HIST;
-      enum int B = MaximizerEngine.SPEC_3D_BINS;
-      const int wIdx = atomicLoad(_client.engine.spec3dWriteIdx);
-
-      // Compute normalized heights for all slices
-      float[B][T] hGrid = 0.0f;
-      foreach (t; 0 .. T) {
-        const int sliceIdx = (wIdx + 1 + t) % T; // t=0 oldest (back), t=T-1 newest (front)
-        foreach (b; 0 .. B) {
-          const float db = _client.engine.spec3dHist[sliceIdx][b];
-          hGrid[t][b] = clampF((db + 64.0f) / 64.0f, 0.0f, 1.0f);
-        }
-      }
-
-      foreach (t; 0 .. T - 1) {
-        const float z0 = cast(float) t / cast(float)(T - 1);
-        const float z1 = cast(float)(t + 1) / cast(float)(T - 1);
-        const float depthFade = 0.42f + 0.58f * z1;
-
-        foreach (b; 0 .. B - 1) {
-          const float u0 = cast(float) b / cast(float)(B - 1);
-          const float u1 = cast(float)(b + 1) / cast(float)(B - 1);
-          const float h00 = hGrid[t][b];
-          const float h10 = hGrid[t][b + 1];
-          const float h11 = hGrid[t + 1][b + 1];
-          const float h01 = hGrid[t + 1][b];
-
-          float x00, y00, x10, y10, x11, y11, x01, y01;
-          proj3d(u0, z0, h00, x00, y00);
-          proj3d(u1, z0, h10, x10, y10);
-          proj3d(u1, z1, h11, x11, y11);
-          proj3d(u0, z1, h01, x01, y01);
-
-          // Lambertian-style terrain slope + elevation shading (iconic green 3D spectrogram!)
-          const float hAvg = 0.25f * (h00 + h10 + h11 + h01);
-          const float slope = clampF(0.5f + ((h00 + h10) - (h01 + h11)) * 2.2f, 0.0f, 1.0f);
-          const float lit = clampF((0.20f + hAvg * 0.72f + slope * 0.32f) * depthFade, 0.0f, 1.0f);
-
-          RGBA qCol;
-          if (hAvg > 0.72f) {
-            qCol = lerpCol(RGBA(136, 232, 92, 245), RGBA(236, 255, 198, 255), (hAvg - 0.72f) / 0.28f);
-          } else {
-            qCol = lerpCol(RGBA(16, 48, 22, 238), RGBA(124, 224, 96, 245), lit);
-          }
-
-          c.beginPath();
-          c.moveTo(x00, y00); c.lineTo(x10, y10);
-          c.lineTo(x11, y11); c.lineTo(x01, y01);
-          c.closePath();
-          c.fillStyle = qCol;
-          c.fill();
-
-          // Subtle luminous wireframe ridge on front edge of quad
-          if ((t & 1) == 0 || t == T - 2) {
-            drawThickLine(c, x01, y01, x11, y11, (t == T - 2) ? 1.4f : 0.75f,
-                          (t == T - 2) ? colPhosHot : RGBA(168, 255, 186, cast(ubyte)(48 + 75 * z1)));
-          }
-        }
-      }
-
-      // 3. Solid dark-emerald 3D front slab skirt under newest slice (gives chunky floating block feel!)
-      foreach (b; 0 .. B - 1) {
-        const float u0 = cast(float) b / cast(float)(B - 1);
-        const float u1 = cast(float)(b + 1) / cast(float)(B - 1);
-        float tx0, ty0, tx1, ty1, bx0, by0, bx1, by1;
-        proj3d(u0, 1.0f, hGrid[T - 1][b],     tx0, ty0);
-        proj3d(u1, 1.0f, hGrid[T - 1][b + 1], tx1, ty1);
-        proj3d(u0, 1.0f, 0.0f,                bx0, by0);
-        proj3d(u1, 1.0f, 0.0f,                bx1, by1);
-        c.beginPath();
-        c.moveTo(tx0, ty0); c.lineTo(tx1, ty1);
-        c.lineTo(bx1, by1); c.lineTo(bx0, by0);
-        c.closePath();
-        c.fillStyle = RGBA(14, 46, 24, 235);
-        c.fill();
-      }
-      // Front base rim
-      float fx0, fy0, fx1, fy1;
-      proj3d(0.0f, 1.0f, 0.0f, fx0, fy0);
-      proj3d(1.0f, 1.0f, 0.0f, fx1, fy1);
-      drawThickLine(c, fx0, fy0, fx1, fy1, 1.5f, colPhosMaster);
-    }
-
-    // Frequency axis labels along front edge
-    static immutable string[4] fLbls = ["50Hz", "250Hz", "2kHz", "16kHz"];
-    foreach (i; 0 .. 4) {
-      float lx, ly;
-      proj3d(cast(float) i / 3.0f, 1.0f, 0.0f, lx, ly);
-      ui.drawTxt(_font, cropped, dirty, _scale, fLbls[i], lx, ly + 10.0f, 8.2f, colTextMuted, HorizontalAlignment.center);
-    }
-
-    // Tactical HUD Corner Brackets + Title
     drawHudBrackets(c, mx, my, mw, mh, RGBA(110, 255, 152, 210));
-    ui.drawTxt(_font, cropped, dirty, _scale, "[ HUD // 3D SPECTROGRAM WATERFALL ]",
-               mx + 2.0f, MON_Y + 8.0f, 9.2f, colLcdText, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, "FREQ x TIME x AMP",
-               mx + mw - 56.0f, MON_Y + 8.0f, 8.2f, colTextMuted, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale,
+               _hiRes ? "[ HUD // 3D HD 64x64 SPECTROGRAM ]" : "[ HUD // 3D SPECTROGRAM WATERFALL ]",
+               mx + 2.0f, MON_Y + 8.0f, 9.0f, colLcdText, HorizontalAlignment.left);
+    drawHudHdToggle(c, cropped, dirty);
   }
 
-  /// Retro Green Semicircular Sound Field / Polar Lissajous Vectorscope (`FIELD` view).
+  /// Retro Green Semicircular Sound Field / Polar Vectorscope (shared via kdr.viz, STD 256 / HD 1024).
   private void drawSoundField(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     const float mx = MON_X + 6.0f;
     const float my = MON_Y + 18.0f;
     const float mw = MON_W - 12.0f;
     const float mh = MON_H - 26.0f;
 
-    const float cx = mx + mw * 0.48f;
-    const float cy = my + mh - 14.0f;
-    const float rad = mh - 24.0f;
+    drawVizSoundField(c, _font, cropped, dirty, _scale,
+                      (_client !is null) ? &_client.engine.viz : null,
+                      mx, my, mw - 34.0f, mh, 0, _hiRes);
 
-    // 1. Semicircular polar radar arcs (33%, 66%, 100%)
-    foreach (k; 1 .. 4) {
-      const float r = rad * (cast(float) k / 3.0f);
-      drawArc(c, cx, cy, r, PI_F, 2.0f * PI_F, (k == 3) ? colCrtGridMajor : colCrtGrid, (k == 3) ? 1.4f : 1.0f);
-    }
-
-    // Base horizon & radial guides (-90, -45=L, 0=C, +45=R, +90)
-    ui.drawHLine(c, cx - rad, cx + rad, cy, colCrtGridMajor, _scale);
-    static immutable float[3] guideDeg = [-45.0f, 0.0f, 45.0f];
-    foreach (deg; guideDeg) {
-      const float ang = -0.5f * PI_F + deg * (PI_F / 180.0f);
-      drawThickLine(c, cx, cy, cx + cos(ang) * rad, cy + sin(ang) * rad,
-                    (deg == 0.0f) ? 1.2f : 0.9f, (deg == 0.0f) ? colCrtGridMajor : colCrtGrid);
-    }
-
-    ui.drawTxt(_font, cropped, dirty, _scale, "L", cx - rad * 0.74f, cy - rad * 0.74f, 9.0f, colPhosLow, HorizontalAlignment.center);
-    ui.drawTxt(_font, cropped, dirty, _scale, "C", cx,               cy - rad - 7.0f,  9.0f, colLcdText, HorizontalAlignment.center);
-    ui.drawTxt(_font, cropped, dirty, _scale, "R", cx + rad * 0.74f, cy - rad * 0.74f, 9.0f, colPhosHigh, HorizontalAlignment.center);
-    ui.drawTxt(_font, cropped, dirty, _scale, "-S", cx - rad - 10.0f, cy - 2.0f, 8.0f, colTextDim, HorizontalAlignment.center);
-    ui.drawTxt(_font, cropped, dirty, _scale, "+S", cx + rad + 10.0f, cy - 2.0f, 8.0f, colTextDim, HorizontalAlignment.center);
-
-    // 2. Plot 256-sample phosphor green polar vector cloud (M/S rotated 45 deg into upper fan!)
-    if (_client !is null) {
-      enum int N = MaximizerEngine.FIELD_LEN;
-      const int wIdx = atomicLoad(_client.engine.fieldWriteIdx);
-      float prevX = cx, prevY = cy;
-      foreach (i; 0 .. N) {
-        const int idx = (wIdx + 1 + i) & (N - 1);
-        const float l = _client.engine.fieldL[idx];
-        const float r = _client.engine.fieldR[idx];
-        // Mid = vertical axis, Side = horizontal axis; fold into upper semicircle (polar sample fan)
-        const float mid  = (l + r) * 0.7071f;
-        const float side = (r - l) * 0.7071f;
-        const float px = cx + clampF(side, -1.0f, 1.0f) * rad * 0.95f;
-        const float py = cy - clampF(fabs(mid), 0.0f, 1.0f) * rad * 0.95f;
-
-        const float age = cast(float) i / cast(float)(N - 1);
-        const ubyte alpha = cast(ubyte)(36 + age * 190);
-        if (i > 0) {
-          drawThickLine(c, prevX, prevY, px, py, 1.1f, RGBA(52, 238, 114, cast(ubyte)(alpha * 0.55f)));
-        }
-        ui.fillCircle(c, px, py, (age > 0.75f) ? 2.1f : 1.3f,
-                      (age > 0.85f) ? RGBA(196, 255, 214, alpha) : RGBA(60, 248, 116, alpha), _scale);
-        prevX = px;
-        prevY = py;
-      }
-    }
-
-    // 3. Right-side vertical phase correlation column (+1 top .. -1 bottom)
+    // Right-side vertical phase correlation column (+1 top .. -1 bottom)
     const float corr = (_client !is null) ? atomicLoad(_client.engine.meterCorr) : 1.0f;
     const float cbx = mx + mw - 28.0f;
     const float cby = my + 10.0f;
@@ -1741,12 +1567,10 @@ nothrow @nogc:
     ui.drawTxt(_font, cropped, dirty, _scale, "-1", cbx + 7.0f, cby + cbh + 7.0f, 7.5f, colClipRed, HorizontalAlignment.center);
 
     drawHudBrackets(c, mx, my, mw, mh, RGBA(110, 255, 152, 200));
-    char[24] cBuf;
-    const int cn = snprintf(cBuf.ptr, cBuf.length, "CORR %+.2f", cast(double) corr);
-    ui.drawTxt(_font, cropped, dirty, _scale, "[ HUD // SOUND FIELD VECTORSCOPE ]",
-               mx + 2.0f, MON_Y + 8.0f, 9.2f, colLcdText, HorizontalAlignment.left);
-    ui.drawTxt(_font, cropped, dirty, _scale, (cn > 0) ? cBuf[0 .. cn] : "CORR +1.00",
-               mx + mw - 52.0f, MON_Y + 8.0f, 8.5f, (corr < 0.0f) ? colClipRed : colPhosHot, HorizontalAlignment.center);
+    ui.drawTxt(_font, cropped, dirty, _scale,
+               _hiRes ? "[ HUD // HD SOUND FIELD CRT ]" : "[ HUD // SOUND FIELD VECTORSCOPE ]",
+               mx + 2.0f, MON_Y + 8.0f, 9.0f, colLcdText, HorizontalAlignment.left);
+    drawHudHdToggle(c, cropped, dirty);
   }
 
   private void drawSegmentedBar(ref Canvas c, float x, float y, float w, float h,
@@ -2200,6 +2024,7 @@ private:
 
   int _activeBand = BAND_MASTER;
   MaxViewMode _viewMode = MaxViewMode.monitor;
+  bool _hiRes = true;
   ui.ParamDragState _drag;
   int _dragXover = -1; // 0 = lowXover, 1 = highXover
   int _dragCurveMode = 0; // 0=none, 1=thresh, 2=ceil, 3=both

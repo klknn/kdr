@@ -65,7 +65,7 @@ public:
     auto pSpeed  = cast(IntegerParameter) param(ScopeParam.fftSpeed);
     auto pFreeze = cast(BoolParameter)    param(ScopeParam.freeze);
     auto pCeil   = cast(FloatParameter)   param(ScopeParam.truePeakCeil);
-    if (pSpeed !is null)  engine.fftSpeed       = pSpeed.valueAtomic();
+    if (pSpeed !is null)  engine.viz.fftSpeed   = pSpeed.valueAtomic();
     if (pFreeze !is null) engine.frozen         = pFreeze.valueAtomic();
     if (pCeil !is null)   engine.truePeakCeilDb = pCeil.valueAtomic();
 

@@ -31,6 +31,7 @@ version (unittest) import dplug.window.window : MouseButton, WindowPixelFormat;
 
 import ui = kdr.ui;
 import kdr.ui : clampF, clampI, inRect, drawThickLine;
+import kdr.viz : drawViz3dSpectrogram, drawVizSpectrum, drawVizSoundField;
 import kdr.scope_.params;
 import kdr.scope_.dsp : ScopeEngine, linToDb;
 import kdr.scope_.client : ScopeClient;
@@ -232,14 +233,21 @@ public:
     }
 
     // PEAK HOLD toggle
-    if (inRect(lx, ly, 670.0f, 9.0f, 52.0f, 24.0f)) {
+    if (inRect(lx, ly, 666.0f, 9.0f, 44.0f, 24.0f)) {
       pWriteBool(_params[ScopeParam.peakHold], !pReadBool(_params[ScopeParam.peakHold]), hasHost());
       setDirtyWhole();
       return Click.handled;
     }
 
+    // HD Visualization toggle (STD <-> HD)
+    if (inRect(lx, ly, 714.0f, 9.0f, 34.0f, 24.0f)) {
+      pWriteBool(_params[ScopeParam.hiRes], !pReadBool(_params[ScopeParam.hiRes]), hasHost());
+      setDirtyWhole();
+      return Click.handled;
+    }
+
     // FFT SPEED cycle (FAST / MED / SLOW)
-    if (inRect(lx, ly, 728.0f, 9.0f, 52.0f, 24.0f)) {
+    if (inRect(lx, ly, 752.0f, 9.0f, 44.0f, 24.0f)) {
       const int nxt = (pReadInt(_params[ScopeParam.fftSpeed]) + 1) % 3;
       pWriteInt(_params[ScopeParam.fftSpeed], nxt, hasHost());
       setDirtyWhole();
@@ -247,14 +255,14 @@ public:
     }
 
     // FREEZE toggle
-    if (inRect(lx, ly, 786.0f, 9.0f, 64.0f, 24.0f)) {
+    if (inRect(lx, ly, 800.0f, 9.0f, 58.0f, 24.0f)) {
       pWriteBool(_params[ScopeParam.freeze], !pReadBool(_params[ScopeParam.freeze]), hasHost());
       setDirtyWhole();
       return Click.handled;
     }
 
     // RESET all meters & history
-    if (inRect(lx, ly, 856.0f, 9.0f, 88.0f, 24.0f)) {
+    if (inRect(lx, ly, 862.0f, 9.0f, 84.0f, 24.0f)) {
       if (_client !is null) _client.engine.resetMeters();
       _dispPkL = 0.0f; _dispPkR = 0.0f;
       _dispRmsL = 0.0f; _dispRmsR = 0.0f;
@@ -587,26 +595,33 @@ public:
 
     // PEAK HOLD
     const bool pkOn = pReadBool(_params[ScopeParam.peakHold]);
-    drawCgButton(c, 670.0f, 9.0f, 52.0f, 24.0f, 4.0f,
+    drawCgButton(c, 666.0f, 9.0f, 44.0f, 24.0f, 4.0f,
                  pkOn ? RGBA(22, 92, 48, 255) : RGBA(42, 56, 48, 255), pkOn, colPhosGreen);
-    ui.drawTxt(_font, cropped, dirty, _scale, "PEAK", 696.0f, 21.2f, 8.4f,
+    ui.drawTxt(_font, cropped, dirty, _scale, "PEAK", 688.0f, 21.2f, 8.2f,
                pkOn ? colPhosHot : colTextMuted, HorizontalAlignment.center);
+
+    // HD / STD visualization resolution toggle
+    const bool hdOn = pReadBool(_params[ScopeParam.hiRes]);
+    drawCgButton(c, 714.0f, 9.0f, 34.0f, 24.0f, 4.0f,
+                 hdOn ? RGBA(22, 96, 86, 255) : RGBA(42, 56, 48, 255), hdOn, colPhosCyan);
+    ui.drawTxt(_font, cropped, dirty, _scale, hdOn ? "HD" : "STD", 731.0f, 21.2f, 8.2f,
+               hdOn ? RGBA(222, 255, 250, 255) : colTextMuted, HorizontalAlignment.center);
 
     // FFT SPEED
     const int spd = clampI(pReadInt(_params[ScopeParam.fftSpeed]), 0, 2);
-    drawCgButton(c, 728.0f, 9.0f, 52.0f, 24.0f, 4.0f, RGBA(42, 56, 48, 255), false, colPhosGreen);
-    ui.drawTxt(_font, cropped, dirty, _scale, fftSpeedNames[spd], 754.0f, 21.2f, 8.4f,
+    drawCgButton(c, 752.0f, 9.0f, 44.0f, 24.0f, 4.0f, RGBA(42, 56, 48, 255), false, colPhosGreen);
+    ui.drawTxt(_font, cropped, dirty, _scale, fftSpeedNames[spd], 774.0f, 21.2f, 8.2f,
                colLcdText, HorizontalAlignment.center);
 
     // FREEZE
-    drawCgButton(c, 786.0f, 9.0f, 64.0f, 24.0f, 4.0f,
+    drawCgButton(c, 800.0f, 9.0f, 58.0f, 24.0f, 4.0f,
                  frozen ? RGBA(126, 86, 20, 255) : RGBA(42, 56, 48, 255), frozen, colAmber);
-    ui.drawTxt(_font, cropped, dirty, _scale, frozen ? "FROZEN" : "FREEZE", 818.0f, 21.2f, 8.4f,
+    ui.drawTxt(_font, cropped, dirty, _scale, frozen ? "FROZEN" : "FREEZE", 829.0f, 21.2f, 8.2f,
                frozen ? RGBA(255, 244, 198, 255) : colTextBright, HorizontalAlignment.center);
 
     // RESET
-    drawCgButton(c, 856.0f, 9.0f, 88.0f, 24.0f, 4.0f, RGBA(46, 60, 52, 255), false, colPhosGreen);
-    ui.drawTxt(_font, cropped, dirty, _scale, "RESET ALL", 900.0f, 21.2f, 8.4f,
+    drawCgButton(c, 862.0f, 9.0f, 84.0f, 24.0f, 4.0f, RGBA(46, 60, 52, 255), false, colPhosGreen);
+    ui.drawTxt(_font, cropped, dirty, _scale, "RESET ALL", 904.0f, 21.2f, 8.2f,
                colTextBright, HorizontalAlignment.center);
   }
 
@@ -615,7 +630,9 @@ public:
   // ===========================================================================
 
   private void draw3dSpectrogram(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
-    drawPanelFrame(c, cropped, dirty, L_X, R1_Y, L_W, R1_H, "SPECTROGRAM  //  3D WATERFALL");
+    const bool hiRes = pReadBool(_params[ScopeParam.hiRes]);
+    drawPanelFrame(c, cropped, dirty, L_X, R1_Y, L_W, R1_H,
+                   hiRes ? "SPECTROGRAM  //  3D HD 64x64" : "SPECTROGRAM  //  3D WATERFALL");
 
     const int theme = clampI(pReadInt(_params[ScopeParam.theme3d]), 0, 2);
     const int tilt  = clampI(pReadInt(_params[ScopeParam.tilt3d]),  0, 2);
@@ -630,155 +647,24 @@ public:
     ui.drawTxt(_font, cropped, dirty, _scale, tilt3dNames[tilt], L_X + L_W - 32.0f, R1_Y + 10.6f, 7.6f,
                colLcdText, HorizontalAlignment.center);
 
-    const float gx = L_X + 10.0f;
-    const float gy = R1_Y + 26.0f;
-    const float gw = L_W - 20.0f;
-    const float gh = R1_H - 36.0f;
-
-    // Camera tilt presets (ISO / HIGH / LOW)
-    const float backYOff  = (tilt == 0) ? 0.30f : ((tilt == 1) ? 0.18f : 0.42f);
-    const float ampScale  = (tilt == 0) ? 0.46f : ((tilt == 1) ? 0.38f : 0.56f);
-    const float perspMin  = (tilt == 0) ? 0.58f : ((tilt == 1) ? 0.66f : 0.52f);
-
-    void proj3d(float u, float z, float hNorm, out float sx, out float sy) {
-      const float persp = perspMin + (1.0f - perspMin) * z;
-      const float cx = gx + gw * 0.50f;
-      const float baseW = gw * 0.90f;
-      sx = cx + (u - 0.5f) * baseW * persp;
-      const float yBack  = gy + gh * backYOff;
-      const float yFront = gy + gh * 0.88f;
-      sy = yBack + (yFront - yBack) * z - hNorm * (gh * ampScale) * persp;
-    }
-
-    // Perspective floor grid
-    foreach (k; 0 .. 5) {
-      float x0, y0, x1, y1;
-      const float u = cast(float) k / 4.0f;
-      proj3d(u, 0.0f, 0.0f, x0, y0);
-      proj3d(u, 1.0f, 0.0f, x1, y1);
-      drawThickLine(c, x0, y0, x1, y1, 0.7f, colCrtGrid);
-    }
-    foreach (k; 0 .. 5) {
-      float x0, y0, x1, y1;
-      const float z = cast(float) k / 4.0f;
-      proj3d(0.0f, z, 0.0f, x0, y0);
-      proj3d(1.0f, z, 0.0f, x1, y1);
-      drawThickLine(c, x0, y0, x1, y1, 0.7f, colCrtGrid);
-    }
-
-    if (_client !is null) {
-      enum int T = ScopeEngine.SPEC3D_T;
-      enum int B = ScopeEngine.SPEC3D_B;
-      const int head = atomicLoad(_client.engine.spec3dHead);
-
-      float[B][T] hGrid;
-      foreach (t; 0 .. T) {
-        const int sliceIdx = (head + t) % T;
-        foreach (b; 0 .. B) {
-          const float db = _client.engine.spec3dHist[sliceIdx][b];
-          hGrid[t][b] = clampF((db + 72.0f) / 72.0f, 0.0f, 1.0f);
-        }
-      }
-
-      foreach (t; 0 .. T - 1) {
-        const float z0 = cast(float) t / cast(float)(T - 1);
-        const float z1 = cast(float)(t + 1) / cast(float)(T - 1);
-        const float depthFade = 0.40f + 0.60f * z1;
-
-        foreach (b; 0 .. B - 1) {
-          const float u0 = cast(float) b / cast(float)(B - 1);
-          const float u1 = cast(float)(b + 1) / cast(float)(B - 1);
-          const float h00 = hGrid[t][b];
-          const float h10 = hGrid[t][b + 1];
-          const float h11 = hGrid[t + 1][b + 1];
-          const float h01 = hGrid[t + 1][b];
-
-          float x00, y00, x10, y10, x11, y11, x01, y01;
-          proj3d(u0, z0, h00, x00, y00);
-          proj3d(u1, z0, h10, x10, y10);
-          proj3d(u1, z1, h11, x11, y11);
-          proj3d(u0, z1, h01, x01, y01);
-
-          const float hAvg = 0.25f * (h00 + h10 + h11 + h01);
-          const float slope = clampF(0.5f + ((h00 + h10) - (h01 + h11)) * 2.4f, 0.0f, 1.0f);
-          const float lit = clampF((0.20f + hAvg * 0.72f + slope * 0.32f) * depthFade, 0.0f, 1.0f);
-
-          RGBA qCol;
-          RGBA ridgeCol;
-          if (theme == 1) {
-            // THERM: deep emerald -> warm amber -> bright gold-red peaks
-            qCol = (hAvg > 0.68f)
-              ? lerpCol(RGBA(238, 178, 42, 245), RGBA(255, 108, 66, 255), (hAvg - 0.68f) / 0.32f)
-              : lerpCol(RGBA(18, 38, 22, 238), RGBA(214, 178, 52, 245), lit);
-            ridgeCol = (t == T - 2) ? RGBA(255, 226, 154, 255) : RGBA(255, 198, 86, cast(ubyte)(44 + 72 * z1));
-          } else if (theme == 2) {
-            // CYBER: deep ocean teal -> neon cyan -> ice white peaks
-            qCol = (hAvg > 0.72f)
-              ? lerpCol(RGBA(58, 224, 208, 245), RGBA(218, 255, 252, 255), (hAvg - 0.72f) / 0.28f)
-              : lerpCol(RGBA(10, 34, 42, 238), RGBA(52, 212, 192, 245), lit);
-            ridgeCol = (t == T - 2) ? RGBA(216, 255, 252, 255) : RGBA(110, 248, 236, cast(ubyte)(44 + 72 * z1));
-          } else {
-            // PHOS: classic retro phosphor green
-            qCol = (hAvg > 0.74f)
-              ? lerpCol(RGBA(136, 232, 92, 245), RGBA(238, 255, 200, 255), (hAvg - 0.74f) / 0.26f)
-              : lerpCol(RGBA(14, 46, 20, 238), RGBA(126, 228, 96, 245), lit);
-            ridgeCol = (t == T - 2) ? colPhosHot : RGBA(168, 255, 186, cast(ubyte)(44 + 72 * z1));
-          }
-
-          c.beginPath();
-          c.moveTo(x00, y00); c.lineTo(x10, y10);
-          c.lineTo(x11, y11); c.lineTo(x01, y01);
-          c.closePath();
-          c.fillStyle = qCol;
-          c.fill();
-
-          if ((t & 1) == 0 || t == T - 2) {
-            drawThickLine(c, x01, y01, x11, y11, (t == T - 2) ? 1.3f : 0.7f, ridgeCol);
-          }
-        }
-      }
-
-      // Dark emerald front slab skirt
-      foreach (b; 0 .. B - 1) {
-        const float u0 = cast(float) b / cast(float)(B - 1);
-        const float u1 = cast(float)(b + 1) / cast(float)(B - 1);
-        float tx0, ty0, tx1, ty1, bx0, by0, bx1, by1;
-        proj3d(u0, 1.0f, hGrid[T - 1][b],     tx0, ty0);
-        proj3d(u1, 1.0f, hGrid[T - 1][b + 1], tx1, ty1);
-        proj3d(u0, 1.0f, 0.0f,                bx0, by0);
-        proj3d(u1, 1.0f, 0.0f,                bx1, by1);
-        c.beginPath();
-        c.moveTo(tx0, ty0); c.lineTo(tx1, ty1);
-        c.lineTo(bx1, by1); c.lineTo(bx0, by0);
-        c.closePath();
-        c.fillStyle = RGBA(12, 42, 22, 238);
-        c.fill();
-      }
-      float fx0, fy0, fx1, fy1;
-      proj3d(0.0f, 1.0f, 0.0f, fx0, fy0);
-      proj3d(1.0f, 1.0f, 0.0f, fx1, fy1);
-      drawThickLine(c, fx0, fy0, fx1, fy1, 1.4f, colPhosGreen);
-    }
-
-    static immutable string[4] fLbls = ["50Hz", "250Hz", "2kHz", "16kHz"];
-    foreach (i; 0 .. 4) {
-      float lx, ly;
-      proj3d(cast(float) i / 3.0f, 1.0f, 0.0f, lx, ly);
-      ui.drawTxt(_font, cropped, dirty, _scale, fLbls[i], lx, ly + 10.0f, 7.8f, colTextMuted, HorizontalAlignment.center);
-    }
+    drawViz3dSpectrogram(c, _font, cropped, dirty, _scale,
+                         (_client !is null) ? &_client.engine.viz : null,
+                         L_X + 10.0f, R1_Y + 26.0f, L_W - 20.0f, R1_H - 36.0f,
+                         tilt, theme, hiRes);
   }
 
   // ===========================================================================
-  // Panel 2 (Top-Right): High-Resolution Spectrum Analyzer
+  // Panel 2 (Top-Right): High-Resolution Spectrum Analyzer (shared via kdr.viz)
   // ===========================================================================
 
   private void drawSpectrumAnalyzer(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
-    drawPanelFrame(c, cropped, dirty, R_X, R1_Y, R_W, R1_H, "SPECTRUM ANALYZER  //  1024-PT LOG FFT");
+    const bool hiRes = pReadBool(_params[ScopeParam.hiRes]);
+    drawPanelFrame(c, cropped, dirty, R_X, R1_Y, R_W, R1_H,
+                   hiRes ? "SPECTRUM ANALYZER  //  2048-PT HD FFT" : "SPECTRUM ANALYZER  //  LOG FFT");
 
     const int sMode  = clampI(pReadInt(_params[ScopeParam.specMode]),  0, 2);
     const int sSlope = clampI(pReadInt(_params[ScopeParam.specSlope]), 0, 2);
 
-    // Top-right clickable mode & tilt slope badges
     drawCgButton(c, R_X + R_W - 108.0f, R1_Y + 3.0f, 48.0f, 15.0f, 3.0f,
                  (sMode != 0) ? RGBA(20, 82, 46, 255) : RGBA(30, 50, 38, 255), sMode != 0, colPhosGreen);
     ui.drawTxt(_font, cropped, dirty, _scale, specModeNames[sMode], R_X + R_W - 84.0f, R1_Y + 10.6f, 7.6f,
@@ -789,173 +675,21 @@ public:
     ui.drawTxt(_font, cropped, dirty, _scale, specSlopeNames[sSlope], R_X + R_W - 32.0f, R1_Y + 10.6f, 7.6f,
                colLcdText, HorizontalAlignment.center);
 
-    const float gx = R_X + 12.0f;
-    const float gy = R1_Y + 26.0f;
-    const float gw = R_W - 44.0f;
-    const float gh = R1_H - 46.0f;
-
-    // dB horizontal grid (0, -18, -36, -54, -72, -90)
-    static immutable string[6] dbLbls = ["0", "-18", "-36", "-54", "-72", "-90"];
-    foreach (i; 0 .. 6) {
-      const float ty = gy + (cast(float) i / 5.0f) * gh;
-      ui.drawHLine(c, gx, gx + gw, ty, (i == 0 || i == 5) ? colCrtGridMaj : colCrtGrid, _scale);
-      ui.drawTxt(_font, cropped, dirty, _scale, dbLbls[i], gx + gw + 16.0f, ty + 0.5f, 7.6f,
-                 colTextDim, HorizontalAlignment.center);
-    }
-
-    // Log frequency vertical grid (30Hz..16kHz)
-    static immutable float[9] fTicks = [30.0f, 60.0f, 125.0f, 250.0f, 500.0f, 1000.0f, 2000.0f, 4000.0f, 8000.0f];
-    static immutable string[9] fLbls = ["30", "60", "125", "250", "500", "1k", "2k", "4k", "8k"];
-    const float logSpan = log(20000.0f / 20.0f);
-    foreach (i; 0 .. 9) {
-      const float u = log(fTicks[i] / 20.0f) / logSpan;
-      const float tx = gx + u * gw;
-      ui.drawVLine(c, tx, gy, gy + gh, (i == 5) ? colCrtGridMaj : colCrtGrid, _scale);
-      ui.drawTxt(_font, cropped, dirty, _scale, fLbls[i], tx, gy + gh + 10.0f, 7.6f,
-                 colTextMuted, HorizontalAlignment.center);
-    }
-    ui.drawTxt(_font, cropped, dirty, _scale, "16k", gx + (log(16000.0f / 20.0f) / logSpan) * gw,
-               gy + gh + 10.0f, 7.6f, colTextMuted, HorizontalAlignment.center);
-
-    if (_client is null) return;
-
-    enum int N = ScopeEngine.SPEC_BINS;
-    const bool showPeak = pReadBool(_params[ScopeParam.peakHold]);
-    const float slopeDbPerOct = (sSlope == 0) ? 0.0f : ((sSlope == 1) ? 3.0f : 4.5f);
-
-    float tiltOffset(int idx) {
-      if (slopeDbPerOct == 0.0f) return 0.0f;
-      const float u = cast(float) idx / cast(float)(N - 1);
-      const float freq = 20.0f * exp(u * logSpan);
-      const float octFrom1k = log(freq / 1000.0f) / 0.6931472f;
-      return octFrom1k * slopeDbPerOct;
-    }
-
-    float binToY(float db, int idx) {
-      const float adj = clampF(db + tiltOffset(idx), -90.0f, 0.0f);
-      return gy + (1.0f - (adj + 90.0f) / 90.0f) * gh;
-    }
-
-    if (sMode == 0) {
-      // L+R Mono Sum with filled emerald area + Peak Hold
-      c.beginPath();
-      c.moveTo(gx, gy + gh);
-      foreach (i; 0 .. N) {
-        c.lineTo(gx + (cast(float) i / cast(float)(N - 1)) * gw, binToY(_client.engine.specDb[i], i));
-      }
-      c.lineTo(gx + gw, gy + gh);
-      c.closePath();
-      c.fillStyle = RGBA(42, 210, 98, 56);
-      c.fill();
-
-      if (showPeak) {
-        float px0 = gx, py0 = gy + gh;
-        foreach (i; 0 .. N) {
-          const float x = gx + (cast(float) i / cast(float)(N - 1)) * gw;
-          const float y = binToY(_client.engine.specPeakDb[i], i);
-          if (i > 0) drawThickLine(c, px0, py0, x, y, 1.1f, RGBA(255, 202, 62, 165));
-          px0 = x; py0 = y;
-        }
-      }
-
-      float lx0 = gx, ly0 = gy + gh;
-      foreach (i; 0 .. N) {
-        const float x = gx + (cast(float) i / cast(float)(N - 1)) * gw;
-        const float y = binToY(_client.engine.specDb[i], i);
-        if (i > 0) drawThickLine(c, lx0, ly0, x, y, 1.75f, colPhosGreen);
-        lx0 = x; ly0 = y;
-      }
-    } else if (sMode == 1) {
-      // M/S Dual Overlay: Mid (emerald) + Side (cyan)
-      c.beginPath();
-      c.moveTo(gx, gy + gh);
-      foreach (i; 0 .. N) {
-        c.lineTo(gx + (cast(float) i / cast(float)(N - 1)) * gw, binToY(_client.engine.specMidDb[i], i));
-      }
-      c.lineTo(gx + gw, gy + gh);
-      c.closePath();
-      c.fillStyle = RGBA(42, 210, 98, 42);
-      c.fill();
-
-      c.beginPath();
-      c.moveTo(gx, gy + gh);
-      foreach (i; 0 .. N) {
-        c.lineTo(gx + (cast(float) i / cast(float)(N - 1)) * gw, binToY(_client.engine.specSideDb[i], i));
-      }
-      c.lineTo(gx + gw, gy + gh);
-      c.closePath();
-      c.fillStyle = RGBA(44, 216, 188, 36);
-      c.fill();
-
-      float mx0 = gx, my0 = gy + gh, sx0 = gx, sy0 = gy + gh;
-      foreach (i; 0 .. N) {
-        const float x = gx + (cast(float) i / cast(float)(N - 1)) * gw;
-        const float my = binToY(_client.engine.specMidDb[i], i);
-        const float sy = binToY(_client.engine.specSideDb[i], i);
-        if (i > 0) {
-          drawThickLine(c, mx0, my0, x, my, 1.65f, colPhosGreen);
-          drawThickLine(c, sx0, sy0, x, sy, 1.45f, colPhosCyan);
-        }
-        mx0 = x; my0 = my; sx0 = x; sy0 = sy;
-      }
-      ui.drawTxt(_font, cropped, dirty, _scale, "M", gx + 10.0f, gy + 10.0f, 8.0f, colPhosGreen, HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "S", gx + 24.0f, gy + 10.0f, 8.0f, colPhosCyan,  HorizontalAlignment.left);
-    } else {
-      // L/R Dual Overlay: Left (emerald) + Right (amber)
-      float lx0 = gx, ly0 = gy + gh, rx0 = gx, ry0 = gy + gh;
-      foreach (i; 0 .. N) {
-        const float x = gx + (cast(float) i / cast(float)(N - 1)) * gw;
-        const float ly = binToY(_client.engine.specLDb[i], i);
-        const float ry = binToY(_client.engine.specRDb[i], i);
-        if (i > 0) {
-          drawThickLine(c, lx0, ly0, x, ly, 1.60f, colPhosGreen);
-          drawThickLine(c, rx0, ry0, x, ry, 1.45f, colAmber);
-        }
-        lx0 = x; ly0 = ly; rx0 = x; ry0 = ry;
-      }
-      ui.drawTxt(_font, cropped, dirty, _scale, "L", gx + 10.0f, gy + 10.0f, 8.0f, colPhosGreen, HorizontalAlignment.left);
-      ui.drawTxt(_font, cropped, dirty, _scale, "R", gx + 22.0f, gy + 10.0f, 8.0f, colAmber,     HorizontalAlignment.left);
-    }
-
-    // Hover crosshair + live Hz / Musical Note / dB HUD!
-    if (inRect(_hoverX, _hoverY, gx, gy, gw, gh)) {
-      ui.drawVLine(c, _hoverX, gy, gy + gh, RGBA(180, 255, 200, 125), _scale);
-      ui.drawHLine(c, gx, gx + gw, _hoverY, RGBA(180, 255, 200, 105), _scale);
-
-      const float u = clampF((_hoverX - gx) / gw, 0.0f, 1.0f);
-      const float hz = 20.0f * exp(u * logSpan);
-      const float db = -90.0f + (1.0f - clampF((_hoverY - gy) / gh, 0.0f, 1.0f)) * 90.0f;
-
-      // Convert Hz to nearest MIDI note name
-      static immutable string[12] noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-      const int midi = cast(int)(69.0f + 12.0f * (log(hz / 440.0f) / 0.6931472f) + 0.5f);
-      const int noteIdx = ((midi % 12) + 12) % 12;
-      const int octave  = (midi / 12) - 1;
-
-      char[64] hbuf;
-      int hn;
-      if (hz >= 1000.0f) {
-        hn = snprintf(hbuf.ptr, hbuf.length, "%.2fkHz (%s%d)  %.1fdB", hz * 0.001f, noteNames[noteIdx].ptr, octave, db);
-      } else {
-        hn = snprintf(hbuf.ptr, hbuf.length, "%.0fHz (%s%d)  %.1fdB", hz, noteNames[noteIdx].ptr, octave, db);
-      }
-
-      const float tagW = 148.0f, tagH = 16.0f;
-      const float tagX = (_hoverX + tagW + 10.0f < gx + gw) ? (_hoverX + 6.0f) : (_hoverX - tagW - 6.0f);
-      const float tagY = (_hoverY - tagH - 6.0f > gy) ? (_hoverY - tagH - 4.0f) : (_hoverY + 6.0f);
-      drawBevelBox(c, tagX, tagY, tagW, tagH, RGBA(6, 22, 12, 235), 3.0f, false);
-      ui.drawTxt(_font, cropped, dirty, _scale, cast(string) hbuf[0 .. hn],
-                 tagX + tagW * 0.5f, tagY + tagH * 0.5f + 0.5f, 7.6f, colPhosHot, HorizontalAlignment.center);
-    }
+    drawVizSpectrum(c, _font, cropped, dirty, _scale,
+                    (_client !is null) ? &_client.engine.viz : null,
+                    R_X + 12.0f, R1_Y + 26.0f, R_W - 44.0f, R1_H - 46.0f,
+                    sMode, sSlope, pReadBool(_params[ScopeParam.peakHold]), hiRes,
+                    _hoverX, _hoverY);
   }
 
   // ===========================================================================
-  // Panel 3 (Middle-Left): Sound Field (Polar / Lissajous / 8-Band Correlation)
+  // Panel 3 (Middle-Left): Sound Field (shared via kdr.viz)
   // ===========================================================================
 
   private void drawSoundField(ref Canvas c, ImageRef!RGBA cropped, box2i dirty) {
     const int fMode = clampI(pReadInt(_params[ScopeParam.fieldMode]), 0, 2);
-    const string title = (fMode == 0) ? "SOUND FIELD  //  POLAR VECTORSCOPE"
+    const bool hiRes = pReadBool(_params[ScopeParam.hiRes]);
+    const string title = (fMode == 0) ? (hiRes ? "SOUND FIELD  //  HD POLAR CRT" : "SOUND FIELD  //  POLAR VECTORSCOPE")
                        : ((fMode == 1) ? "SOUND FIELD  //  360° LISSAJOUS XY"
                                        : "SOUND FIELD  //  8-BAND CORRELATION");
     drawPanelFrame(c, cropped, dirty, L_X, R2_Y, L_W, R2_H, title);
@@ -965,145 +699,13 @@ public:
     ui.drawTxt(_font, cropped, dirty, _scale, fieldModeNames[fMode], L_X + L_W - 34.0f, R2_Y + 10.6f, 7.6f,
                (fMode != 0) ? colPhosHot : colLcdText, HorizontalAlignment.center);
 
-    const float cx = L_X + L_W * 0.5f;
-
-    if (fMode == 0) {
-      // --- Mode 0: Semicircular Polar Vectorscope ---
-      const float cy = R2_Y + R2_H - 46.0f;
-      const float rad = 132.0f;
-
-      static immutable float[3] rings = [0.35f, 0.68f, 1.0f];
-      foreach (ri, rf; rings) {
-        const float rr = rad * rf;
-        const RGBA arcCol = (ri == 2) ? colCrtGridMaj : colCrtGrid;
-        enum int SEGS = 48;
-        float px0 = cx - rr, py0 = cy;
-        foreach (s; 1 .. SEGS + 1) {
-          const float ang = PI_F - cast(float) s * (PI_F / cast(float) SEGS);
-          const float px1 = cx + cos(ang) * rr;
-          const float py1 = cy - sin(ang) * rr;
-          drawThickLine(c, px0, py0, px1, py1, (ri == 2) ? 1.15f : 0.75f, arcCol);
-          px0 = px1; py0 = py1;
-        }
-      }
-
-      ui.drawHLine(c, cx - rad, cx + rad, cy, colCrtGridMaj, _scale);
-      ui.drawVLine(c, cx, cy - rad, cy, colCrtGridMaj, _scale);
-      const float d45 = rad * 0.7071f;
-      drawThickLine(c, cx, cy, cx - d45, cy - d45, 0.9f, RGBA(44, 128, 72, 210));
-      drawThickLine(c, cx, cy, cx + d45, cy - d45, 0.9f, RGBA(44, 128, 72, 210));
-
-      ui.drawTxt(_font, cropped, dirty, _scale, "L", cx - d45 - 10.0f, cy - d45 - 4.0f, 8.6f, colLcdText, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "R", cx + d45 + 10.0f, cy - d45 - 4.0f, 8.6f, colLcdText, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "C", cx, cy - rad - 8.0f, 8.2f, colTextMuted, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "+S", cx + rad + 10.0f, cy - 3.0f, 7.6f, colTextDim, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "-S", cx - rad - 10.0f, cy - 3.0f, 7.6f, colTextDim, HorizontalAlignment.center);
-
-      if (_client !is null) {
-        enum int N = ScopeEngine.VEC_LEN;
-        const int head = atomicLoad(_client.engine.vecHead);
-        float prevX = cx, prevY = cy;
-        bool hasPrev = false;
-
-        foreach (k; 0 .. N) {
-          const int idx = (head + k) & (N - 1);
-          const float l = _client.engine.vecL[idx];
-          const float r = _client.engine.vecR[idx];
-          const float mid  = (l + r) * 0.7071f;
-          const float side = (r - l) * 0.7071f;
-          const float mag  = sqrt(mid * mid + side * side);
-          const float comp = (mag > 1e-4f) ? (pow(clampF(mag, 0.0f, 1.2f), 0.58f) / mag) : 0.0f;
-
-          const float px = cx + clampF(side * comp, -1.0f, 1.0f) * rad * 0.92f;
-          const float py = cy - clampF(fabs(mid) * comp, 0.0f, 1.0f) * rad * 0.92f;
-          const float age = cast(float) k / cast(float) N;
-
-          if (hasPrev && fabs(px - prevX) < 55.0f && fabs(py - prevY) < 55.0f) {
-            drawThickLine(c, prevX, prevY, px, py, 0.9f,
-                          RGBA(60, 248, 116, cast(ubyte)(20 + age * 115)));
-          }
-          ui.fillCircle(c, px, py, 1.15f + age * 0.65f,
-                        RGBA(168, 255, 196, cast(ubyte)(38 + age * 195)), _scale);
-          prevX = px; prevY = py; hasPrev = true;
-        }
-      }
-    } else if (fMode == 1) {
-      // --- Mode 1: Full 360° Lissajous XY Diamond Scope ---
-      const float cy = R2_Y + 98.0f;
-      const float rad = 68.0f;
-      ui.strokeCircle(c, cx, cy, rad, colCrtGridMaj, 1.0f, _scale);
-      ui.strokeCircle(c, cx, cy, rad * 0.55f, colCrtGrid, 0.8f, _scale);
-      ui.drawHLine(c, cx - rad, cx + rad, cy, colCrtGrid, _scale);
-      ui.drawVLine(c, cx, cy - rad, cy + rad, colCrtGrid, _scale);
-      const float d45 = rad * 0.7071f;
-      drawThickLine(c, cx - d45, cy - d45, cx + d45, cy + d45, 0.9f, RGBA(44, 128, 72, 185));
-      drawThickLine(c, cx - d45, cy + d45, cx + d45, cy - d45, 0.9f, RGBA(44, 128, 72, 185));
-
-      ui.drawTxt(_font, cropped, dirty, _scale, "L", cx - d45 - 9.0f, cy - d45 - 4.0f, 8.2f, colLcdText, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "R", cx + d45 + 9.0f, cy - d45 - 4.0f, 8.2f, colLcdText, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "+M", cx, cy - rad - 8.0f, 7.6f, colTextMuted, HorizontalAlignment.center);
-
-      if (_client !is null) {
-        enum int N = ScopeEngine.VEC_LEN;
-        const int head = atomicLoad(_client.engine.vecHead);
-        float prevX = cx, prevY = cy;
-        bool hasPrev = false;
-        foreach (k; 0 .. N) {
-          const int idx = (head + k) & (N - 1);
-          const float l = _client.engine.vecL[idx];
-          const float r = _client.engine.vecR[idx];
-          const float mid  = (l + r) * 0.7071f;
-          const float side = (r - l) * 0.7071f;
-          const float px = cx + clampF(side, -1.0f, 1.0f) * rad * 0.92f;
-          const float py = cy - clampF(mid,  -1.0f, 1.0f) * rad * 0.92f;
-          const float age = cast(float) k / cast(float) N;
-          if (hasPrev && fabs(px - prevX) < 55.0f && fabs(py - prevY) < 55.0f) {
-            drawThickLine(c, prevX, prevY, px, py, 0.95f,
-                          RGBA(54, 232, 196, cast(ubyte)(24 + age * 130)));
-          }
-          ui.fillCircle(c, px, py, 1.1f + age * 0.5f,
-                        RGBA(176, 255, 224, cast(ubyte)(42 + age * 195)), _scale);
-          prevX = px; prevY = py; hasPrev = true;
-        }
-      }
-    } else {
-      // --- Mode 2: 8-Band Multiband Phase Correlation Meter ---
-      const float gx = L_X + 28.0f;
-      const float gy = R2_Y + 30.0f;
-      const float gw = L_W - 44.0f;
-      const float gh = 132.0f;
-      const float zeroY = gy + gh * 0.5f;
-
-      ui.drawHLine(c, gx, gx + gw, gy,      colCrtGrid,    _scale);
-      ui.drawHLine(c, gx, gx + gw, zeroY,   colCrtGridMaj, _scale);
-      ui.drawHLine(c, gx, gx + gw, gy + gh, colCrtGrid,    _scale);
-      ui.drawTxt(_font, cropped, dirty, _scale, "+1", gx - 12.0f, gy + 2.0f,       7.4f, colPhosGreen, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "0",  gx - 12.0f, zeroY + 0.5f,    7.4f, colTextMuted, HorizontalAlignment.center);
-      ui.drawTxt(_font, cropped, dirty, _scale, "-1", gx - 12.0f, gy + gh - 2.0f,  7.4f, colClipRed,   HorizontalAlignment.center);
-
-      static immutable string[8] bandLbls = ["60", "125", "250", "500", "1k", "2k", "4k", "8k+"];
-      const float colW = gw / 8.0f;
-      foreach (b; 0 .. 8) {
-        const float bx = gx + cast(float) b * colW + 5.0f;
-        const float bw = colW - 10.0f;
-        const float cv = (_client !is null) ? clampF(_client.engine.bandCorr[b], -1.0f, 1.0f) : 1.0f;
-        const float bh = fabs(cv) * (gh * 0.5f - 2.0f);
-        const RGBA bCol = (cv < 0.0f) ? colClipRed : ((cv < 0.35f) ? colAmber : colPhosGreen);
-
-        drawBevelBox(c, bx, gy + 1.0f, bw, gh - 2.0f, RGBA(4, 12, 7, 220), 2.0f, true);
-        if (cv >= 0.0f) {
-          c.fillStyle = bCol;
-          c.fillRect(bx + 2.0f, zeroY - bh, bw - 4.0f, bh);
-        } else {
-          c.fillStyle = bCol;
-          c.fillRect(bx + 2.0f, zeroY, bw - 4.0f, bh);
-        }
-        ui.drawTxt(_font, cropped, dirty, _scale, bandLbls[b], bx + bw * 0.5f, gy + gh + 9.0f,
-                   7.4f, colTextMuted, HorizontalAlignment.center);
-      }
-    }
+    drawVizSoundField(c, _font, cropped, dirty, _scale,
+                      (_client !is null) ? &_client.engine.viz : null,
+                      L_X + 10.0f, R2_Y + 24.0f, L_W - 20.0f, R2_H - 62.0f,
+                      fMode, hiRes);
 
     // Bottom bar 1: Global Phase Correlation (-1 .. 0 .. +1)
+    const float cx = L_X + L_W * 0.5f;
     const float corr = (_client !is null) ? atomicLoad(_client.engine.correlation) : 1.0f;
     const float barX = L_X + 46.0f;
     const float barW = L_W - 92.0f;
