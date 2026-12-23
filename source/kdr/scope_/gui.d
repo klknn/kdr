@@ -1040,8 +1040,6 @@ private:
 }
 
 unittest {
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fprintf, fwrite, fclose;
   import dplug.client : TimeInfo;
 
   auto client = mallocNew!ScopeClient();
@@ -1079,24 +1077,9 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  if (auto dumpDir = getenv("KDR_SCOPE_DUMP_PREVIEW")) {
-    void dumpPpm(const(char)* name) {
-      char[256] path;
-      snprintf(path.ptr, path.length, "%s/%s", dumpDir, name);
-      if (auto f = fopen(path.ptr, "wb")) {
-        auto fb = gui.testFramebuffer();
-        fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-        foreach (y; 0 .. fb.h) {
-          auto row = fb.scanline(y);
-          foreach (x; 0 .. fb.w) {
-            ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-            fwrite(rgb.ptr, 1, 3, f);
-          }
-        }
-        fclose(f);
-      }
-    }
-    dumpPpm("scope_main.ppm");
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
+    dumpPreviewPpm(gui.testFramebuffer(), "scope_main.ppm");
 
     // Mode 2 preview: M/S Spectrum + Hover HUD + 8-Band Correlation
     const float sc0 = gui.currentScale();
@@ -1105,7 +1088,7 @@ unittest {
     gui.testClick(cast(int)((L_X + L_W - 34.0f) * sc0), cast(int)((R2_Y + 10.0f) * sc0)); // CORR
     gui.handleMouseMove(R_X + 275.0f, R1_Y + 92.0f);
     gui.testDraw();
-    dumpPpm("scope_ms_corr.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "scope_ms_corr.ppm");
     gui.handleMouseExit();
 
     // Mode 3 preview: THERM 3D + L/R Spectrum + Lissajous XY + 18s History
@@ -1116,7 +1099,7 @@ unittest {
     gui.testClick(cast(int)((L_X + R3_W - 255.0f) * sc0), cast(int)((R3_Y + 10.0f) * sc0)); // 108s
     gui.testClick(cast(int)((L_X + R3_W - 255.0f) * sc0), cast(int)((R3_Y + 10.0f) * sc0)); // 18s
     gui.testDraw();
-    dumpPpm("scope_therm_liss.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "scope_therm_liss.ppm");
   }
 
   // Test interactive buttons: quick target -9 LUFS & Freeze toggle

@@ -2041,8 +2041,6 @@ private:
 // =============================================================================
 
 unittest {
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
   import dplug.client.client : TimeInfo;
 
   auto client = mallocNew!MaximizerClient();
@@ -2080,47 +2078,32 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  if (auto dumpDir = getenv("KDR_MAX_DUMP_PREVIEW")) {
-    void dumpPpm(const(char)* name) {
-      char[256] path;
-      snprintf(path.ptr, path.length, "%s/%s", dumpDir, name);
-      if (auto f = fopen(path.ptr, "wb")) {
-        auto fb = gui.testFramebuffer();
-        fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-        foreach (y; 0 .. fb.h) {
-          auto row = fb.scanline(y);
-          foreach (x; 0 .. fb.w) {
-            ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-            fwrite(rgb.ptr, 1, 3, f);
-          }
-        }
-        fclose(f);
-      }
-    }
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
 
     // 1. Master Monitor view (with always-visible LUFS panel on bottom-right!)
-    dumpPpm("max_master_monitor.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "max_master_monitor.ppm");
 
     // 2. Switch to 3D Waterfall Spectrogram Terrain view
     const float sc0 = gui.currentScale();
     gui.testClick(cast(int)(819.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // 3D
     pumpAudio(80, 3.0);
     gui.testDraw();
-    dumpPpm("max_spec3d.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "max_spec3d.ppm");
 
     // 3. Switch to BANDS spectrum view + LOW band selected
     gui.testClick(cast(int)(867.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // BAND
     gui.testClick(cast(int)(50.0f * sc0),  cast(int)((STRIP_Y + 19.0f) * sc0)); // LOW
     pumpAudio(80, 5.0);
     gui.testDraw();
-    dumpPpm("max_low_bands.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "max_low_bands.ppm");
 
     // 4. Switch to FIELD Sound Field vectorscope view + MASTER selected
     gui.testClick(cast(int)(915.0f * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // FIELD
     gui.testClick(cast(int)((STRIP_X + 6.0f + 348.0f + 40.0f) * sc0), cast(int)((STRIP_Y + 19.0f) * sc0)); // MASTER
     pumpAudio(60, 7.0);
     gui.testDraw();
-    dumpPpm("max_field.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "max_field.ppm");
   }
 
   // Verify full Dplug _windowListener knob drag on Master Drive (row 0, col 0)

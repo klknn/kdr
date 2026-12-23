@@ -469,9 +469,6 @@ class EnvToolGUI : PBRSimpleGUI, IParameterListener {
 }
 
 unittest {
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf, snprintf;
-
   Parameter[] ps = buildEnvelopeParameters();
   auto gui = new EnvToolGUI(ps);
   gui.reflow();
@@ -482,20 +479,9 @@ unittest {
   auto mat = new OwnedImage!RGBA(w, h);
   gui.onDrawPBR(toRef(dif), toRef(dep), toRef(mat), [rectangle(0, 0, w, h)]);
 
-  if (auto dumpDir = getenv("KDR_ENVTOOL_DUMP_PREVIEW")) {
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
     auto fb = gui.renderPreview(600, 400);
-    char[256] path;
-    snprintf(path.ptr, path.length, "%s/envtool_main.ppm", dumpDir);
-    if (auto f = fopen(path.ptr, "wb")) {
-      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-      foreach (y; 0 .. fb.h) {
-        auto row = fb.scanline(y);
-        foreach (x; 0 .. fb.w) {
-          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-          fwrite(rgb.ptr, 1, 3, f);
-        }
-      }
-      fclose(f);
-    }
+    dumpPreviewPpm(fb, "envtool_main.ppm");
   }
 }

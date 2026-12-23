@@ -666,8 +666,6 @@ private:
 
 unittest {
   import dplug.client : TimeInfo;
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
 
   auto client = new HarmonizerClient();
   client.reset(48000.0, 32, 2, 2);
@@ -700,21 +698,9 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  if (auto dumpDir = getenv("KDR_HARMONIZER_DUMP_PREVIEW")) {
-    char[256] path;
-    snprintf(path.ptr, path.length, "%s/harmonizer_main.ppm", dumpDir);
-    if (auto f = fopen(path.ptr, "wb")) {
-      auto fb = gui.testFramebuffer();
-      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-      foreach (y; 0 .. fb.h) {
-        auto row = fb.scanline(y);
-        foreach (x; 0 .. fb.w) {
-          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-          fwrite(rgb.ptr, 1, 3, f);
-        }
-      }
-      fclose(f);
-    }
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
+    dumpPreviewPpm(gui.testFramebuffer(), "harmonizer_main.ppm");
   }
 
   // 1. Verify full Dplug _windowListener knob drag on COLOR dial

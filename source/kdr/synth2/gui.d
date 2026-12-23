@@ -3807,7 +3807,7 @@ private:
 }
 
 // =============================================================================
-// Offscreen GUI Unit Test + Preview Capture (`KDR_SYNTH2_DUMP_PREVIEW`)
+// Offscreen GUI Unit Test + Preview Capture (`version (KdrDumpPreview)`)
 // =============================================================================
 
 unittest {
@@ -3868,24 +3868,10 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
-  void dump(const(char)* fname) {
-    if (auto dumpDir = getenv("KDR_SYNTH2_DUMP_PREVIEW")) {
-      char[256] path;
-      snprintf(path.ptr, path.length, "%s/%s", dumpDir, fname);
-      if (auto f = fopen(path.ptr, "wb")) {
-        auto fb = gui.testFramebuffer();
-        fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-        foreach (y; 0 .. fb.h) {
-          auto row = fb.scanline(y);
-          foreach (x; 0 .. fb.w) {
-            ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-            fwrite(rgb.ptr, 1, 3, f);
-          }
-        }
-        fclose(f);
-      }
+  void dump(string fname) {
+    version (KdrDumpPreview) {
+      import kdr.screenshot : dumpPreviewPpm;
+      dumpPreviewPpm(gui.testFramebuffer(), fname);
     }
   }
 

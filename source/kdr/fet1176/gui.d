@@ -1121,13 +1121,11 @@ private:
 }
 
 // =============================================================================
-// Offscreen GUI Unit Test + Preview Capture (`KDR_FET_DUMP_PREVIEW`)
+// Offscreen GUI Unit Test + Preview Capture (`version (KdrDumpPreview)`)
 // =============================================================================
 
 unittest {
   import dplug.client : TimeInfo;
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
 
   auto client = new FetClient();
   client.reset(48000.0, 256, 2, 2);
@@ -1163,24 +1161,9 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  if (auto dumpDir = getenv("KDR_FET_DUMP_PREVIEW")) {
-    void dumpPpm(const(char)* name) {
-      char[256] path;
-      snprintf(path.ptr, path.length, "%s/%s", dumpDir, name);
-      if (auto f = fopen(path.ptr, "wb")) {
-        auto fb = gui.testFramebuffer();
-        fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-        foreach (y; 0 .. fb.h) {
-          auto row = fb.scanline(y);
-          foreach (x; 0 .. fb.w) {
-            ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-            fwrite(rgb.ptr, 1, 3, f);
-          }
-        }
-        fclose(f);
-      }
-    }
-    dumpPpm("fet_black_main.ppm");
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
+    dumpPreviewPpm(gui.testFramebuffer(), "fet_black_main.ppm");
 
     // 2. Whiteface + HOTT 3-Band FET + UPWARD / 3-BAND tab + click CUV button
     client.applyFactoryPreset(1);
@@ -1189,14 +1172,14 @@ unittest {
     gui.testClick(cast(int)((DECK_X + 200.0f) * sc0), cast(int)((DECK_Y + 14.0f) * sc0));
     gui.testClick(cast(int)((MTRBTN_X + MTRBTN_W * 0.5f) * sc0), cast(int)((BTN_Y0 + 3.5f * BTN_H) * sc0));
     gui.testDraw();
-    dumpPpm("fet_white_3band.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "fet_white_3band.ppm");
 
     // 3. Blackface + Drum Room ALL-IN (BLUE circuit + ALL-buttons-in) + ANALOG & SC tab
     client.applyFactoryPreset(2);
     pumpRhythm(72, 6.0);
     gui.testClick(cast(int)((DECK_X + 350.0f) * sc0), cast(int)((DECK_Y + 14.0f) * sc0));
     gui.testDraw();
-    dumpPpm("fet_blue_allin.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "fet_blue_allin.ppm");
   }
 
   // Verify Over The Top preset (index 8) + full Dplug _windowListener knob drag

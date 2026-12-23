@@ -3381,9 +3381,8 @@ unittest {
   assert(client.cachedBands[3].dynRangeDb < -5.0f); // Dynamic De-Esser band
   gui.testDraw();
 
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
-  if (auto dumpDir = getenv("KDR_EQ_DUMP_PREVIEW")) {
+  version (KdrDumpPreview) {{
+    import kdr.screenshot : dumpPreviewPpm;
     // Feed musical multi-tone audio so the Pre/Post FFT spectrum analyzer,
     // Dynamic EQ live delta ribbon, and output meters are actively animating!
     client.reset(48000.0, 512, 2, 2);
@@ -3407,22 +3406,8 @@ unittest {
     }
     gui.testAnimate(0.03, 1.0);
     gui.testDraw();
-
-    char[256] path2d;
-    snprintf(path2d.ptr, path2d.length, "%s/eq_2d.ppm", dumpDir);
-    if (auto f = fopen(path2d.ptr, "wb")) {
-      auto fb = gui.testFramebuffer();
-      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-      foreach (y; 0 .. fb.h) {
-        auto row = fb.scanline(y);
-        foreach (x; 0 .. fb.w) {
-          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-          fwrite(rgb.ptr, 1, 3, f);
-        }
-      }
-      fclose(f);
-    }
-  }
+    dumpPreviewPpm(gui.testFramebuffer(), "eq_2d.ppm");
+  }}
 
   // 5. Enter EQ Sketch mode (x=576), draw a curve, release -> auto-fits new bands
   gui.testClick(576, 22);
@@ -3439,7 +3424,8 @@ unittest {
   gui.testClick(668, 22);
   assert(gui.is3DView());
   gui.testDraw();
-  if (auto dumpDir = getenv("KDR_EQ_DUMP_PREVIEW")) {
+  version (KdrDumpPreview) {{
+    import kdr.screenshot : dumpPreviewPpm;
     // Feed stereo audio so 3D Pre/Post FFT spectrum analyzer animates in 3D space too!
     float[512] inL, inR, outL, outR;
     const(float)*[2] inPtrs = [inL.ptr, inR.ptr];
@@ -3461,22 +3447,8 @@ unittest {
     }
     gui.testAnimate(0.03, 2.0);
     gui.testDraw();
-
-    char[256] path3d;
-    snprintf(path3d.ptr, path3d.length, "%s/eq_3d.ppm", dumpDir);
-    if (auto f = fopen(path3d.ptr, "wb")) {
-      auto fb = gui.testFramebuffer();
-      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-      foreach (y; 0 .. fb.h) {
-        auto row = fb.scanline(y);
-        foreach (x; 0 .. fb.w) {
-          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-          fwrite(rgb.ptr, 1, 3, f);
-        }
-      }
-      fclose(f);
-    }
-  }
+    dumpPreviewPpm(gui.testFramebuffer(), "eq_3d.ppm");
+  }}
   gui.testClick(668, 22);
   assert(!gui.is3DView());
 
@@ -3491,21 +3463,9 @@ unittest {
   const double apPh  = client.engine.evaluateCombinedPhaseRad(120.0, client.cachedBands, client.cachedGlobal, false);
   assert(fabs(apMag) < 1e-3, "All-Pass Disperser must preserve 0 dB flat magnitude");
   assert(fabs(apPh) > 1.0, "All-Pass Disperser must rotate phase in Zero Latency mode");
-  if (auto dumpDir = getenv("KDR_EQ_DUMP_PREVIEW")) {
-    char[256] pathPh;
-    snprintf(pathPh.ptr, pathPh.length, "%s/eq_phase.ppm", dumpDir);
-    if (auto f = fopen(pathPh.ptr, "wb")) {
-      auto fb = gui.testFramebuffer();
-      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-      foreach (y; 0 .. fb.h) {
-        auto row = fb.scanline(y);
-        foreach (x; 0 .. fb.w) {
-          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-          fwrite(rgb.ptr, 1, 3, f);
-        }
-      }
-      fclose(f);
-    }
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
+    dumpPreviewPpm(gui.testFramebuffer(), "eq_phase.ppm");
   }
   // Cycle Process Mode twice -> Linear Phase (2): phase distortion becomes 0.0 rad!
   gui.testClick(342, 52);
@@ -3535,21 +3495,9 @@ unittest {
   const auto sg = gui.computePopupGeometry(EqGUI.PopupMenu.shape);
   assert(sg.valid && sg.y + sg.h < cast(float)(STRIP_Y + 33), "Shape menu should drop UP above HUD");
   gui.testDraw();
-  if (auto dumpDir = getenv("KDR_EQ_DUMP_PREVIEW")) {
-    char[256] pathMenu;
-    snprintf(pathMenu.ptr, pathMenu.length, "%s/eq_menu.ppm", dumpDir);
-    if (auto f = fopen(pathMenu.ptr, "wb")) {
-      auto fb = gui.testFramebuffer();
-      fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-      foreach (y; 0 .. fb.h) {
-        auto row = fb.scanline(y);
-        foreach (x; 0 .. fb.w) {
-          ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-          fwrite(rgb.ptr, 1, 3, f);
-        }
-      }
-      fclose(f);
-    }
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
+    dumpPreviewPpm(gui.testFramebuffer(), "eq_menu.ppm");
   }
   // Pick All-Pass (index 9) from drop-up menu
   gui.testClick(cast(int)(sg.x + sg.w * 0.5f), cast(int)(sg.y + 6.0f + 9.5f * sg.rowH));

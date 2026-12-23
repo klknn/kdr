@@ -1265,13 +1265,11 @@ private:
 }
 
 // =============================================================================
-// Offscreen GUI Unit Test + Preview Capture (`KDR_BASSIN_DUMP_PREVIEW`)
+// Offscreen GUI Unit Test + Preview Capture (`version (KdrDumpPreview)`)
 // =============================================================================
 
 unittest {
   import dplug.client : TimeInfo;
-  import core.stdc.stdlib : getenv;
-  import core.stdc.stdio : fopen, fwrite, fclose, fprintf;
 
   auto client = new BassinClient();
   client.reset(48000.0, 256, 2, 2);
@@ -1300,36 +1298,21 @@ unittest {
   gui.testDraw();
   assert(gui.testFramebuffer().w == DEFAULT_WIDTH && gui.testFramebuffer().h == DEFAULT_HEIGHT);
 
-  if (auto dumpDir = getenv("KDR_BASSIN_DUMP_PREVIEW")) {
-    void dumpPpm(const(char)* name) {
-      char[256] path;
-      snprintf(path.ptr, path.length, "%s/%s", dumpDir, name);
-      if (auto f = fopen(path.ptr, "wb")) {
-        auto fb = gui.testFramebuffer();
-        fprintf(f, "P6\n%d %d\n255\n", fb.w, fb.h);
-        foreach (y; 0 .. fb.h) {
-          auto row = fb.scanline(y);
-          foreach (x; 0 .. fb.w) {
-            ubyte[3] rgb = [row[x].r, row[x].g, row[x].b];
-            fwrite(rgb.ptr, 1, 3, f);
-          }
-        }
-        fclose(f);
-      }
-    }
-    dumpPpm("bassin_main.ppm");
+  version (KdrDumpPreview) {
+    import kdr.screenshot : dumpPreviewPpm;
+    dumpPreviewPpm(gui.testFramebuffer(), "bassin_main.ppm");
     // Click HARMONIZER tab (logical x=210, y=372 -> physical x=122, y=217 at 560x295)
     gui.testClick(122, 217);
     gui.testDraw();
-    dumpPpm("bassin_harm.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "bassin_harm.ppm");
     // Click DISPERSER tab (logical x=343, y=372 -> physical x=200, y=217 at 560x295)
     gui.testClick(200, 217);
     gui.testDraw();
-    dumpPpm("bassin_disp.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "bassin_disp.ppm");
     // Click SATURATOR tab (logical x=476, y=372 -> physical x=278, y=217 at 560x295)
     gui.testClick(278, 217);
     gui.testDraw();
-    dumpPpm("bassin_sat.ppm");
+    dumpPreviewPpm(gui.testFramebuffer(), "bassin_sat.ppm");
   }
 
   // Verify full Dplug _windowListener knob drag on RESONATOR FREQ dial
